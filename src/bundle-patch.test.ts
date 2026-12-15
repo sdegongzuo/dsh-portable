@@ -763,21 +763,22 @@ describe('发版工作流的保留式打包（不删除、不覆盖）', () => {
     expect(workflow.lastIndexOf(storePathAssignment)).toBe(storePath)
   })
 
-  it('构建显式 tsdown --no-clean，不走默认 clean 的 pnpm build', () => {
-    expect(workflow, '发布链没写 --no-clean —— tsdown 第一个 bundle clean: true 会整目录删除 lib/')
-      .toContain('tsdown --no-clean')
-    expect(workflow, '发布链还在跑 `pnpm build`（展开即 clean 构建）').not.toContain('run: pnpm build')
+  it('不在桌面作业里重编插件，只下载插件仓已经打好的两件包', () => {
+    expect(workflow).toContain('download-artifact@v4')
+    expect(workflow).toContain('name: plugin-packages')
+    expect(workflow).not.toContain('tsdown --no-clean')
+    expect(workflow).not.toContain('run: pnpm build')
   })
 
-  it('独立插件包显式走保留安全模式：lib-dir / stage-root / keep-stage / out', () => {
-    for (const flag of ['--lib-dir', '--stage-root', '--keep-stage', '--out']) {
-      expect(workflow, `发布链没给打包脚本传 ${flag} —— 保留模式不完整`).toContain(flag)
-    }
+  it('组装把 stage 和输出都显式传给打包脚本', () => {
+    expect(workflow).toContain('--stage-root')
+    expect(workflow).toContain('--out')
+    expect(workflow).toContain('--desktop-build-receipt')
   })
 
   it('每次插件 Release 同时发布插件 tarball、独立插件包与完整便携包', () => {
     expect(workflow).toContain('dsh-webops-plugin-v$version.zip')
-    expect(workflow).toContain('node scripts/package-portable.mjs')
+    expect(workflow).toContain('--repo sdegongzuo/dsh-webops-plugin')
     expect(workflow).not.toContain('node scripts/package-plugin-update.mjs')
     expect(workflow).not.toContain('UPDATE_ZIP_NAME')
     // 三附件：tgz 是 profile 里 file: 登记的事实来源，漏发它等于发出去的包装不上插件。

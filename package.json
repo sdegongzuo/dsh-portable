@@ -1,8 +1,8 @@
 {
-  "name": "dsh-webops-desktop",
+  "name": "dsh-portable",
   "version": "0.2.35",
   "private": true,
-  "description": "DeepSeek Harness 便携包装配：桌面补丁、出厂插件、固定测试实例与桌面 workflow。插件实现在同级 dsh-webops-plugin。",
+  "description": "预装插件、按目录隔离多实例的 DeepSeek Harness Windows 便携版。插件实现在同级 dsh-webops-plugin。",
   "type": "module",
   "license": "MIT",
   "scripts": {
