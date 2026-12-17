@@ -2,17 +2,16 @@ name: release
 
 # 插件 tag 的便携包装配。插件 zip 与 tarball 由插件仓 release 作业先打好。
 # 本作业克隆 harness、打补丁、重编、组装、验证，再把三件附件上传到插件仓那个 Release。
-# 本仓还没有 GitHub 远端；有远端之后用 workflow_dispatch 传入插件仓 run id。
-
+# 本仓源码在 https://github.com/sdegongzuo/dsh-portable ，不推 tag。
+# 插件仓调用本工作流，沿用调用方权限和同一次运行的插件产物。
 on:
-  workflow_dispatch:
+  workflow_call:
     inputs:
-      tag:
-        description: 插件仓要发布的 tag（必须已推送到远端，带 v 前缀）
+      desktop_ref:
         required: true
         type: string
-      plugin_run_id:
-        description: 插件仓 release 作业的 run id，用来下载 plugin-packages
+      tag:
+        description: 插件仓要发布的 tag（必须已推送到远端，带 v 前缀）
         required: true
         type: string
       harness_ref:
@@ -31,41 +30,33 @@ on:
 permissions:
   contents: write
 
-# 理由同 `release-desktop.yml` 的同名块：同一个**要发的 tag**上不并跑两个 run（会同时
-# `gh release upload --clobber` 抢同一份附件）；后来者排队等而不是把前一个打断，
-# 因为 `--clobber` 是「先删旧资产再上传」，打断可能留下一份缺附件的公开 Release。
-# ⚠️ 键**不能只用 `github.ref`**：tag push 是 `refs/tags/v0.1.0`，在 main 上 dispatch 补发
-# 同一个 tag 时是 `refs/heads/main` —— 两个键不同就等于没分组。这里与 `env.TAG` 用同一个
-# 表达式，保证 push 与 dispatch 落同一组；不同 tag 仍是不同组，可以并行。
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+  group: ${{ github.workflow }}-desktop-${{ inputs.tag }}
   cancel-in-progress: false
 
 env:
   # 默认 pin 到与本机 checkout 一致的提交，避免上游 main 漂移把构建搞挂。
-  # 3c8592f5417 = tag `dsh-v0.3.0-rc.2`：与 `release-desktop.yml`
+  # 22a53e17f6b = tag `dsh-v0.3.0-rc.4`：与 `release-desktop.yml`
   # 用同一个 ref，也让本 workflow 的构建对着我们实际随包出货的那个 harness 版本。
-  HARNESS_REF: ${{ inputs.harness_ref || '3c8592f5417a5cb74e52832ac656260f3a3b58ee' }}
-  TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+  HARNESS_REF: ${{ inputs.harness_ref || '22a53e17f6b4c38096bfa655da76c46f2f9887b3' }}
+  TAG: ${{ inputs.tag }}
   DSH_ELECTRON_MIRROR: https://github.com/electron/electron/releases/download/
   # 完整便携包从本 tag 的补丁与固定 HARNESS_REF 完整重编，不复用可能缺少新补丁的旧公开壳。
   # DSH 版本仍取实际运行时清单；插件 peer 必须与之精确对应，不改写已发布桌面 tag。
 
 jobs:
   portable-win-x64:
+    if: github.repository == 'sdegongzuo/dsh-webops-plugin'
     runs-on: windows-latest
     timeout-minutes: 180
 
     steps:
-      - name: 签出本仓
-        # 显式签出 `$env:TAG` 指向的 ref，理由同 `release-desktop.yml` 的同名步骤：
-        # checkout 默认只在 `push: tags` 下等于该 tag，`workflow_dispatch` 会签出 UI 选的
-        # 分支（默认 main）⇒ 「补发某个已存在的 tag」会变成「拿 main 的代码冒充旧 tag」。
-        # ⚠️ 因此 dispatch 的 `tag` 输入**必须带 `v` 前缀**（与推 tag 时的 `github.ref_name` 同形）；
-        # 写漏了 checkout 会直接报「找不到该 ref」——这是有意的，比静默发错包好。
-        # actions 版本口径同 `release-desktop.yml`：取**最小**已声明 `runs.using: node24`
-        # 的大版本（v4 声明的都是 node20，runner 强制升 node24 会报弃用告警）。输入项已核过。
+      - name: 签出与调用方锁定版本一致的桌面仓
         uses: actions/checkout@v5
+        with:
+          repository: sdegongzuo/dsh-portable
+          ref: ${{ inputs.desktop_ref }}
+          persist-credentials: false
 
       - name: 签出插件仓
         uses: actions/checkout@v5
@@ -88,6 +79,11 @@ jobs:
           $pkg = (Get-Content plugin/package.json -Raw | ConvertFrom-Json).version
           Write-Host "tag: $version / package.json: $pkg"
           if ($pkg -ne $version) { throw "版本不一致：tag=$version package.json=$pkg —— 先把 package.json 的版本提上去（并推一个提交）再打 tag" }
+
+      - name: 准备 Windows 原生组件所需的 SDK
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
 
       - name: 装 pnpm + Node
         uses: pnpm/action-setup@v5
@@ -199,9 +195,6 @@ jobs:
         with:
           name: plugin-packages
           path: dist
-          repository: sdegongzuo/dsh-webops-plugin
-          run-id: ${{ inputs.plugin_run_id }}
-          github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: 登记插件 zip 与 tarball
         shell: pwsh
@@ -291,7 +284,7 @@ jobs:
             Write-Error "Release $env:TAG 已存在 —— 保留式发布不覆盖既有附件、不重指已发布 tag；请换一个新版本号重新发布。"
             exit 1
           }
-          gh release create "$env:TAG" --repo sdegongzuo/dsh-webops-plugin --draft --title "$env:TAG" --notes-file dist/notes.md $pluginZip $pluginTgz $portableZip
+          gh release create "$env:TAG" --verify-tag --repo sdegongzuo/dsh-webops-plugin --draft --title "$env:TAG" --notes-file dist/notes.md $pluginZip $pluginTgz $portableZip
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $release = gh release view "$env:TAG" --repo sdegongzuo/dsh-webops-plugin --json assets | ConvertFrom-Json
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

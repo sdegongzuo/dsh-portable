@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
-"""把打包脚本的暂存目录压成 zip（Compress-Archive 被锁时的备用通道）。
+"""把打包脚本的暂存目录压成 zip。
 
-为什么存在：火绒 HipsDaemon 会对新建的大文件（app.asar）挂扫描句柄，Compress-Archive
-以独占方式打开文件，直接 PermissionDenied；Python 的 open() 走共享读，能正常压。
+桌面打包和发布打包都走这里。Python 的 open() 走共享读，文件被扫描句柄占着也能压。
+条目时间固定为 2026-09-17 18:13:00，不抄磁盘 mtime。
 用法：
     python scripts/zip-stage.py --stage .desktop-stage-026 --out dist/.building-xxx.zip
 保留式打包加 --no-overwrite：独占创建新 ZIP，不删除或覆盖已有输出。
@@ -60,14 +60,24 @@ def main() -> int:
     except FileExistsError:
         print(f'zip-stage: 压缩前目标出现，保留模式拒绝覆盖：{out}', file=sys.stderr)
         return 1
+    # 文件时间不进 zip。z.write 会抄磁盘 mtime，同一份内容两次打包的 sha256 就会变。
+    fixed = (2026, 9, 17, 18, 13, 0)
     with archive as z:
         for arc in dirs:
-            zi = zipfile.ZipInfo(arc + '/', date_time=(2026, 9, 17, 18, 13, 0))
+            zi = zipfile.ZipInfo(arc + '/', date_time=fixed)
+            zi.create_system = 0
             zi.external_attr = 0x10  # 目录位
             z.writestr(zi, b'')
         done = 0
         for full, arc in files:
-            z.write(full, arc)
+            with open(full, 'rb') as src:
+                data = src.read()
+            zi = zipfile.ZipInfo(arc, date_time=fixed)
+            zi.create_system = 0
+            zi.external_attr = 0
+            if not arc.isascii():
+                zi.flag_bits |= 0x800
+            z.writestr(zi, data, compress_type=zipfile.ZIP_DEFLATED, compresslevel=args.level)
             done += 1
             if done % 3000 == 0:
                 print(f'  …已写入 {done}/{len(files)}')

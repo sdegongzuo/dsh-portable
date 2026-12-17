@@ -2063,3 +2063,20 @@ index 590486d0e5..8850dea040 100644
    it('abbreviates only descendants of a POSIX home', () => {
      expect(abbreviateHomePath('/Users/u', '/Users/u')).toBe('~')
      expect(abbreviateHomePath('/Users/u/', '/Users/u')).toBe('~')
+diff --git a/packages/ptc-runtime/ptc-runtime-node/src/environment.ts b/packages/ptc-runtime/ptc-runtime-node/src/environment.ts
+index 368bea4f13d..4af0ba0ef66 100644
+--- a/packages/ptc-runtime/ptc-runtime-node/src/environment.ts
++++ b/packages/ptc-runtime/ptc-runtime-node/src/environment.ts
+@@ -2,7 +2,11 @@
+ import { syncBuiltinESMExports } from 'node:module'
+
+ /** Native executable search, Windows system paths, and sandbox temporary paths retained in the OS environment. */
+-export const STARTUP_ENVIRONMENT_NAMES: ReadonlySet<string> = new Set(['PATH', 'PATHEXT', 'SYSTEMROOT', 'WINDIR', 'TEMP', 'TMP'])
++export const STARTUP_ENVIRONMENT_NAMES: ReadonlySet<string> = new Set([
++  'PATH', 'PATHEXT', 'SYSTEMROOT', 'WINDIR', 'TEMP', 'TMP',
++  // 仅保留 Windows 原生程序启动必需的路径，模型侧 process.env 仍为空。
++  ...(process.platform === 'win32' ? ['SYSTEMDRIVE', 'PROGRAMDATA', 'COMSPEC'] : []),
++])
+
+ /** Warnings that the runtime's own use of experimental Node features emits once per process. */
+ const RUNTIME_WARNINGS = new Set([

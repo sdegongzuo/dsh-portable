@@ -1,15 +1,10 @@
 # -*- coding: utf-8 -*-
-"""把便携版 zip 解到全新目录并做 NUL 自检（Python zipfile 是本机验证过的可靠解压器）。
+"""把便携版 zip 解到指定目录。
 
 用法：
     python scripts/unzip-portable.py --zip dist/xxx.zip --dir D:/dsh-xxx-verify
     # 换桌面壳时只解 app/，保住 home/（固定测试目录见 .env.local 的 DSH_PORTABLE_TEST_DIR）
     python scripts/unzip-portable.py --zip dist/xxx.zip --dir <便携版目录> --only-prefix app/
-解完统计文件数、报告前 32 字节全 0（NUL 污染）的文件数 —— 本机曾出现
-解压器产出「大小正确、内容全 0」的静默损坏，这一步是分诊证据。
-
-`--only-prefix` 只解该前缀下的条目（如换桌面壳时只解 `app/`，保住 `home/` 里的会话与插件）。
-给了它，NUL 自检就**只扫本次真正写出的文件** —— 没解的东西扫了也证明不了本次解压的好坏。
 """
 
 import argparse
@@ -35,6 +30,10 @@ def main() -> int:
     t0 = time.time()
     written = []
     with zipfile.ZipFile(zip_path) as z:
+        bad = z.testzip()
+        if bad is not None:
+            print(f'unzip-portable: testzip 失败 {bad}')
+            return 4
         names = z.namelist()
         selected = [n for n in names if args.only_prefix is None or n.startswith(args.only_prefix)]
         scope = '全部' if args.only_prefix is None else f'前缀 {args.only_prefix}'

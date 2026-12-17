@@ -392,9 +392,18 @@ export function apply(ctx, config) {
       //    真机上桌面端默认是 workspace-write，于是 run_code 全线 worker-exit。
       try {
         const result = await runtime.run(runtime.resolve({
-          program: programOf('6 * 7'),
+          program: programOf(process.platform === 'win32' ? [
+            'await (async () => {',
+            'const { execFileSync } = await import("node:child_process");',
+            'const { existsSync } = await import("node:fs");',
+            'const cwd = ' + JSON.stringify(config.workspace) + ';',
+            'const drive = execFileSync("pwsh", ["-NoProfile", "-NonInteractive", "-Command", "$env:SystemDrive"], {cwd, encoding:"utf8"}).trim();',
+            'if (!drive || existsSync(cwd + "/%SystemDrive%") || Object.keys(process.env).length) throw Error("PTC 子进程系统路径或模型环境隔离异常");',
+            'return 6 * 7; })()',
+          ].join(' ') : '6 * 7'),
           bindings: [],
           signal: new AbortController().signal,
+          sandboxPolicy: { mode: 'danger-full-access', workspaceRoot: config.workspace },
         }))
         report.value = result.value
         report.sandboxMode = result.sandbox?.mode

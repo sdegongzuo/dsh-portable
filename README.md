@@ -8,6 +8,6 @@
 
 本机路径见 `.env.local.example`。不要提交 `.env.local`。来源提交与哈希见 [SOURCE.md](SOURCE.md)。
 
-公开下载仍在插件仓 Release。本仓不推 tag，也没有 GitHub 远端。
+公开下载仍在插件仓 Release。本仓源码在 https://github.com/sdegongzuo/dsh-portable ，不推 tag。
 
 操作入口：[打包与发版](docs/打包与发版.md)、[本机打包与验收](docs/本机打包与验收.md)、[桌面本体升级](docs/桌面本体升级.md)、[打包态对话驱动](docs/打包态对话驱动.md)。

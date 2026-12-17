@@ -877,52 +877,23 @@ console.log('  + release-manifest.json（与 release 打包路径同款收尾清
 // 2026-10-16 起改为 Optimal（.NET 的 Optimal = deflate level 6，非最高档 9）：
 // 基包膨胀到 426.7MB 后重新抽样实测（.probes/.probe-ziplevel9.py，alpha.3 包）：Fastest 全包
 // 426.7MB，level 9 外推约 360MB，level 6 与 9 相差通常 <3% —— 折中档，约省 60MB。
-// 产物仍是标准 zip，不影响用户侧解压。两条压缩路径必须同级别：
-// Compress-Archive 的 Optimal 对应 zip-stage.py 的 --level 6，退化产物才等价。
+// 产物仍是标准 zip，不影响用户侧解压。级别 6 与发布路径 package-release-portable 相同。
 //
-// 为什么先写临时名再改名（2026-09-17 踩坑后改）：
-//   · `Compress-Archive` 的失败是 **PowerShell 的非终止错误**，进程退出码仍是 0；
-//     原来的 `execFileSync(..., { stdio: 'pipe' })` 把 stderr 吞了，于是脚本「成功」
-//     地去读一个根本没生成的 zip，报一句莫名其妙的 ENOENT。
-//   · 现在显式 `$ErrorActionPreference='Stop'` 逼出非零退出，并把 stderr 打出来，
-//     同时自己断言产物真的存在。
-//   · 先写临时名后改名，则失败时旧 zip 原封不动 —— 打好的包不该被一次失败的重打弄丢。
-//
-// 临时名**必须以 `.zip` 结尾**：`Compress-Archive` 的 `-DestinationPath` 会校验扩展名，
-// 写成 `xxx.zip.part` 会直接报「不是支持的存档文件格式。只有 .zip 才是」而不产出任何文件
-// （2026-09-17 实测，第一次改成 `.part` 就是这么挂的）。所以用 `.building-` 前缀 + 原名。
+// 先写临时名再改名。压缩失败时已经打好的 zip 还在。
+// 压缩只用 zip-stage.py。它按共享读打开文件，并把条目时间固定住。
+// Compress-Archive 会把当时的文件时间写进 zip，同一份暂存连打两次 sha256 不同。
 const partial = join(DIST, `.building-${zipName}`)
 if (existsSync(partial)) rmSync(partial)
 const archived = spawnSync(
-  'powershell',
-  [
-    '-NoProfile',
-    '-NonInteractive',
-    '-Command',
-    `$ErrorActionPreference='Stop'; Compress-Archive -Path '${join(STAGE, '*')}' -DestinationPath '${partial}' -CompressionLevel Optimal`,
-  ],
-  { encoding: 'utf8' },
+  'python',
+  [join(ROOT, 'scripts', 'zip-stage.py'), '--stage', STAGE, '--out', partial, '--level', '6'],
+  { stdio: 'inherit' },
 )
 if (archived.status !== 0 || !existsSync(partial)) {
-  // 常见失败原因：**IDE**（不是杀软 —— 2026-09-19 用 scripts/who-locks.ps1 纠正）会去解析
-  // 工作区里新建的 app.asar，句柄只挡独占/删除、不挡共享读；`Compress-Archive` 打不开就直接
-  // PermissionDenied。`scripts/zip-stage.py` 走共享读，
-  // 同一个暂存目录能照常压完 —— 退化到它，产物等价（2026-09-17 实测 17s 压完 12497 条目）。
-  console.warn(`package-desktop-portable: Compress-Archive 失败（exit=${String(archived.status)}），退化到 scripts/zip-stage.py`)
-  console.warn((archived.stderr ?? '').trim() || (archived.stdout ?? '').trim() || '(无输出)')
-  const fallback = spawnSync(
-    'python',
-    [join(ROOT, 'scripts', 'zip-stage.py'), '--stage', STAGE, '--out', partial, '--level', '6'],
-    { encoding: 'utf8' },
-  )
-  console.log((fallback.stdout ?? '').trim())
-  if (fallback.status !== 0 || !existsSync(partial)) {
-    console.error(`package-desktop-portable: 退化压缩也失败（exit=${String(fallback.status)}）`)
-    console.error((fallback.stderr ?? '').trim() || '(无 stderr)')
-    console.error(`  暂存目录原样保留在 ${STAGE}，可手工压缩排查；上一版 zip 未被改动。`)
-    if (existsSync(partial)) console.error(`  半截产物也留在 ${partial}，确认后自行删除。`)
-    process.exit(1)
-  }
+  console.error(`package-desktop-portable: 压缩失败（exit=${String(archived.status)}）`)
+  console.error(`  暂存目录原样保留在 ${STAGE}，可手工压缩排查；上一版 zip 未被改动。`)
+  if (existsSync(partial)) console.error(`  半截产物也留在 ${partial}，确认后自行删除。`)
+  process.exit(1)
 }
 if (existsSync(zipPath)) rmSync(zipPath)
 renameSync(partial, zipPath)

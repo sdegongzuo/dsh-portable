@@ -212,7 +212,7 @@ export function electronMirror() {
  * @returns {string}
  */
 export function pluginRoot() {
-  const root = resolve(ROOT, '../dsh-webops-plugin')
+  const root = resolve(ROOT, process.env.GITHUB_ACTIONS === 'true' && process.env.GITHUB_REPOSITORY === 'sdegongzuo/dsh-webops-plugin' ? 'plugin' : '../dsh-webops-plugin')
   if (!existsSync(join(root, 'package.json'))) {
     console.error(`local-env: 找不到同级插件仓 ${root}（需要其中的 package.json）`)
     process.exit(1)

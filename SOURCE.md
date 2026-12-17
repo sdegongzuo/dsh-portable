@@ -13,7 +13,7 @@
 | `scripts/` 字节数 | 642754 |
 | `vendor/plugins/` 字节数 | 80521227 |
 
-相对路径 `../deepseek-harness` 从本仓解析到同一份 DSH 源码。没有 git remote。
+相对路径 `../deepseek-harness` 从本仓解析到同一份 DSH 源码。本仓源码在 https://github.com/sdegongzuo/dsh-portable ，不推 tag。
 
 ## 工作区例外
 
