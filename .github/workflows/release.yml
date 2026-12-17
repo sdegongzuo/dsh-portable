@@ -21,6 +21,10 @@ on:
       # 24 小时发布窗口的**一次性**绕过（默认关闭）。仅在上游包发布不足 24h、且已确认
       # 本机验收全绿时手动勾选；推 tag 触发的常规发版不经过此开关。机制与纪律见
       # scripts/release-age-override.mjs 与 docs/打包机制参考.md §24小时发布窗口。
+      verify_only:
+        description: 只验证三件产物，不创建或修改 Release
+        type: boolean
+        default: false
       skip_release_age:
         description: 24h 窗口内临时放宽 pnpm minimumReleaseAge（仅本次 dispatch）
         required: false
@@ -179,6 +183,8 @@ jobs:
           $gnuTar = Join-Path $gitUsrBin 'tar.exe'
           if (-not (Test-Path $gnuTar) -or ((& $gnuTar --version | Out-String) -notmatch 'GNU tar')) { throw '完整构建需要 Git for Windows 的 GNU tar' }
           $env:PATH = "$(Join-Path $env:HARNESS_ROOT 'node_modules/.bin');$gitUsrBin;$env:PATH"
+          # rc.4 的 app-cast 用 C++17 引用 Windows SDK，MSVC 14.52 会将协程弃用提示升为 STL1011。
+          $env:CL = "$env:CL /D_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS"
           node scripts/harness-build.mjs --no-mirror
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $app = Join-Path $env:HARNESS_ROOT 'apps/desktop/.desktop-build/targets/win-x64/unsigned-artifacts/win-unpacked'
@@ -261,6 +267,7 @@ jobs:
           $notes | Out-File -FilePath dist/notes.md -Encoding utf8
 
       - name: 发布 Release
+        if: ${{ !inputs.verify_only }}
         # 保留式发布：**只在 Release 不存在时新建**。旧写法里「已存在就 upload --clobber
         # 覆盖附件」的分支已按本仓文件规则移除 —— 覆盖 = 先删旧资产再传新的，属于删除
         # 分支；且已发布 tag 保持原提交与原附件（docs/打包与发版.md「失败处理」）。撞上同名

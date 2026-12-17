@@ -372,6 +372,8 @@ jobs:
           DSH_DESKTOP_RUNTIME_LOCK: ${{ github.workspace }}\runtime-lock\pnpm-lock.yaml
         run: |
           Set-Location (Join-Path $env:HARNESS_ROOT 'apps\desktop')
+          # rc.4 的 app-cast 使用 C++17，兼容 MSVC 14.52 的 STL1011 检查。
+          $env:CL = "$env:CL /D_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS"
           pnpm run package:win:x64:dir --unsigned
 
       - name: 桌面端本体裸 import 守卫（拦住「静默 external 化」的复发）
