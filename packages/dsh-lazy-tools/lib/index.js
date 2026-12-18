@@ -186,6 +186,112 @@ export function compactToolsSdk(sdkText) {
 }
 
 /**
+ * 统计一行 TS 代码中对 `{` / `}` 嵌套深度的净增量，正确跳过字符串字面量、单行注释与块注释。
+ */
+function scanLineStructure(line, state) {
+  let depthDelta = 0
+  let i = 0
+  while (i < line.length) {
+    const ch = line[i]
+    const next = line[i + 1]
+    if (state.inBlockComment) {
+      if (ch === '*' && next === '/') {
+        state.inBlockComment = false
+        i += 2
+        continue
+      }
+      i += 1
+      continue
+    }
+    if (state.quote !== null) {
+      if (ch === '\\') {
+        i += 2
+        continue
+      }
+      if (ch === state.quote) state.quote = null
+      i += 1
+      continue
+    }
+    if (ch === '/' && next === '/') break
+    if (ch === '/' && next === '*') {
+      state.inBlockComment = true
+      i += 2
+      continue
+    }
+    if (ch === '"' || ch === '\'' || ch === '`') {
+      state.quote = ch
+      i += 1
+      continue
+    }
+    if (ch === '{') depthDelta += 1
+    else if (ch === '}') depthDelta -= 1
+    i += 1
+  }
+  return depthDelta
+}
+
+/** 去掉行尾 `// ...` 与 `/* ... *\/` 后判断是否以 `;` 结束当前顶层成员。 */
+function endsWithSemicolon(line) {
+  const trimmed = line.replace(/\/\/.*$/, '').replace(/\/\*[\s\S]*?\*\/\s*$/, '').trimEnd()
+  return trimmed.endsWith(';')
+}
+
+/**
+ * 仅从 `tools:sdk` 的顶层接口块中剥离属于 `managedToolNames` 的工具声明（含前置 JSDoc）。
+ *
+ * 这样激活 `dsh-lazy-tools` 托管能力时 `tools:sdk` 仍保持逐字节稳定（保 KV-cache），
+ * 而第三方插件（如 `dsh-webops-plugin`）通过 `tools.restrict()` 动态解锁的新工具声明
+ * 会被完整放行，不再被一刀切的 step-1 快照吞掉。
+ */
+export function stripManagedToolsFromSdk(sdkText, managedToolNames) {
+  if (typeof sdkText !== 'string' || sdkText.length === 0) return sdkText
+  const managed = managedToolNames instanceof Set ? managedToolNames : new Set(managedToolNames ?? [])
+  if (managed.size === 0) return sdkText
+
+  const lines = sdkText.split('\n')
+  const out = []
+  let i = 0
+  while (i < lines.length) {
+    const line = lines[i]
+    if (/^\s*interface\s+(?:ToolArgsMap|ToolOutputMap|ToolArgs|ToolOutput)\s*\{\s*$/.test(line)) {
+      out.push(line)
+      i += 1
+      const scanState = { inBlockComment: false, quote: null }
+      let depth = 0
+      let pending = []
+      let currentProp = null
+      while (i < lines.length) {
+        const cur = lines[i]
+        if (currentProp === null && depth === 0 && !scanState.inBlockComment && /^\s*\}\s*$/.test(cur)) {
+          out.push(...pending)
+          out.push(cur)
+          i += 1
+          break
+        }
+        if (currentProp === null && depth === 0 && !scanState.inBlockComment) {
+          const match = cur.match(/^\s*(?:"([^"]+)"|'([^']+)'|([A-Za-z_$][\w$-]*))\s*\??\s*:/)
+          if (match) {
+            currentProp = match[1] ?? match[2] ?? match[3]
+          }
+        }
+        pending.push(cur)
+        depth += scanLineStructure(cur, scanState)
+        if (currentProp !== null && depth === 0 && !scanState.inBlockComment && endsWithSemicolon(cur)) {
+          if (!managed.has(currentProp)) out.push(...pending)
+          pending = []
+          currentProp = null
+        }
+        i += 1
+      }
+      continue
+    }
+    out.push(line)
+    i += 1
+  }
+  return out.join('\n')
+}
+
+/**
  * Inspect whether `agent` is running under a Native root (with `activate_capability`
  * visible in this scope) or a PTC root (`run_code` visible in this scope).
  * Must be called BEFORE applying our own `restrict({ deny })` masks.
@@ -437,6 +543,13 @@ export function apply(ctx) {
       if (!cap) continue
 
       const wasActive = state.activated.has(id)
+      let beforeSdk
+      if (!wasActive && state.mode === 'ptc' && cap.tools.length > 0) {
+        const probedBefore = await probeUnfilteredPrompt(agent, state)
+        const sec = probedBefore?.sections?.find(s => s.name === 'tools:sdk')
+        if (typeof sec?.text === 'string') beforeSdk = sec.text
+      }
+
       if (wasActive) {
         alreadyActive.push(id)
         const cached = state.deliveredDocs.get(id)
@@ -472,7 +585,7 @@ export function apply(ctx) {
         )
         if (state.mode === 'ptc' && cap.tools.length > 0) {
           const freshSdk = probedSections.get('tools:sdk')
-          const baseSdk = state.lastSdk ?? state.rawFrozenSdk
+          const baseSdk = beforeSdk ?? state.lastSdk ?? state.rawFrozenSdk
           if (freshSdk && baseSdk) {
             sdkDelta = extractSdkDelta(baseSdk, freshSdk)
             state.lastSdk = freshSdk
@@ -601,17 +714,19 @@ export function apply(ctx) {
 
     const hiddenSections = new Set()
     const hiddenContexts = new Set()
+    const frozenManagedTools = new Set()
     for (const capId of state.frozenCapabilities) {
       const cap = CAPABILITY_BY_ID.get(capId)
       if (!cap) continue
       for (const s of cap.sections) hiddenSections.add(s)
       for (const c of cap.contexts) hiddenContexts.add(c)
+      for (const t of cap.tools) frozenManagedTools.add(t)
     }
 
     const filteredSections = result.sections
       .filter(s => !hiddenSections.has(s.name) && s.name !== CATALOG_SECTION_NAME)
-      .map(s => (s.name === 'tools:sdk' && state.frozenSdk !== undefined
-        ? { ...s, text: state.frozenSdk }
+      .map(s => (s.name === 'tools:sdk' && state.mode === 'ptc' && typeof s.text === 'string'
+        ? { ...s, text: compactToolsSdk(stripManagedToolsFromSdk(s.text, frozenManagedTools)) }
         : s))
 
     const filteredContexts = result.contexts.filter(c => !hiddenContexts.has(c.name))

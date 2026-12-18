@@ -5,6 +5,7 @@ import plugin, {
   CATALOG_SECTION_NAME,
   compactToolsSdk,
   extractSdkDelta,
+  stripManagedToolsFromSdk,
 } from '../packages/dsh-lazy-tools/lib/index.js'
 
 interface SessionEvent {
@@ -378,6 +379,78 @@ describe('dsh-lazy-tools', () => {
     expect(h.visibleToolsOf(resumed)).toContain('timeline_tree')
     expect(h.visibleToolsOf(resumed)).not.toContain('schedule_create')
     expect(CAPABILITIES.length).toBe(6)
+    h.dispose()
+  })
+
+  it('stripManagedToolsFromSdk removes only managed capabilities and preserves third-party dynamic tools', async () => {
+    const rawSdk = [
+      'interface ToolArgsMap {',
+      '  /** Create schedule */',
+      '  schedule_create: {',
+      '    /** Nested object */',
+      '    meta: { tag: string };',
+      '  };',
+      '  /** Wait condition */',
+      '  webpage_wait: {',
+      '    session_id: string;',
+      '    text?: string;',
+      '  };',
+      '}',
+      'interface ToolOutputMap {',
+      '  schedule_create: { id: string };',
+      '  webpage_wait: { satisfied: boolean };',
+      '}',
+    ].join('\n')
+    const stripped = stripManagedToolsFromSdk(rawSdk, ['schedule_create'])
+    expect(stripped).not.toContain('schedule_create')
+    expect(stripped).not.toContain('Create schedule')
+    expect(stripped).toContain('webpage_wait:')
+    expect(stripped).toContain('Wait condition')
+    expect(stripped).toContain('satisfied: boolean')
+
+    // End-to-end PTC check: external plugin unlocks webpage_wait after turn 1,
+    // tools:sdk MUST include webpage_wait while keeping schedule_create folded.
+    const dynamicExternal = new Set(['webpage_navigate'])
+    const buildSections = (visible: string[]) => {
+      const combined = [...new Set([...visible, ...dynamicExternal])].sort()
+      const sdkLines = [
+        'interface ToolArgsMap {',
+        ...combined.map(name => `  ${name}: { session_id?: string };`),
+        '}',
+      ].join('\n')
+      return [
+        { name: 'core:identity', order: -1000, text: 'identity' },
+        { name: 'tool:schedule', order: 2500, text: visible.includes('schedule_create') ? 'Schedule policy docs' : '' },
+        { name: 'tools:sdk', order: 5000, text: sdkLines },
+      ]
+    }
+
+    const h = createHarness({
+      installedInheritedTools: ['schedule_create', 'schedule_list', 'bash'],
+      mode: 'ptc',
+      sectionsProvider: buildSections,
+    })
+    const agent = await h.createAgent('ptc-third-party')
+
+    const turn1 = await h.assemblePrompt(agent, buildSections(h.visibleToolsOf(agent)))
+    const sdk1 = turn1.sections.find(s => s.name === 'tools:sdk')!.text
+    expect(sdk1).toContain('webpage_navigate:')
+    expect(sdk1).not.toContain('webpage_wait:')
+    expect(sdk1).not.toContain('schedule_create:')
+
+    // External plugin unlocks webpage_wait on turn 2 -> MUST appear in tools:sdk!
+    dynamicExternal.add('webpage_wait')
+    const turn2 = await h.assemblePrompt(agent, buildSections(h.visibleToolsOf(agent)))
+    const sdk2 = turn2.sections.find(s => s.name === 'tools:sdk')!.text
+    expect(sdk2).toContain('webpage_wait:')
+    expect(sdk2).not.toContain('schedule_create:')
+
+    // Activating managed `schedule` returns ONLY schedule delta (not webpage_wait) and keeps sdk identical to turn2!
+    const actRes = await h.activator.execute({ capabilities: ['schedule'] }, { agent }) as { message: string }
+    expect(actRes.message).toContain('schedule_create')
+    expect(actRes.message).not.toContain('webpage_wait')
+    const turn3 = await h.assemblePrompt(agent, buildSections(h.visibleToolsOf(agent)))
+    expect(turn3.sections).toEqual(turn2.sections)
     h.dispose()
   })
 })
