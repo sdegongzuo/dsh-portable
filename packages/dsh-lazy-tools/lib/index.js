@@ -145,19 +145,11 @@ function restrictCapabilityTools(agent, toolNames) {
 }
 
 /**
- * Seed already-activated capabilities when resuming an existing session by
- * scanning committed system prompt admissions and prior `activate_capability` calls.
+ * Scan an iterable of session events for already-admitted capability sections
+ * or prior `activate_capability` calls. Never throws on non-iterable inputs.
  */
-function seedActivatedFromSession(agent, activated) {
-  const session = agent?.session
-  if (!session) return
-
-  const events = Array.isArray(session.events)
-    ? session.events
-    : typeof session.readEvents === 'function'
-      ? session.readEvents()
-      : []
-
+function seedActivatedFromEvents(events, activated) {
+  if (!events || typeof events[Symbol.iterator] !== 'function') return
   for (const event of events) {
     if (!event || typeof event !== 'object') continue
     if (event.type === 'system/message') {
@@ -177,6 +169,19 @@ function seedActivatedFromSession(agent, activated) {
         }
       }
     }
+  }
+}
+
+/**
+ * Synchronously seed already-activated capabilities when `session.events` is
+ * an already-materialized iterable. For real DSH sessions, `session.readEvents()`
+ * is async (returns a Promise) and is awaited separately on `source === 'resume'`.
+ */
+function seedActivatedFromSessionSync(agent, activated) {
+  const session = agent?.session
+  if (!session) return
+  if (Array.isArray(session.events)) {
+    seedActivatedFromEvents(session.events, activated)
   }
 }
 
@@ -238,7 +243,7 @@ export function apply(ctx) {
     if (state !== undefined) return state
 
     const activated = new Set(resolveParentActivations(agent) ?? [])
-    seedActivatedFromSession(agent, activated)
+    seedActivatedFromSessionSync(agent, activated)
 
     // Probe visibility BEFORE applying our own restrict({ deny }) masks.
     const { canActivate, visibleSet } = detectVisibleTools(agent, allManagedToolNames)
@@ -319,8 +324,21 @@ export function apply(ctx) {
     }
   }
 
-  ctx.on('agent/created', ({ agent }) => {
-    ensureAgentState(agent)
+  ctx.on('agent/created', async ({ agent, source }) => {
+    const state = ensureAgentState(agent)
+    if (!state) return
+    if (source === 'resume' && typeof agent?.session?.readEvents === 'function') {
+      try {
+        const events = await agent.session.readEvents()
+        const resumed = new Set()
+        seedActivatedFromEvents(events, resumed)
+        if (resumed.size > 0) {
+          activateForAgent(agent, [...resumed])
+        }
+      } catch {
+        // Never fail session creation/resume if event scan fails.
+      }
+    }
   })
 
   ctx.on('agent/disposed', ({ agent }) => {

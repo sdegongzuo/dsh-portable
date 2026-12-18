@@ -15,7 +15,8 @@ interface FakeAgent {
   session: {
     id: string
     header: { parentSession?: string | undefined }
-    events: SessionEvent[]
+    events?: SessionEvent[] | undefined
+    readEvents?: (() => Promise<readonly SessionEvent[]>) | undefined
   }
   ctx: {
     tools: {
@@ -91,17 +92,23 @@ function createHarness(options: HarnessOptions) {
     })
   }
 
-  function createAgent(
+  async function createAgent(
     id: string,
-    opts?: { parentSession?: string; events?: SessionEvent[] },
-  ): FakeAgent {
+    opts?: {
+      parentSession?: string
+      events?: SessionEvent[]
+      readEvents?: () => Promise<readonly SessionEvent[]>
+      source?: 'new' | 'resume'
+    },
+  ): Promise<FakeAgent> {
     const denied = new Set<string>()
     const agent: FakeAgent = {
       id,
       session: {
         id,
         header: { parentSession: opts?.parentSession },
-        events: opts?.events ?? [],
+        events: opts?.events,
+        readEvents: opts?.readEvents ?? (async () => opts?.events ?? []),
       },
       ctx: {
         tools: {
@@ -137,7 +144,7 @@ function createHarness(options: HarnessOptions) {
     deniedByAgent.set(agent, denied)
     liveAgents.set(id, agent)
     for (const fn of listeners.get('agent/created') ?? []) {
-      fn({ agent })
+      await fn({ agent, source: opts?.source ?? 'new' })
     }
     return agent
   }
@@ -198,7 +205,7 @@ describe('dsh-lazy-tools', () => {
 
   it('folds Tier-1 tools and sections by default, withdraws catalog via empty text once all activate', async () => {
     const h = createHarness({ installedInheritedTools: allInheritedTools, mode: 'native' })
-    const agent = h.createAgent('root')
+    const agent = await h.createAgent('root')
 
     expect(h.visibleToolsOf(agent)).toEqual(['activate_capability', 'bash', 'read'])
 
@@ -253,7 +260,7 @@ describe('dsh-lazy-tools', () => {
 
   it('folds and activates tools properly under PTC (run_code) root and intercepts both cua_run_code and raw cua', async () => {
     const h = createHarness({ installedInheritedTools: allInheritedTools, mode: 'ptc' })
-    const agent = h.createAgent('ptc-root')
+    const agent = await h.createAgent('ptc-root')
 
     // Under PTC root, tools.get('schedule_create', agent) returns undefined,
     // yet schedule & timeline_goal MUST still be restricted!
@@ -283,7 +290,7 @@ describe('dsh-lazy-tools', () => {
       mode: 'native',
       presetAllow: ['web_search', 'web_fetch'],
     })
-    const agent = h.createAgent('chat-agent')
+    const agent = await h.createAgent('chat-agent')
 
     expect(h.deniedOf(agent)).toEqual([])
     const assembled = await h.assemblePrompt(agent, [
@@ -296,18 +303,19 @@ describe('dsh-lazy-tools', () => {
 
   it('inherits parent activations via session.header.parentSession (even after parent disposal) and seeds resumed sessions', async () => {
     const h = createHarness({ installedInheritedTools: ['schedule_create', 'timeline_tree'] })
-    const parent = h.createAgent('parent-session')
+    const parent = await h.createAgent('parent-session')
     await h.activator.execute({ capabilities: ['schedule'] }, { agent: parent })
     h.disposeAgent(parent)
 
     // Child created after parent disposal still inherits `schedule` via sessionActivations
-    const child = h.createAgent('child-session', { parentSession: 'parent-session' })
+    const child = await h.createAgent('child-session', { parentSession: 'parent-session' })
     expect(h.visibleToolsOf(child)).toContain('schedule_create')
     expect(h.visibleToolsOf(child)).not.toContain('timeline_tree')
 
-    // Resumed session with previously admitted CUA section and prior activate_capability call
-    const resumed = h.createAgent('resumed-session', {
-      events: [
+    // Resumed session with async readEvents() (matches real DSH Session.readEvents(): Promise)
+    const resumed = await h.createAgent('resumed-session', {
+      source: 'resume',
+      readEvents: async () => [
         {
           type: 'system/message',
           data: {
