@@ -117,9 +117,10 @@ function createHarness(options: HarnessOptions) {
           // - under PTC root, get() only exposes `run_code` (whose description lists bound tools)
           get: (name: string, scope?: FakeAgent) => {
             if (mode === 'ptc') {
+              // Real DSH PTC root: `run_code.description` is short and does NOT list bound tools;
+              // bound tools are emitted into the `tools:sdk` system prompt section instead.
               if (name !== 'run_code') return undefined
-              const bound = scope === undefined ? [...inherited] : visibleInheritedFor(scope)
-              return { name: 'run_code', description: `Bound tools: ${bound.join(', ')}` }
+              return { name: 'run_code', description: 'Run a TypeScript program.' }
             }
             if (scope === undefined) {
               return inherited.has(name) ? { name } : undefined
@@ -262,9 +263,22 @@ describe('dsh-lazy-tools', () => {
     const h = createHarness({ installedInheritedTools: allInheritedTools, mode: 'ptc' })
     const agent = await h.createAgent('ptc-root')
 
-    // Under PTC root, tools.get('schedule_create', agent) returns undefined,
-    // yet schedule & timeline_goal MUST still be restricted!
+    // Under PTC root, tools.get('schedule_create', agent) returns undefined and
+    // run_code.description does NOT list bound tools — yet schedule & timeline_goal
+    // MUST still be restricted, and `tools:sdk` confirms `activate_capability` is bound!
     expect(h.visibleToolsOf(agent)).toEqual(['activate_capability', 'bash', 'read'])
+
+    const ptcPrompt = await h.assemblePrompt(agent, [
+      { name: 'tool:schedule', order: 2500, text: '' },
+      { name: 'tool:goal', order: 2400, text: 'goal guidance' },
+      { name: 'computer-use:dsh-cua', order: 3000, text: '16.9k cua docs' },
+      { name: 'tools:sdk', order: 5000, text: `declare const tools: { ${h.visibleToolsOf(agent).join(': any; ')}: any };` },
+    ])
+    expect(ptcPrompt.sections.map(s => s.name)).toEqual(['tools:sdk', CATALOG_SECTION_NAME])
+    const ptcCatalog = ptcPrompt.sections.find(s => s.name === CATALOG_SECTION_NAME)!.text
+    expect(ptcCatalog).toContain('`schedule`')
+    expect(ptcCatalog).toContain('`timeline_goal`')
+    expect(ptcCatalog).toContain('`cua`')
 
     // Verify activate_capability schema uses only DSH-supported JSON Schema keywords (no minItems)
     const capProp = (h.activator.parameters.properties as Record<string, Record<string, unknown>>).capabilities!

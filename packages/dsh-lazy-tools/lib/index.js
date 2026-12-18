@@ -89,43 +89,35 @@ export const CATALOG_SECTION_NAME = 'lazy-tools:catalog'
 export const ACTIVATOR_TOOL_NAME = 'activate_capability'
 
 /**
- * Inspect whether a tool is visible to `agent` (respecting scoped presets like
- * `chat`) under either a Native root or a PTC `run_code` root.
+ * Inspect whether `agent` is running under a Native root (with `activate_capability`
+ * visible in this scope) or a PTC root (`run_code` visible in this scope).
  * Must be called BEFORE applying our own `restrict({ deny })` masks.
  */
-function detectVisibleTools(agent, toolNames) {
+function detectAgentMode(agent, toolNames) {
   const toolsSvc = agent?.ctx?.tools
   if (!toolsSvc || typeof toolsSvc.get !== 'function') {
-    return { canActivate: false, visibleSet: new Set() }
+    return { mode: 'none', visibleSet: new Set() }
   }
 
   // Native root: `get(name, agent)` resolves scoped visibility directly.
-  const nativeActivator = toolsSvc.get(ACTIVATOR_TOOL_NAME, agent)
-  if (nativeActivator !== undefined) {
+  if (toolsSvc.get(ACTIVATOR_TOOL_NAME, agent) !== undefined) {
     const visibleSet = new Set()
     for (const toolName of toolNames) {
       if (toolsSvc.get(toolName, agent) !== undefined) {
         visibleSet.add(toolName)
       }
     }
-    return { canActivate: true, visibleSet }
+    return { mode: 'native', visibleSet }
   }
 
-  // PTC root: only `run_code` is exposed by `get(name, agent)`, and its
-  // description lists the bound tool signatures visible in this scope.
-  const runCode = toolsSvc.get('run_code', agent)
-  const runCodeDesc = typeof runCode?.description === 'string' ? runCode.description : ''
-  if (runCodeDesc.length > 0 && runCodeDesc.includes(ACTIVATOR_TOOL_NAME)) {
-    const visibleSet = new Set()
-    for (const toolName of toolNames) {
-      if (runCodeDesc.includes(toolName)) {
-        visibleSet.add(toolName)
-      }
-    }
-    return { canActivate: true, visibleSet }
+  // PTC root: only `run_code` is exposed by `get(name, agent)`. Bound tool
+  // declarations live in the `tools:sdk` prompt section rather than `run_code.description`,
+  // so we verify `activate_capability` presence in `tools:sdk` during `system-prompt/assemble`.
+  if (toolsSvc.get('run_code', agent) !== undefined) {
+    return { mode: 'ptc', visibleSet: new Set() }
   }
 
-  return { canActivate: false, visibleSet: new Set() }
+  return { mode: 'none', visibleSet: new Set() }
 }
 
 /**
@@ -207,6 +199,7 @@ export function apply(ctx) {
    * @type {Map<object, {
    *   activated: Set<string>,
    *   masks: Map<string, () => void>,
+   *   mode: 'native' | 'ptc' | 'none',
    *   canActivate: boolean,
    *   visibleCapabilities: Set<string>,
    *   catalogEmitted: boolean,
@@ -245,8 +238,8 @@ export function apply(ctx) {
     const activated = new Set(resolveParentActivations(agent) ?? [])
     seedActivatedFromSessionSync(agent, activated)
 
-    // Probe visibility BEFORE applying our own restrict({ deny }) masks.
-    const { canActivate, visibleSet } = detectVisibleTools(agent, allManagedToolNames)
+    // Probe root mode BEFORE applying our own restrict({ deny }) masks.
+    const { mode, visibleSet } = detectAgentMode(agent, allManagedToolNames)
     const visibleCapabilities = new Set()
     for (const cap of CAPABILITIES) {
       if (cap.tools.some(t => visibleSet.has(t))) {
@@ -258,7 +251,8 @@ export function apply(ctx) {
     state = {
       activated,
       masks,
-      canActivate,
+      mode,
+      canActivate: mode !== 'none',
       visibleCapabilities,
       catalogEmitted: false,
     }
@@ -269,13 +263,12 @@ export function apply(ctx) {
       sessionActivations.set(sessionId, activated)
     }
 
-    // Only restrict tools if `activate_capability` is reachable for this agent;
-    // otherwise (e.g. a locked-down preset that excludes `activate_capability`),
-    // leave the preset's own tool set untouched.
-    if (canActivate) {
+    // Only restrict tools if this agent runs in native (with activator visible)
+    // or PTC mode; locked-down presets (e.g. `chat`) are left untouched.
+    if (mode !== 'none') {
       for (const cap of CAPABILITIES) {
         if (activated.has(cap.id)) continue
-        if (!visibleCapabilities.has(cap.id)) continue
+        if (mode === 'native' && !visibleCapabilities.has(cap.id)) continue
         const dispose = restrictCapabilityTools(agent, cap.tools)
         if (dispose !== undefined) {
           masks.set(cap.id, dispose)
@@ -354,10 +347,19 @@ export function apply(ctx) {
     const state = ensureAgentState(agent)
     if (!state.canActivate) return result
 
+    // In PTC mode, confirm `activate_capability` is actually bound in `tools:sdk`.
+    if (state.mode === 'ptc') {
+      const sdkSection = result.sections.find(s => s.name === 'tools:sdk')
+      if (!sdkSection || typeof sdkSection.text !== 'string' || !sdkSection.text.includes(ACTIVATOR_TOOL_NAME)) {
+        return result
+      }
+    }
+
     const hiddenSections = new Set()
     const hiddenContexts = new Set()
     const inactiveWithPresence = []
 
+    const allSectionNames = new Set(result.sections.map(s => s.name))
     const nonEmptySections = new Set(
       result.sections
         .filter(s => typeof s.text === 'string' && s.text.trim().length > 0)
@@ -372,7 +374,12 @@ export function apply(ctx) {
     for (const cap of CAPABILITIES) {
       if (state.activated.has(cap.id)) continue
       const hasTools = state.visibleCapabilities.has(cap.id)
-      const hasSection = cap.sections.some(n => nonEmptySections.has(n))
+      // In PTC mode, a restricted guidance-backed tool family (like `tool:schedule`)
+      // still emits an empty-text section marker in `result.sections` iff its plugin
+      // is loaded, so `allSectionNames` accurately detects presence when masked.
+      const hasSection = state.mode === 'ptc' && state.masks.has(cap.id)
+        ? cap.sections.some(n => allSectionNames.has(n))
+        : cap.sections.some(n => nonEmptySections.has(n))
       const hasContext = cap.contexts.some(n => nonEmptyContexts.has(n))
       if (!hasTools && !hasSection && !hasContext) continue
 
