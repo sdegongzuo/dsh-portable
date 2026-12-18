@@ -2080,3 +2080,167 @@ index 368bea4f13d..4af0ba0ef66 100644
 
  /** Warnings that the runtime's own use of experimental Node features emits once per process. */
  const RUNTIME_WARNINGS = new Set([
+diff --git a/packages/shell/tool-pwsh/README.i18n.yaml b/packages/shell/tool-pwsh/README.i18n.yaml
+index e259bc98e43..eddb2fcd6e8 100644
+--- a/packages/shell/tool-pwsh/README.i18n.yaml
++++ b/packages/shell/tool-pwsh/README.i18n.yaml
+@@ -24,8 +24,8 @@
+   en: addf35c4e607d33c
+   zh: 081f511d6b5a79d6
+ /deepseek-ai-dsh-tool-pwsh/use-this-package/running-a-command:
+-  en: 80195c9b61b29737
+-  zh: 0a187f3f52814b90
++  en: f6c0307b6213cc7d
++  zh: 12a18a16ac52763e
+ /deepseek-ai-dsh-tool-pwsh/use-this-package/foreground-commands-as-jobs:
+   en: e2ac7a741c287b92
+   zh: a9e95c0a84671f45
+diff --git a/packages/shell/tool-pwsh/README.md b/packages/shell/tool-pwsh/README.md
+index 51d510fec6a..ad13a046705 100644
+--- a/packages/shell/tool-pwsh/README.md
++++ b/packages/shell/tool-pwsh/README.md
+@@ -54,7 +54,7 @@ The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-a
+ 
+ ### Running a command
+ 
+-The tool executes `pwsh -Command <command>` and returns the combined output. Commands run in a fresh pwsh process every call, so state never persists — pass `workdir` instead of `cd`. Paths use native Windows form and environment variables are read with `$env:NAME`. A non-zero exit is reported as `[exit code: N]`; on Windows a force-killed command settles as `[exit code: 1]` without a signal marker, so the agent treats a bare exit 1 after an interruption as a termination, not a command failure. The schema lists `description` before `command` and asks the model to emit it first, without enforcing JSON member order. The description tells the agent to verify the resolved absolute target path before any delete or move and not to assign to automatic variables such as `$HOME`. Background runs, output truncation, and the `description`/`timeoutMs`/`workdir` arguments behave exactly as in [`dsh-tool-bash`](../tool-bash/README.md#running-long-commands-in-the-background), including job-owned cancellation during asynchronous shell preparation.
++The tool executes `pwsh -Command <command>` and returns the combined output. Commands run in a fresh pwsh process every call, so state never persists — pass `workdir` instead of `cd`. Paths use native Windows form and environment variables are read with `$env:NAME`. A non-zero exit is reported as `[exit code: N]`; on Windows a force-killed command settles as `[exit code: 1]` without a signal marker, so the agent treats a bare exit 1 after an interruption as a termination, not a command failure. The schema requires `description` and asks the model to emit it before `command`. Execution accepts either order and also accepts an omitted `description`. A supplied description must be a nonblank string. The description tells the agent to verify the resolved absolute target path before any delete or move and not to assign to automatic variables such as `$HOME`. Background runs, output truncation, and the `description`/`timeoutMs`/`workdir` arguments behave exactly as in [`dsh-tool-bash`](../tool-bash/README.md#running-long-commands-in-the-background), including job-owned cancellation during asynchronous shell preparation.
+ 
+ ### Foreground commands as jobs
+ 
+diff --git a/packages/shell/tool-pwsh/README.zh.md b/packages/shell/tool-pwsh/README.zh.md
+index 408e353842d..a6d7339b637 100644
+--- a/packages/shell/tool-pwsh/README.zh.md
++++ b/packages/shell/tool-pwsh/README.zh.md
+@@ -54,7 +54,7 @@ kind: "package-reference"
+ 
+ ### 运行命令
+ 
+-工具执行 `pwsh -Command <command>` 并返回合并后的输出。命令每次调用都运行在全新 pwsh 进程中，因此状态从不保留——请传 `workdir` 而不是 `cd`。路径使用原生 Windows 形式，环境变量用 `$env:NAME` 读取。非零退出以 `[exit code: N]` 报告；在 Windows 上，强制终止的命令以 `[exit code: 1]` 结算且没有信号标记，因此 agent 把中断后的裸 exit 1 当作终止而非命令失败。schema 将 `description` 列在 `command` 前并要求模型先输出它，但不强制 JSON 成员顺序。工具描述要求 agent 在任何删除或移动前校验解析后的绝对目标路径，并且不要给 `$HOME` 等自动变量赋值。后台运行、输出截断以及 `description`／`timeoutMs`／`workdir` 参数的行为与 [`dsh-tool-bash`](../tool-bash/README.zh.md#running-long-commands-in-the-background) 完全一致，包括异步 shell 准备过程中由任务负责的取消。
++工具执行 `pwsh -Command <command>` 并返回合并后的输出。命令每次调用都运行在全新 pwsh 进程中，因此状态从不保留——请传 `workdir` 而不是 `cd`。路径使用原生 Windows 形式，环境变量用 `$env:NAME` 读取。非零退出以 `[exit code: N]` 报告；在 Windows 上，强制终止的命令以 `[exit code: 1]` 结算且没有信号标记，因此 agent 把中断后的裸 exit 1 当作终止而非命令失败。schema 将 `description` 列为必填项，并要求模型先于 `command` 输出它。执行时接受两种字段顺序，也允许省略 `description`。若传入说明，则必须为非空白字符串。工具描述要求 agent 在任何删除或移动前校验解析后的绝对目标路径，并且不要给 `$HOME` 等自动变量赋值。后台运行、输出截断以及 `description`／`timeoutMs`／`workdir` 参数的行为与 [`dsh-tool-bash`](../tool-bash/README.zh.md#running-long-commands-in-the-background) 完全一致，包括异步 shell 准备过程中由任务负责的取消。
+ 
+ ### 前台命令即任务
+ 
+diff --git a/packages/shell/tool-pwsh/src/index.ts b/packages/shell/tool-pwsh/src/index.ts
+index 77aa438354c..1018cc3f49f 100644
+--- a/packages/shell/tool-pwsh/src/index.ts
++++ b/packages/shell/tool-pwsh/src/index.ts
+@@ -81,7 +81,8 @@ export const Config: z<Config> = z.object({
+ /** Parsed tool args; execute validates value constraints absent from ParameterSchemaSpec. */
+ interface PwshToolArgs {
+   command: string
+-  description: string
++  /** The model schema requires this label, but execution accepts its omission. */
++  description?: string
+   timeoutMs?: number
+   workdir?: string
+   run_in_background?: boolean
+@@ -138,7 +139,7 @@ function validatePwshArgs(args: PwshToolArgs, advertised: AdvertisedArgs): void
+   if (args.command.trim().length === 0) {
+     throw new ToolArgsError(['invalid command: expected a non-empty string'])
+   }
+-  if (args.description.trim().length === 0) {
++  if (args.description?.trim().length === 0) {
+     throw new ToolArgsError(['invalid description: expected a non-empty string'])
+   }
+   if (args.timeoutMs !== undefined && (!Number.isFinite(args.timeoutMs) || args.timeoutMs <= 0)) {
+@@ -426,14 +427,13 @@ export function apply(ctx: Context, config: Config = {}): void {
+       return { ...canonicalPwshResult(result, spec.workdir), ...stopped !== undefined ? { stopped } : {} }
+     }
+     /* jscpd:ignore-end */
+-    return defineTool({
++    const tool = defineTool({
+       name: 'pwsh',
+       description: pwshDescription(escalationModes.length > 0),
+       /* jscpd:ignore-start -- deliberate mirror of dsh-tool-bash's parameter surface (pwsh-tool-and-executor Agent Note). */
+       parameters: {
+         description: {
+           type: 'string',
+-          required: true,
+           description: 'Clear, concise description of what this command does in active voice, '
+             + '5-10 words (shown in the UI). Examples: "ls" → "List files in current directory"; '
+             + '"git status" → "Show working tree status"; "Get-Process" → "List running processes".',
+@@ -608,13 +608,13 @@ export function apply(ctx: Context, config: Config = {}): void {
+             title: args.command,
+             kind: 'execute',
+             rawInput: args.command,
+-            content: [{ type: 'text', text: args.description }],
++            ...args.description !== undefined ? { content: [{ type: 'text' as const, text: args.description }] } : {},
+           }
+         }
+         return {
+           card: 'terminal',
+           title: args.command,
+-          description: args.description,
++          ...args.description !== undefined ? { description: args.description } : {},
+           ...args.workdir !== undefined ? { cwd: args.workdir } : {},
+         }
+       },
+@@ -636,6 +636,8 @@ export function apply(ctx: Context, config: Config = {}): void {
+       },
+       /* jscpd:ignore-end */
+     })
++    // Keep the model's required fields separate from the schema defineTool uses for execution and replay.
++    return { ...tool, parameters: { ...tool.parameters, required: ['description', 'command'] } }
+   }
+ 
+   // The background surface follows the registry. The foreground-only variant
+diff --git a/packages/shell/tool-pwsh/tests/tools.spec.ts b/packages/shell/tool-pwsh/tests/tools.spec.ts
+index 07af26e31e6..a3745be85bd 100644
+--- a/packages/shell/tool-pwsh/tests/tools.spec.ts
++++ b/packages/shell/tool-pwsh/tests/tools.spec.ts
+@@ -349,14 +349,22 @@ describe('registration', () => {
+   it.each([
+     ['foreground-only', setup],
+     ['job-backed', setupWithJobs],
+-  ] as const)('requests description before command in the %s schema', async (_mode, setupContext) => {
+-    const { ctx } = await setupContext()
++  ] as const)('requires description before command in the %s schema but runs without it', async (_mode, setupContext) => {
++    const { ctx, bash } = await setupContext()
+     try {
+       const schema = ctx.tools.getAll().find(tool => tool.name === 'pwsh')!
+       expect(Object.keys(schema.parameters.properties as Record<string, unknown>).slice(0, 2))
+         .toEqual(['description', 'command'])
+       expect(schema.parameters).toHaveProperty('required', ['description', 'command'])
+       expect(schema.description).toContain('Provide `description` before `command` in the arguments.')
++
++      bash.handler = () => runResult('ok')
++      const args = { command: 'Write-Output ok' }
++      const result = await call(ctx, 'pwsh', args)
++      expect(text(result)).toBe('ok')
++      const pwsh = ctx.tools.get('pwsh')!
++      expect(pwsh.presentCall?.(args)).toStrictEqual({ card: 'terminal', title: args.command })
++      expect(pwsh.presentResult?.(args, result)).toEqual({ card: 'terminal', output: 'ok', exitCode: 0 })
+     } finally {
+       await ctx.fiber.dispose()
+     }
+@@ -652,11 +660,14 @@ describe('sandbox escalation through ctx.approval', () => {
+     expect(schema.description).toContain('fails with EPERM')
+ 
+     for (const args of [
+-      { command: 'Write-Output ok', description: 'd', sandbox_permissions: 'workspace-write' },
++      { command: 'Write-Output ok', sandbox_permissions: 'workspace-write' },
+       { command: 'Write-Output ok', description: 'd', justification: 'why' },
+       { command: 'Write-Output ok', description: 'd', sandbox_permissions: 'workspace-write', justification: ' ' },
+     ]) {
+-      expect((await call(ctx, 'pwsh', args)).isError).toBe(true)
++      expect(await call(ctx, 'pwsh', args)).toMatchObject({
++        isError: true,
++        error: { info: { name: 'SandboxEscalationError', code: 'SANDBOX_ESCALATION_INVALID_ARGUMENT' } },
++      })
+     }
+   })
+ 
+@@ -1035,6 +1046,12 @@ describe('UI presentation', () => {
+       .toMatchObject({ cwd: 'C:\\work' })
+   })
+ 
++  it('shows a background command without a description block when omitted', async () => {
++    const { ctx } = await setupWithJobs()
++    expect(ctx.tools.get('pwsh')?.presentCall?.({ command: 'Get-Process', run_in_background: true }))
++      .toStrictEqual({ card: 'generic', title: 'Get-Process', kind: 'execute', rawInput: 'Get-Process' })
++  })
++
+   it('a background pending call renders the generic card like the bash tool', async () => {
+     const { ctx } = await setup()
+     const definition = ctx.tools.get('pwsh')
