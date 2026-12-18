@@ -205,6 +205,8 @@ describe('dsh-lazy-tools', () => {
     'schedule_create', 'schedule_list', 'schedule_view', 'schedule_edit',
     'timeline_tree', 'timeline_tasks', 'timeline_pull', 'timeline_read', 'timeline_reply',
     'get_goal', 'create_goal', 'update_goal',
+    'session_search', 'session_event_search', 'session_trace', 'session_event_trace', 'session_event_read',
+    'plugin_manager',
     'bash', 'read',
   ]
 
@@ -237,6 +239,7 @@ describe('dsh-lazy-tools', () => {
         { name: 'core:identity', order: -1000, text: 'identity' },
         { name: 'tool:schedule', order: 2500, text: visible.includes('schedule_create') ? 'Schedule policy docs' : '' },
         { name: 'tool:goal', order: 2400, text: 'Goal policy docs' },
+        { name: 'tool:session-query', order: 2300, text: 'Session query docs' },
         { name: 'computer-use:dsh-cua', order: 3000, text: '16.9k CUA full manual' },
         { name: 'tools:sdk', order: 5000, text: sdkLines },
       ]
@@ -253,6 +256,9 @@ describe('dsh-lazy-tools', () => {
     expect(h.visibleToolsOf(agent)).toEqual(['activate_capability', 'bash', 'read'])
     const turn1 = await h.assemblePrompt(agent, buildSections(h.visibleToolsOf(agent)))
     expect(turn1.sections.map(s => s.name)).toEqual(['core:identity', 'tools:sdk', CATALOG_SECTION_NAME])
+    const catText = turn1.sections.find(s => s.name === CATALOG_SECTION_NAME)!.text
+    expect(catText).toContain('`session_search`')
+    expect(catText).toContain('`plugin_manager`')
 
     // Activate `schedule` -> tools become callable, full docs + incremental SDK returned in tool/result
     const actRes = await h.activator.execute({ capabilities: ['schedule'] }, { agent }) as {
@@ -343,7 +349,7 @@ describe('dsh-lazy-tools', () => {
     })
     expect(h.visibleToolsOf(resumed)).toContain('timeline_tree')
     expect(h.visibleToolsOf(resumed)).not.toContain('schedule_create')
-    expect(CAPABILITIES.length).toBe(3)
+    expect(CAPABILITIES.length).toBe(5)
     h.dispose()
   })
 })

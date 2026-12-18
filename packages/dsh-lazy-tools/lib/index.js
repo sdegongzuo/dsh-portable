@@ -73,6 +73,32 @@ export const CAPABILITIES = Object.freeze([
     contexts: Object.freeze([]),
     interceptTools: Object.freeze(['cua_run_code', 'cua']),
   }),
+  Object.freeze({
+    id: 'session_search',
+    label: 'Session History Search',
+    summary:
+      'Search and inspect past conversation sessions and historical events (`session_search`, `session_event_search`, `session_trace`, `session_event_trace`, `session_event_read`).',
+    tools: Object.freeze([
+      'session_search',
+      'session_event_search',
+      'session_trace',
+      'session_event_trace',
+      'session_event_read',
+    ]),
+    sections: Object.freeze(['tool:session-query']),
+    contexts: Object.freeze([]),
+    interceptTools: Object.freeze([]),
+  }),
+  Object.freeze({
+    id: 'plugin_manager',
+    label: 'Plugin Manager',
+    summary:
+      'List, install, uninstall, enable, disable, or inspect DSH plugins and bundles (`plugin_manager`).',
+    tools: Object.freeze(['plugin_manager']),
+    sections: Object.freeze([]),
+    contexts: Object.freeze([]),
+    interceptTools: Object.freeze([]),
+  }),
 ])
 
 const CAPABILITY_BY_ID = new Map(CAPABILITIES.map(cap => [cap.id, cap]))
@@ -510,6 +536,7 @@ export function apply(ctx) {
       for (const cap of CAPABILITIES) {
         if (state.activated.has(cap.id)) continue
         const hasTools = state.visibleCapabilities.has(cap.id)
+          || (state.mode === 'ptc' && state.masks.has(cap.id) && cap.sections.length === 0 && cap.contexts.length === 0)
         const hasSection = state.mode === 'ptc' && state.masks.has(cap.id)
           ? cap.sections.some(n => allSectionNames.has(n))
           : cap.sections.some(n => nonEmptySections.has(n))
