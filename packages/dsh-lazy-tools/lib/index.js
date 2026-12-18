@@ -286,6 +286,7 @@ export function apply(ctx) {
       capturedSections: new Map(),
       capturedContexts: new Map(),
       deliveredDocs: new Map(),
+      ToolStepClass: undefined,
     }
     states.set(agent, state)
 
@@ -323,11 +324,18 @@ export function apply(ctx) {
    * freshly unmasked section text and PTC `tools:sdk` declarations for delivery
    * inside `activate_capability`'s tool result.
    */
-  async function probeUnfilteredPrompt(agent) {
+  async function probeUnfilteredPrompt(agent, state) {
     if (typeof ctx.systemPrompt?.assemble !== 'function') return undefined
     probingAgents.add(agent)
     try {
-      return await ctx.systemPrompt.assemble({ scope: agent, agent })
+      const toolStep = typeof state?.ToolStepClass?.capture === 'function'
+        ? state.ToolStepClass.capture(agent.ctx.tools, agent)
+        : undefined
+      return await ctx.systemPrompt.assemble({
+        scope: agent,
+        agent,
+        ...(toolStep !== undefined ? { toolStep } : {}),
+      })
     } catch {
       return undefined
     } finally {
@@ -385,7 +393,7 @@ export function apply(ctx) {
       let probedSections
       let probedContexts
       let sdkDelta = ''
-      const probed = await probeUnfilteredPrompt(agent)
+      const probed = await probeUnfilteredPrompt(agent, state)
       if (probed) {
         probedSections = new Map(
           (probed.sections ?? [])
@@ -456,6 +464,10 @@ export function apply(ctx) {
 
     const state = ensureAgentState(agent)
     if (!state.canActivate) return result
+
+    if (state.ToolStepClass === undefined && typeof context?.toolStep?.constructor?.capture === 'function') {
+      state.ToolStepClass = context.toolStep.constructor
+    }
 
     const sdkSection = result.sections.find(s => s.name === 'tools:sdk')
     if (state.mode === 'ptc') {
