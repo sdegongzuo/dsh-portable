@@ -24,3 +24,4 @@ verify-browser-host.png
 .metrics/
 scripts/.last-*
 scripts/.kill-ports.txt
+__pycache__/

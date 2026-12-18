@@ -1,43 +1,42 @@
 {
-  "note": "预置进便携包的第三方插件与运行时依赖。带 sourceCommit 的条目是 GitHub 固定 commit 源码构建（integrity 为本地 npm pack 产物自算 sha512，非 registry dist.integrity，重建会得到不同值，必须整份 tgz 随仓库提交；当前四条插件均取自 npm 官方 tarball，该规则保留给下次源码构建）；其余为 npm 官方 tarball，sha512 与 registry dist.integrity 逐字节一致。提取逻辑见 scripts/materialize-vendored-plugins.mjs；改包必须连校验值一起换。",
+  "note": "预置进便携包的第三方插件与运行时依赖。带 sourceCommit 的条目是本地目录按该提交的 files 白名单 npm pack（integrity 为这份 tgz 自算 sha512，非 registry dist.integrity，必须整份 tgz 随仓库提交）。其余为 npm 官方 tarball，sha512 与 registry dist.integrity 逐字节一致。提取逻辑见 scripts/materialize-vendored-plugins.mjs；改包必须连校验值一起换。",
   "plugins": [
     {
       "name": "dsh-context",
-      "version": "0.91.0",
+      "version": "0.97.0",
       "client": true,
-      "tarball": "dsh-context-0.91.0.tgz",
-      "integrity": "sha512-LI9dRG3ua0ZM/29cWzTWWLgrUzUYmdkuCgsUkvoCj+KExagPlz0XO9+zS6FAtbRM/ff1u/W8BiDImtsD0Q4xwg==",
-      "source": "https://registry.npmjs.org/dsh-context/-/dsh-context-0.91.0.tgz",
+      "tarball": "dsh-context-0.97.0.tgz",
+      "integrity": "sha512-cCX4vHe2SFwi/TBVKYkaEs0NWjwxS4qGXV88r04jWX/xF1mQ+ecuwGaAu+RXfoKCTBvsalan+XrPeoX7kKeJ/Q==",
+      "source": "https://registry.npmjs.org/dsh-context/-/dsh-context-0.97.0.tgz",
       "repo": "https://github.com/bowenliang123/dsh-context",
-      "portableNote": "Context 上下文面板与 /context 命令（透视上下文组成、演进、压缩与剪枝），侧栏一级入口可见。0.91.0 相对 0.88.0 为功能与 UI 演进（详见上游 changelog）：lib/index.js import 集合未增删宿主包，zod ^4.6.6 继续由随包 4.6.7 满足；engines.dsh 是开区间 >=0.2.3-alpha.4（无上界），宿主 0.3.0-alpha.1 仍在其内，免豁免（已用随包 evaluatePluginCompatibility 实测确认）。",
+      "portableNote": "Context 上下文面板与 /context 命令。0.97.0 的 dependencies 仍只有 zod ^4.6.6（随包 4.6.7 满足）；lib/index.js 的宿主包只有 @deepseek-ai/dsh-session 与 @deepseek-ai/schemastery，都是 peer。engines.dsh 含 >=0.3.0-rc.2，宿主 0.3.0-rc.4 落在该段内，免豁免。",
       "runtimeDependencies": [
         "zod"
       ]
     },
     {
       "name": "dsh-better-sidebar",
-      "version": "0.33.0",
+      "version": "0.35.1",
       "client": true,
-      "tarball": "dsh-better-sidebar-0.33.0.tgz",
-      "integrity": "sha512-ZWiFCkFe9dgl9YvzQSACs+N0stvdyx5SmDFeVrVSs7xQnbtEX78Z/55tmBDvcluBzNPiM5SS4hfa7Q8DgQDxsQ==",
-      "source": "https://registry.npmjs.org/dsh-better-sidebar/-/dsh-better-sidebar-0.33.0.tgz",
+      "tarball": "dsh-better-sidebar-0.35.1.tgz",
+      "integrity": "sha512-rpAIr0m0sAMsH4ZnxDM8qoHbOmzc4DbpjGxr6kk497eyZsVmhH8hsn4kSUT8L96fTJ45aeHHZ8peWeTDFSJPXw==",
+      "source": "https://registry.npmjs.org/dsh-better-sidebar/-/dsh-better-sidebar-0.35.1.tgz",
       "repo": "https://github.com/omdsh-dev/DSH-better-sidebar",
-      "portableNote": "开放侧边栏底座：文件树/编辑器、文件变动(Git diff)、任务管理、侧边对话；自带 dsh.bundle.patch（单条 insert + 防双挂载守卫），进 bundles 后由 profile boot 自动合并，无需手写 cordis.patch.yml 挂载行。0.33.0 起上游自己处理 0.2.3 删掉 requestRejection 的情况（fence 依次尝试 requestRejection → connection.authentication 的 admit → connection.admit），不再需要宿主补丁。 DSH 0.2.3-alpha.4 移除了 dsh-session 的 ./surface 子路径，0.33.0/0.34.0-alpha.3 导入即挂；随包物化时套 sidebar-surface-migration-alpha4-v1 补丁（foldSurface 改 dsh-session-store 根导出、isSurfaceEligibleType 保持 dsh-session 根导出），上游 PR #1331 合并发版后补丁自动 unchanged。",
+      "portableNote": "开放侧边栏底座。0.35.1 的 engines.dsh 是 >=0.3.0-rc.1 <0.4.0，宿主 0.3.0-rc.4 在范围内。依赖只剩 ws ^8.18.0（yaml 已从包里去掉）。lib/index.js 不再引用 dsh-session/surface，也不再调用 requestRejection；准入改为注入 connection.authentication 后调用 connection.admit。surface 迁移补丁因此返回 unchanged，不写回执。",
       "runtimeDependencies": [
-        "ws",
-        "yaml"
+        "ws"
       ],
       "surfaceCompatibility": "sidebar-surface-migration-alpha4-v1"
     },
     {
       "name": "dsh-connect-workbuddy",
-      "version": "5.38.4",
+      "version": "5.41.0",
       "client": true,
-      "tarball": "dsh-connect-workbuddy-5.38.4.tgz",
-      "integrity": "sha512-+pFAb11CiEVw8PYwgQG4rAIckvzjpwY6Y4TBSOeGr4BBNGIotg9d3io56QwPFCiZ8igevEgw7T4orjwZoHJR9g==",
-      "source": "https://registry.npmjs.org/dsh-connect-workbuddy/-/dsh-connect-workbuddy-5.38.4.tgz",
+      "tarball": "dsh-connect-workbuddy-5.41.0.tgz",
+      "integrity": "sha512-FGH1j0CmCtKVBoqI29M5NcGdQAZbunwCJO942mJ6/c/CnrLHUPRjj+msyggiF1oQl22k9hny1xWn9QOI2GEkTA==",
+      "source": "https://registry.npmjs.org/dsh-connect-workbuddy/-/dsh-connect-workbuddy-5.41.0.tgz",
       "repo": "https://github.com/dingminhua/dsh-connect-workbuddy",
-      "portableNote": "WorkBuddy 模型连接：复用桌面端登录态，含积分/模型管理、生图与视频工具；不改变默认模型。v5.x 的 @deepseek-ai/dsh-* peer 全为范围，**但上界写死 `<0.3.0-0`**：宿主 0.2.3 线满足，升到 0.3.0-alpha.1 起即被判不满足（宿主会静默跳过整层，功能整块消失且不报错）。因此 0.3.0 起必须靠出厂 profile 的 `compatibility.json` 精确版本豁免 —— 由 `scripts/vendor-compatibility.mjs` 在组装时自动写入，不是手写；打包门禁 `verify-portable` / `verify-release-portable` 会逐条判并据此报红。隔离运行时（pi-ai 及传递依赖）沿用 workbuddy-runtime.lock.json —— 5.38.4 的 pi-ai peer 范围与 5.32.2 相同（>=0.85.0 <0.88.0 || >=1.0.0-0 <2.0.0），锁内 1.3.0 继续满足，锁不重建。5.34.0 起（5.38.4 沿用）新增 WorkBuddy 联网搜索（ctx.web provider，默认关）；宿主 0.2.3 的 WebRuntime 服务名与 registerSearchProvider 签名未变。UI：物化阶段把「DSH 上下文预算」下拉加一档 300K 并设为默认（无显式预算时按 min(原生窗口, 300K) 下发），见 scripts/workbuddy-context-300k.mjs —— 四处判据文本在 5.38.4 上仍各命中一处（host bundle 哈希文件名变成 host-heartbeat-CrEzSc1a.js，脚本按正则发现，无需改）。 5.38.4 实测：宿主心跳 bundle 名 host-heartbeat-B_6D3WGY.js（脚本按正则发现）；workbuddy-context-300k-v1 四处判据逐字命中，补丁可直接套用；pi-ai peer 范围与 5.34.3 相同，隔离运行时锁不重建；schemastery 3.19.0 精确依赖沿用既有解析（5.34.3 起相同）。",
+      "portableNote": "WorkBuddy 模型连接。5.41.0 把 engines.dsh 与 @deepseek-ai/dsh-* peer 的上界从 <0.3.0-0 放宽到 <0.4.0-0，宿主 0.3.0-rc.4 直接满足，不再为这一层写 compatibility.json 豁免。pi-ai peer 仍是 >=0.85.0 <0.88.0 || >=1.0.0-0 <2.0.0，隔离锁里的 1.3.0 继续满足，锁不重建。包本身没有 dependencies。workbuddy-context-300k-v1 四处判据在 5.41.0 上仍各命中一处，物化时直接套用。",
       "uiCompatibility": "workbuddy-context-300k-v1",
       "runtimeLock": "workbuddy-runtime.lock.json"
     },
@@ -53,6 +52,79 @@
       "patchCompatibility": "strip-preset-default-model-v1",
       "libraryCompatibility": "dsh-0.2.3-compat-v1",
       "runtimeDependencies": []
+    },
+    {
+      "name": "ds-harness-remote",
+      "version": "0.6.11",
+      "client": true,
+      "tarball": "ds-harness-remote-0.6.11.tgz",
+      "integrity": "sha512-WBwP+SpYZGESsQrFNYSvRJKViGHhOIuFwTWY1pVaiep0DOFncc1zW/wLqsJ4K6OW9al6vsloY6IHXD2pFFpdqA==",
+      "source": "https://registry.npmjs.org/ds-harness-remote/-/ds-harness-remote-0.6.11.tgz",
+      "repo": "https://github.com/liguobao/ds-harness-remote",
+      "portableNote": "P2P 远程访问。dist 已把 qrcode、zod、ws、xterm、schemastery 打进 bundle，运行时只外置 require('@roamhq/wrtc')。Windows x64 便携包同时带上 @roamhq/wrtc-win32-x64，binding.js 按平台包名解析，不跑安装脚本。没有 engines.dsh；@deepseek-ai/dsh-* peer 含 >=0.3.0-alpha.1，cordis 为 >=4.0.1 <5。",
+      "runtimeDependencies": [
+        "@roamhq/wrtc",
+        "@roamhq/wrtc-win32-x64"
+      ]
+    },
+    {
+      "name": "dsh-auto-memory",
+      "version": "1.13.0",
+      "client": true,
+      "tarball": "dsh-auto-memory-1.13.0.tgz",
+      "integrity": "sha512-kXFY4Kb99hPwRYiN0GS7rY7/bMloQjFATDeKatYhYUGFLlnexDILxlnW0AjCpipKL1XxJeJSiRn9QySBvrL56A==",
+      "source": "https://registry.npmjs.org/dsh-auto-memory/-/dsh-auto-memory-1.13.0.tgz",
+      "repo": "https://github.com/AskTheWay/dsh-auto-memory",
+      "portableNote": "可审计记忆。没有 engines.dsh，peer 上界是 <0.3.0。用生产宿主 0.3.0-rc.4 的 evaluatePluginCompatibility 实测满足（预发布版本落在 <0.3.0 内），不写豁免。运行时依赖 yaml，以及 @deepseek-ai/schemastery@3.19.0（其 lib 再导入 @deepseek-ai/cosmokit@1.9.0）。@standard-schema/spec 只出现在类型声明里，不随包。",
+      "runtimeDependencies": [
+        "yaml",
+        "@deepseek-ai/schemastery",
+        "@deepseek-ai/cosmokit"
+      ]
+    },
+    {
+      "name": "dsh-windows-mcp",
+      "version": "0.2.24",
+      "client": true,
+      "tarball": "dsh-windows-mcp-0.2.24.tgz",
+      "integrity": "sha512-fmfF/R5YTqTIwm12n9CHYhYxyXzeiqG/8l+K1cmbG0qQnIkZzqK6ghW4vASm9g/su5k5OsoI2C38bmICOdLJrQ==",
+      "source": "https://registry.npmjs.org/dsh-windows-mcp/-/dsh-windows-mcp-0.2.24.tgz",
+      "repo": "https://github.com/helloHub1212/dsh-windows-mcp",
+      "portableNote": "Windows 桌面自动化（MCP）。生产实例当时链的是本地 0.2.22；随包取 npm 最新 0.2.24。无 dependencies、无 engines.dsh。",
+      "runtimeDependencies": []
+    },
+    {
+      "name": "meow-memory",
+      "version": "0.35.0",
+      "client": true,
+      "tarball": "meow-memory-0.35.0.tgz",
+      "integrity": "sha512-bxeR1PAHaEzZDhnj6HIReRzGneTpBoMbcyyI5XayaWbfK/YwX4qSlEFpbIxJbBpMpBFbF7OC8I+48GRZzghnCg==",
+      "source": "https://registry.npmjs.org/meow-memory/-/meow-memory-0.35.0.tgz",
+      "repo": "https://github.com/Phant0Meow/dsh-meow-memory",
+      "portableNote": "跨会话项目记忆。生产 profile 把它写在 dependencies 里，但没有放进 bundles。随包按其它预装插件同样启用。无 dependencies；peer 是 schemastery ^3.18.1 与可选的 dsh-llm *。",
+      "runtimeDependencies": []
+    },
+    {
+      "name": "@sdegongzuo/dsh-rtk",
+      "version": "3.0.0",
+      "client": false,
+      "tarball": "sdegongzuo-dsh-rtk-3.0.0.tgz",
+      "integrity": "sha512-abIVnjTZJ21LqP3ccZZIvnVauGJEyhJ8TpoAZxsXdJwGaJFHS6DH/GdkjPrVOsBZXACdwuTjlTL5XLu9xkwN/Q==",
+      "sourceCommit": "58c67fbea41c9e14be453243d00c7a3eae20cc02",
+      "repo": "https://github.com/sdegongzuo/dsh-rtk",
+      "portableNote": "压缩 shell 工具回显。未发布到 npm。tarball 由生产实例链接的 D:/app/dsh/plugins/dsh-rtk 在该提交上 npm pack；files 白名单内的文件当时是干净的。无 client half，无依赖。",
+      "runtimeDependencies": []
+    },
+    {
+      "name": "dsh-elevate-plugin",
+      "version": "0.0.1",
+      "client": false,
+      "tarball": "dsh-elevate-plugin-0.0.1.tgz",
+      "integrity": "sha512-lyQJjr/aEkeOlwHU7TZ7BW9ReONHmycmVcVFYb10ma91bH7ZRbF3Hnp0HvBRJYRorw1zoJckX6o5iWp1pbXbtg==",
+      "sourceCommit": "a8cf1c19941dc3e87d6ea71b848e1b548bb6fde6",
+      "repo": "D:/dev/cli/dsh-elevate-plugin",
+      "portableNote": "把 Windows UAC 提权请求转成对话内审批卡片。private 包，未发布。tarball 由该提交 npm pack，files 白名单内的文件当时是干净的，integrity 与包字节一致。engines.dsh 为 ^0.3.0-rc.1。无 client half。",
+      "runtimeDependencies": []
     }
   ],
   "dependencies": [
@@ -62,15 +134,15 @@
       "tarball": "zod-4.6.7.tgz",
       "integrity": "sha512-g8W2D2kU6a8untc053fX1uVBKzM7yqAxW/3zwk83+6RyF2+SKOuV+c0wBDhUwzV1PaGapmZH+rmcUzPf+3CGwg==",
       "source": "https://registry.npmjs.org/zod/-/zod-4.6.7.tgz",
-      "satisfies": "dsh-context@0.88.0 dependencies.zod ^4.6.6（0.85.1 起由精确 4.4.3 放开成 caret，取满足范围的最新 4.6.7）"
+      "satisfies": "dsh-context@0.97.0 dependencies.zod ^4.6.6（取满足范围的最新 4.6.7）"
     },
     {
       "name": "ws",
-      "version": "8.23.0",
-      "tarball": "ws-8.23.0.tgz",
-      "integrity": "sha512-wCkmX8QMOrKjgO8HW2WyDbTSGeqkocxgDzS9iR79rEAexty6/2qzilx3Ag8Tqf9ykop3irLKle0MtVn5qjVnoQ==",
-      "source": "https://registry.npmjs.org/ws/-/ws-8.23.0.tgz",
-      "satisfies": "dsh-better-sidebar@0.33.0 dependencies.ws ^8.18.0（0.33.0 升级时取满足范围的最新 8.23.0）"
+      "version": "8.23.3",
+      "tarball": "ws-8.23.3.tgz",
+      "integrity": "sha512-ezVYJPCegmCKBHT601xMRCmEkPIfkpOPwDjbAtrqG2JTYl5BlJgC5EUDoHRCq81oSMoqA0Tr0S4pns1xtL+PSg==",
+      "source": "https://registry.npmjs.org/ws/-/ws-8.23.3.tgz",
+      "satisfies": "dsh-better-sidebar@0.35.1 dependencies.ws ^8.18.0（取满足范围的最新 8.23.3）"
     },
     {
       "name": "yaml",
@@ -78,7 +150,7 @@
       "tarball": "yaml-2.9.1.tgz",
       "integrity": "sha512-3NxN8+78OdzbT7C/WjGsyfPAtJaN3FNDsWxv7Y7mcDsT/oOmgW8BpyQQFFBnvZE3j9Y2Sdz1ULFLezL7Eb2yFw==",
       "source": "https://registry.npmjs.org/yaml/-/yaml-2.9.1.tgz",
-      "satisfies": "dsh-better-sidebar@0.33.0 dependencies.yaml ^2.9.1"
+      "satisfies": "dsh-auto-memory@1.13.0 dependencies.yaml ^2.4.2（取满足范围的最新 2.9.1）"
     },
     {
       "name": "undici",
@@ -95,6 +167,38 @@
       "integrity": "sha512-EKN1vKAMcZ8MlYMpaNuxN6R9yakzH6uajHcHVTqWJzvu5pWw9DyhbP35HH8MVBQ+dZjAfDxk+A8NiR9KWaXiyQ==",
       "source": "https://registry.npmjs.org/eventsource-parser/-/eventsource-parser-3.1.1.tgz",
       "satisfies": "dsh-llm-xai-oauth@0.3.1 dependencies.eventsource-parser ^3.1.0"
+    },
+    {
+      "name": "@deepseek-ai/schemastery",
+      "version": "3.19.0",
+      "tarball": "deepseek-ai-schemastery-3.19.0.tgz",
+      "integrity": "sha512-bDXoYQa7ghAhmdYD5VPlzKxEzJV/aKkz5l4V5h1u06z8GAPN1ROewSjvR9WiXhpa52E9fng8lpH5QdCRIQgnyQ==",
+      "source": "https://registry.npmjs.org/@deepseek-ai/schemastery/-/schemastery-3.19.0.tgz",
+      "satisfies": "dsh-auto-memory@1.13.0 dependencies.@deepseek-ai/schemastery ^3.18.2（与生产实例解析到的 3.19.0 相同）"
+    },
+    {
+      "name": "@deepseek-ai/cosmokit",
+      "version": "1.9.0",
+      "tarball": "deepseek-ai-cosmokit-1.9.0.tgz",
+      "integrity": "sha512-5O1S53mZiJyZYcvxxD0Qv1EY7qFPSxbGyD8CbVK6gw7W9FvcXZj2YIX1ZkOqyQQ3Xt2rFkZDHJv0+V3Zmmp8CA==",
+      "source": "https://registry.npmjs.org/@deepseek-ai/cosmokit/-/cosmokit-1.9.0.tgz",
+      "satisfies": "@deepseek-ai/schemastery@3.19.0 dependencies.@deepseek-ai/cosmokit ~1.9.0"
+    },
+    {
+      "name": "@roamhq/wrtc",
+      "version": "0.10.0",
+      "tarball": "roamhq-wrtc-0.10.0.tgz",
+      "integrity": "sha512-yFqQQ0EV1ZUHaphh3tmjoxPi2wzhW2vjmzoAVNRRLUjXYd2e1nvwi9TKfE2w4WNvNws/hBkouvOt23Xo9FkXkQ==",
+      "source": "https://registry.npmjs.org/@roamhq/wrtc/-/wrtc-0.10.0.tgz",
+      "satisfies": "ds-harness-remote@0.6.11 optionalDependencies.@roamhq/wrtc 0.10.0"
+    },
+    {
+      "name": "@roamhq/wrtc-win32-x64",
+      "version": "0.10.0",
+      "tarball": "roamhq-wrtc-win32-x64-0.10.0.tgz",
+      "integrity": "sha512-wEVXMvLrBizdLyrd+Zc7zb7zpwUuHUBXwrdIvI69e3i/AA8YsVYI2xo/sxk6GoQ+o8a14ONc4SStDS35TCjg+w==",
+      "source": "https://registry.npmjs.org/@roamhq/wrtc-win32-x64/-/wrtc-win32-x64-0.10.0.tgz",
+      "satisfies": "@roamhq/wrtc@0.10.0 optionalDependencies.@roamhq/wrtc-win32-x64 0.10.0（便携包只发 Windows x64）"
     }
   ]
 }

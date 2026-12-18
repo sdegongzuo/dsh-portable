@@ -191,17 +191,24 @@ describe('每次发布的完整便携包', () => {
     expect(zip.names).not.toContain('app/locales/ja.pak')
     expect(zip.names).not.toContain('app/resources/runtime/pnpm/index.js')
     expect(zip.manifest).toEqual({ pluginVersion: pkg.version, dshVersion: '0.3.0-rc.4' })
-    // 2026-10-18 起出厂默认追加 5 个实验性 bundle（FACTORY_EXPERIMENTAL_BUNDLES，
+    // 出厂默认追加的宿主 bundle（FACTORY_EXPERIMENTAL_BUNDLES，
     // 见 scripts/package-release-portable.mjs）；2026-11-19 起 Grok 订阅接入从
     // dsh-llm-xai-oauth 换成 dsh-coding-subscription-oauth（前者与原生 xai 抢路由，
     // 后者注册独立的 grok-build 路由），这里故意硬编码，钉住意外变动。
     expect(zip.profile.dsh.profile.bundles).toEqual(['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app',
       'dsh-webops-plugin', 'dsh-context', 'dsh-better-sidebar', 'dsh-connect-workbuddy',
-      'dsh-coding-subscription-oauth',
+      'dsh-coding-subscription-oauth', 'ds-harness-remote', 'dsh-auto-memory', 'dsh-windows-mcp',
+      'meow-memory', '@sdegongzuo/dsh-rtk', 'dsh-elevate-plugin',
       '@deepseek-ai/dsh-experimental-auto-review',
       '@deepseek-ai/dsh-experimental-tool-worktree',
       '@deepseek-ai/dsh-experimental-terminal-bundle',
       '@deepseek-ai/dsh-experimental-session-search',
+      '@deepseek-ai/dsh-desktop-host',
+      '@deepseek-ai/dsh-timeline',
+      '@deepseek-ai/dsh-client-ui-connectors',
+      '@deepseek-ai/dsh-experimental-inspector-profile',
+      '@deepseek-ai/dsh-session-auto-resume',
+      '@deepseek-ai/dsh-experimental-session-titles-bundle',
       'dsh-lazy-tools'])
     const vendorManifest = JSON.parse(readFileSync(new URL('../vendor/plugins/manifest.json', import.meta.url), 'utf8'))
     const vendorVersion = (name: string) => vendorManifest.plugins
@@ -225,25 +232,16 @@ describe('每次发布的完整便携包', () => {
     expect(zip.names).toContain('home/profiles/desktop/node_modules/dsh-lazy-tools/lib/index.js')
     expect(zip.names).toContain('home/profiles/desktop/node_modules/dsh-lazy-tools/cordis.patch.yml')
     const shipped = spawnSync('python', ['-c',
-      'import sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); print(z.read("home/profiles/desktop/node_modules/dsh-better-sidebar/lib/index.js").decode())', out], { encoding: 'utf8' })
+      'import sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); print(z.read("home/profiles/desktop/node_modules/dsh-better-sidebar/lib/index.js").decode())', out], { encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 })
     expect(shipped.status, shipped.stderr).toBe(0)
-    // 0.33.0 起上游自己兼容 DSH 0.2.3：栅栏依次尝试 requestRejection →
-    // connection.authentication 的 admit → connection.admit，物化阶段不再改源码、不落回执。
-    expect(shipped.stdout).toContain('"connection",')
-    expect(shipped.stdout).toContain('requestRejection.call(connection, req)')
-    expect(shipped.stdout).toContain('if (typeof admit === "function") return admitted(admit.call(connection, req));')
-    expect(shipped.stdout).not.toContain('const fence = (req) => ctx.connection.requestRejection(req) === void 0;')
-    expect(shipped.stdout).not.toContain('ctx.get("webRuntime")?.trustedHosts ?? []')
-    // DSH 0.2.3-alpha.4 起 dsh-session 的 ./surface 子路径被移除，0.33.0 顶部那条子路径导入
-    // 会让整层 import 直接抛 ERR_PACKAGE_PATH_NOT_EXPORTED（fiber 静默不激活）。物化阶段套
-    // sidebar-surface-migration-alpha4-v1 把它拆成两条根导入，所以要断言**改动真的进了包**，
-    // 而不是断言「没动过」——上游 PR #1331 发版后该补丁会自动变 unchanged。
+    // 0.35.1 起上游只注入 connection.authentication，再用 connection.admit 做准入。
+    // requestRejection 与 dsh-session/surface 都已从产物里消失，surface 迁移补丁返回
+    // unchanged，所以这一层不再落 dsh-host-compatibility.json。
+    expect(shipped.stdout).toContain('ctx.inject(["connection.authentication"], (providerCtx) => {')
+    expect(shipped.stdout).toContain('const call = connection.admit;')
+    expect(shipped.stdout).not.toContain('requestRejection')
     expect(shipped.stdout).not.toContain('@deepseek-ai/dsh-session/surface')
-    expect(shipped.stdout).toContain('import { isSurfaceEligibleType } from "@deepseek-ai/dsh-session";')
-    expect(shipped.stdout).toContain('import { foldSurface } from "@deepseek-ai/dsh-session-store";')
-    // 回执随包出货（与 coding-oauth 的两个补丁同口径）：它是「这处改动为什么存在」的唯一
-    // 机上记录，删掉只会让人下次升级时无从判断该不该重打。
-    expect(zip.names).toContain('home/profiles/desktop/node_modules/dsh-better-sidebar/dsh-host-compatibility.json')
+    expect(zip.names).not.toContain('home/profiles/desktop/node_modules/dsh-better-sidebar/dsh-host-compatibility.json')
     // 夹具里所有插件都判满足，所以出厂 profile 不该出现豁免文件 —— 别让「有 exemptions」变成常态。
     expect(zip.names).not.toContain('home/profiles/desktop/compatibility.json')
     for (const name of ['dsh-webops-plugin', 'dsh-context', 'dsh-better-sidebar', 'dsh-connect-workbuddy']) {
@@ -258,7 +256,7 @@ describe('每次发布的完整便携包', () => {
     // 只验「登记了」会让登记与实际脱节的包一路绿到用户机器上。
     const shippedClient = spawnSync('python', ['-c',
       'import sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); '
-        + 'print(z.read("home/profiles/desktop/node_modules/dsh-connect-workbuddy/lib/client.js").decode())', out], { encoding: 'utf8' })
+        + 'print(z.read("home/profiles/desktop/node_modules/dsh-connect-workbuddy/lib/client.js").decode())', out], { encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 })
     expect(shippedClient.status, shippedClient.stderr).toBe(0)
     expect(shippedClient.stdout).toContain('children: "300K"')
     expect(shippedClient.stdout).toContain('model.nativeContextWindow > 3e5 ?')

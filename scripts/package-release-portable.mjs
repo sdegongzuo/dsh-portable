@@ -24,6 +24,13 @@ const FACTORY_EXPERIMENTAL_BUNDLES = [
   '@deepseek-ai/dsh-experimental-tool-worktree',
   '@deepseek-ai/dsh-experimental-terminal-bundle',
   '@deepseek-ai/dsh-experimental-session-search',
+  // 2026-12-18 对齐生产实例已启用、且随包运行时自己提供的宿主 bundle。与 package-desktop-portable.mjs 保持同一份清单。
+  '@deepseek-ai/dsh-desktop-host',
+  '@deepseek-ai/dsh-timeline',
+  '@deepseek-ai/dsh-client-ui-connectors',
+  '@deepseek-ai/dsh-experimental-inspector-profile',
+  '@deepseek-ai/dsh-session-auto-resume',
+  '@deepseek-ai/dsh-experimental-session-titles-bundle',
 ]
 const args = process.argv.slice(2)
 const allowed = ['--app', '--plugin-zip', '--plugin-tgz', '--version', '--stage-root', '--out', '--desktop-build-receipt']

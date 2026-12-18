@@ -1,0 +1,6 @@
+ts	phase	decision	why	evidence	result
+2026-12-15T15:00:00Z	frame	稳定 package:desktop 的 zip sha256，输入不变时两次相同	上一轮实测同一缓存打出两个 sha256	usage-pin-before.log vs usage-pin-after.log	open
+2026-12-15T15:05:00Z	proto	不用 /deterministic，改 PE 时间戳和 #GUID	Framework csc.exe 报 CS2007，不认该选项。两次编译只差时间戳和 16 字节 GUID	D:\Temp\launcher-det-proto	verified on sample exe
+2026-12-15T15:20:00Z	zip	zip-stage 固定条目时间，桌面打包不再调用 Compress-Archive	z.write 抄磁盘 mtime。改 mtime 后小目录两次 sha256 仍相同	D:\Temp\zip-stab a.zip 与 b.zip	sha256 659b6743 相同
+2026-12-15T15:22:00Z	launcher	同一图标连编两次启动器	verifyPortableLauncher 通过，字节相同	D:\Temp\launcher-stab-a 与 b	sha256 6c585ec0 相同
+2026-12-15T15:12:00Z	prove	连跑两次 pnpm package:desktop	输入不变时整包 sha256 必须相同	usage-pin-stable.log	两次都是 8a96dc7f，exit 0，testzip None
