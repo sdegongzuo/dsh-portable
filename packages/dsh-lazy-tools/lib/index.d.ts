@@ -1,0 +1,23 @@
+export interface LazyCapabilitySpec {
+  readonly id: string
+  readonly label: string
+  readonly summary: string
+  readonly tools: readonly string[]
+  readonly sections: readonly string[]
+  readonly contexts: readonly string[]
+  readonly interceptTools: readonly string[]
+}
+
+export declare const name: string
+export declare const inject: readonly string[]
+export declare const CAPABILITIES: readonly LazyCapabilitySpec[]
+export declare const CATALOG_SECTION_NAME: string
+export declare const ACTIVATOR_TOOL_NAME: string
+export declare function apply(ctx: unknown): void
+
+declare const plugin: {
+  readonly name: string
+  readonly inject: readonly string[]
+  readonly apply: typeof apply
+}
+export default plugin

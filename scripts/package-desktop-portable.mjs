@@ -63,6 +63,7 @@ import { desktopReleaseVersion } from './desktop-release-version.mjs'
 import { verifyDesktopBuildIdentity } from './desktop-build-identity.mjs'
 import { slimApp } from './slim-portable-app.mjs'
 import { writeProfileExemptions } from './vendor-compatibility.mjs'
+import { readLazyToolsMeta, stageLazyToolsPlugin } from './lazy-tools-bundle.mjs'
 import { appendFactoryDefaultModel, formatFactoryDefaultModel } from './factory-default-model.mjs'
 import { DOMESTIC_DIRECT_HOSTS, writeFactoryProxy } from './factory-proxy.mjs'
 import { writePortableLauncher } from './portable-launcher.mjs'
@@ -644,6 +645,7 @@ console.log(`  + vendor/${tarballName}（出厂 file: 登记的事实来源）`)
 const profileDir = join(STAGE, 'home', 'profiles', 'desktop')
 mkdirSync(profileDir, { recursive: true })
 const vendoredPlugins = readVendoredPlugins()
+const lazyTools = readLazyToolsMeta()
 writeFileSync(
   join(profileDir, 'package.json'),
   `${JSON.stringify(
@@ -651,17 +653,18 @@ writeFileSync(
       name: PROJECT_NAME,
       private: true,
       version: '0.0.0',
-      // 本插件：file: 相对路径指向包内 tarball（理由见上方第 2 节注释）；
+      // 本插件与内置 dsh-lazy-tools：file: 相对路径指向包内 tarball（理由见上方第 2 节注释）；
       // vendored 第三方插件：精确版本（vendor manifest 里的 version 就是精确版本，
       // 直接派生，不在这里手写第二份）。
       dependencies: {
         [pluginName]: pluginFileSpec(pluginName, pluginVersion),
+        [lazyTools.name]: lazyTools.spec,
         ...Object.fromEntries(vendoredPlugins.map((plugin) => [plugin.name, plugin.version])),
       },
       // bundles 必须以前两个内置 bundle 开头（project-manager.ts:169），本插件与
       // vendored 插件按登记顺序追加在后（better-sidebar 的防双挂载守卫只看得见
       // 自己前面的行，所以聚合类 bundle 若将来登记，要排在 better-sidebar 之前）。
-      dsh: { profile: { bundles: [...DESKTOP_PROFILE_BUNDLES, pluginName, ...vendoredPlugins.map((plugin) => plugin.name), ...FACTORY_EXPERIMENTAL_BUNDLES] } },
+      dsh: { profile: { bundles: [...DESKTOP_PROFILE_BUNDLES, pluginName, ...vendoredPlugins.map((plugin) => plugin.name), ...FACTORY_EXPERIMENTAL_BUNDLES, lazyTools.name] } },
     },
     null,
     2,
@@ -738,6 +741,9 @@ delete releasePkg.scripts
 writeFileSync(join(pluginDir, 'package.json'), `${JSON.stringify(releasePkg, null, 2)}\n`)
 console.log(`  + home/profiles/desktop/node_modules/${pluginName}/`)
 
+stageLazyToolsPlugin({ stageDir: STAGE, profileDir })
+console.log(`  + vendor/${lazyTools.tarballName} & home/profiles/desktop/node_modules/${lazyTools.name}/`)
+
 // 3.5) vendored 第三方插件：sha512 校验 + 纯 Node 解包物化。解包/校验逻辑只在
 //      materialize-vendored-plugins.mjs 里留一份实现，这里只负责调用——坏包（被篡改/
 //      截断/身份不符）在那边爆，打包出的 zip 不带坏插件。STAGE 的 profile 是全新的，
@@ -759,7 +765,7 @@ await writeProfileExemptions({
   appDir: join(STAGE, 'app'),
   profileDir,
   runtimeVersion: runtime.release.version,
-  names: [pluginName, ...vendoredPlugins.map((plugin) => plugin.name)],
+  names: [pluginName, lazyTools.name, ...vendoredPlugins.map((plugin) => plugin.name)],
 })
 
 writePortableLauncher(STAGE, exe)

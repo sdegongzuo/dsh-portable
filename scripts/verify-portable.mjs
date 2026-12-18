@@ -99,6 +99,7 @@ import { harnessRoot } from './local-env.mjs'
 import { fetchHostPath, startPackagedDesktopHost } from './run-packaged-host.mjs'
 import { verifyMaterializedRuntime } from './vendored-runtime-lock.mjs'
 import { checkPluginRegistration } from './plugin-registration.mjs'
+import { readLazyToolsMeta } from './lazy-tools-bundle.mjs'
 import { verifyPortableLauncher } from './portable-launcher.mjs'
 import { assertRuntimeInventory, compareRuntimeInventory, CUA_WINDOWS_RUNTIME_LOG } from './portable-runtime-integrity.mjs'
 import { COMPATIBILITY_FILE, loadHostCompatibility } from './vendor-compatibility.mjs'
@@ -342,7 +343,11 @@ if (existsSync(profileDir)) {
     'profile 的 bundles 以两个内置 bundle 正确开头（profilePluginNames 的前置校验）')
   check(new Set(bundles).size === bundles.length, 'profile bundles 无重复')
   const activePlugins = bundles.slice(BUILTIN_BUNDLES.length)
+  const lazyTools = readLazyToolsMeta()
   check(activePlugins.includes('dsh-webops-plugin'), `本插件在 activePlugins 里：${JSON.stringify(activePlugins)}`)
+  check(activePlugins.includes(lazyTools.name), `内置按需加载插件在 activePlugins 里：${lazyTools.name}`)
+  const lazyReg = checkPluginRegistration({ root: PORTABLE_ROOT, pluginName: lazyTools.name, version: lazyTools.version, profileManifest: manifest, profileDir })
+  for (const problem of lazyReg.problems) check(false, problem)
   for (const name of vendoredNames) {
     check(activePlugins.includes(name), `随包第三方插件在 activePlugins 里：${name}`)
   }
@@ -384,6 +389,8 @@ if (existsSync(profileDir)) {
     check(after.dependencies?.['dsh-webops-plugin'] !== undefined,
       'applyRelease 之后插件仍在 dependencies 里（这就是「静默抹掉」的回归护栏）')
     check((after.dsh?.profile?.bundles ?? []).includes('dsh-webops-plugin'), 'applyRelease 之后插件仍在 bundles 里')
+    check(after.dependencies?.[lazyTools.name] !== undefined, `applyRelease 之后 ${lazyTools.name} 仍在 dependencies 里`)
+    check((after.dsh?.profile?.bundles ?? []).includes(lazyTools.name), `applyRelease 之后 ${lazyTools.name} 仍在 bundles 里`)
     for (const name of vendoredNames) {
       check(after.dependencies?.[name] !== undefined, `applyRelease 之后随包第三方插件仍在 dependencies 里：${name}`)
       check((after.dsh?.profile?.bundles ?? []).includes(name), `applyRelease 之后随包第三方插件仍在 bundles 里：${name}`)

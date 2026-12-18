@@ -9,6 +9,7 @@ import { pluginFileSpec, pluginTarballName } from './plugin-registration.mjs'
 import { planSlimAppCopy } from './slim-portable-app.mjs'
 import { verifyDesktopBuildIdentity } from './desktop-build-identity.mjs'
 import { writeProfileExemptions } from './vendor-compatibility.mjs'
+import { stageLazyToolsPlugin } from './lazy-tools-bundle.mjs'
 import { appendFactoryDefaultModel, formatFactoryDefaultModel } from './factory-default-model.mjs'
 import { DOMESTIC_DIRECT_HOSTS, writeFactoryProxy } from './factory-proxy.mjs'
 import { writePortableLauncher } from './portable-launcher.mjs'
@@ -85,10 +86,11 @@ try {
   const pluginSpec = pluginFileSpec(pkg.name, version)
   mkdirSync(join(stage, 'vendor'), { recursive: true })
   cpSync(pluginTgz, join(stage, 'vendor', tarballName))
+  const lazyTools = stageLazyToolsPlugin({ stageDir: stage, profileDir: profile })
   writeFileSync(join(profile, 'package.json'), JSON.stringify({
     name: '@deepseek-ai/dsh-desktop-runtime', private: true, version: '0.0.0',
-    dependencies: { [pkg.name]: pluginSpec, ...Object.fromEntries(vendor.plugins.map(p => [p.name, p.version])) },
-    dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', pkg.name, ...vendor.plugins.map(p => p.name), ...FACTORY_EXPERIMENTAL_BUNDLES] } },
+    dependencies: { [pkg.name]: pluginSpec, [lazyTools.name]: lazyTools.spec, ...Object.fromEntries(vendor.plugins.map(p => [p.name, p.version])) },
+    dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', pkg.name, ...vendor.plugins.map(p => p.name), ...FACTORY_EXPERIMENTAL_BUNDLES, lazyTools.name] } },
   }, null, 2) + '\n')
   writeFileSync(join(profile, 'pnpm-workspace.yaml'), 'nodeLinker: hoisted\nautoInstallPeers: false\nstrictDepBuilds: true\n')
   cpSync(join(ROOT, 'scripts/portable-profile-patch.yaml'), join(profile, 'cordis.patch.yml'))
@@ -100,7 +102,7 @@ try {
     appDir: join(stage, 'app'),
     profileDir: profile,
     runtimeVersion: runtime.release.version,
-    names: [pkg.name, ...vendor.plugins.map(p => p.name)],
+    names: [pkg.name, lazyTools.name, ...vendor.plugins.map(p => p.name)],
   })
   writePortableLauncher(stage, exe)
   const factoryProxy = writeFactoryProxy(stage)

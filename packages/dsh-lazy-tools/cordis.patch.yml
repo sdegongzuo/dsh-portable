@@ -1,0 +1,6 @@
+# dsh-lazy-tools 的 bundle patch（Host 平面）。
+# 默认折叠第一梯队低频高开销工具族（定时任务、桌面控制 CUA、Timeline/Goal），
+# 仅在系统提示词保留一句目录说明和 activate_capability 工具，按需开启。
+- insert:
+    - id: lazy-tools
+      name: 'dsh-lazy-tools'

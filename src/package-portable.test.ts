@@ -201,7 +201,8 @@ describe('每次发布的完整便携包', () => {
       '@deepseek-ai/dsh-experimental-auto-review',
       '@deepseek-ai/dsh-experimental-tool-worktree',
       '@deepseek-ai/dsh-experimental-terminal-bundle',
-      '@deepseek-ai/dsh-experimental-session-search'])
+      '@deepseek-ai/dsh-experimental-session-search',
+      'dsh-lazy-tools'])
     const vendorManifest = JSON.parse(readFileSync(new URL('../vendor/plugins/manifest.json', import.meta.url), 'utf8'))
     const vendorVersion = (name: string) => vendorManifest.plugins
       .find((plugin: { name: string }) => plugin.name === name).version
@@ -218,6 +219,11 @@ describe('每次发布的完整便携包', () => {
     const resolvedInZip = posix.normalize(posix.join('home/profiles/desktop', spec.slice('file:'.length)))
     expect(resolvedInZip).toBe(`vendor/${tarballName}`)
     expect(zip.names).toContain(resolvedInZip)
+    const lazySpec = registration.pluginFileSpec('dsh-lazy-tools', '0.1.0')
+    expect(zip.profile.dependencies['dsh-lazy-tools']).toBe(lazySpec)
+    expect(zip.names).toContain('vendor/dsh-lazy-tools-0.1.0.tgz')
+    expect(zip.names).toContain('home/profiles/desktop/node_modules/dsh-lazy-tools/lib/index.js')
+    expect(zip.names).toContain('home/profiles/desktop/node_modules/dsh-lazy-tools/cordis.patch.yml')
     const shipped = spawnSync('python', ['-c',
       'import sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); print(z.read("home/profiles/desktop/node_modules/dsh-better-sidebar/lib/index.js").decode())', out], { encoding: 'utf8' })
     expect(shipped.status, shipped.stderr).toBe(0)

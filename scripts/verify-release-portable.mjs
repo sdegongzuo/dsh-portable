@@ -10,6 +10,7 @@ import { assertDesktopBuildIdentity } from './desktop-build-identity.mjs'
 import { verifyMaterializedRuntime } from './vendored-runtime-lock.mjs'
 import { COMPATIBILITY_FILE, loadHostCompatibility } from './vendor-compatibility.mjs'
 import { checkPluginRegistration } from './plugin-registration.mjs'
+import { readLazyToolsMeta } from './lazy-tools-bundle.mjs'
 import { verifyPortableLauncher } from './portable-launcher.mjs'
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url))
@@ -50,9 +51,12 @@ const profileManifest = json(join(profile, 'package.json'))
 // tarball 内容与出厂 node_modules 同源（残包会让用户第一次装旁路插件时把插件换成坏版本）。
 const registration = checkPluginRegistration({ root: dir, pluginName: pkg.name, version: pkg.version, profileManifest })
 for (const problem of registration.problems) assert(false, problem)
+const lazyTools = readLazyToolsMeta()
+const lazyRegistration = checkPluginRegistration({ root: dir, pluginName: lazyTools.name, version: lazyTools.version, profileManifest })
+for (const problem of lazyRegistration.problems) assert(false, problem)
 const bundles = profileManifest.dsh.profile.bundles
 const vendor = json(join(ROOT, 'vendor/plugins/manifest.json')).plugins
-for (const plugin of [{ name: pkg.name, version: pkg.version }, ...vendor]) {
+for (const plugin of [{ name: pkg.name, version: pkg.version }, { name: lazyTools.name, version: lazyTools.version }, ...vendor]) {
   const installed = join(profile, 'node_modules', plugin.name)
   assert(json(join(installed, 'package.json')).version === plugin.version, `插件版本不一致：${plugin.name}`)
   assert(bundles.includes(plugin.name), `插件未登记：${plugin.name}`)
@@ -68,7 +72,7 @@ const hostApi = await loadHostCompatibility(join(dir, 'app'))
 const compatibility = hostApi.readProfileCompatibility(profile)
 assert(compatibility.warnings.length === 0,
   `出厂 profile 的 ${COMPATIBILITY_FILE} 有宿主不接受的记录：${compatibility.warnings.join('；')}`)
-for (const name of [pkg.name, ...vendor.map(p => p.name)]) {
+for (const name of [pkg.name, lazyTools.name, ...vendor.map(p => p.name)]) {
   const issue = hostApi.evaluatePluginCompatibility(json(join(profile, 'node_modules', name, 'package.json')), compatibility.exemptions, runtime.release.version)
   assert(issue === undefined || issue.exempted,
     `插件 ${name} 在 dsh ${runtime.release.version} 下不兼容，且出厂 profile 没有它的精确版本豁免：要求 ${JSON.stringify(issue?.requirements)}`)

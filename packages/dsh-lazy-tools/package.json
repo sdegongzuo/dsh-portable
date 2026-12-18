@@ -1,0 +1,23 @@
+{
+  "name": "dsh-lazy-tools",
+  "version": "0.1.0",
+  "description": "On-demand capability loader for heavy low-frequency tool families (schedule, timeline/goal, CUA).",
+  "type": "module",
+  "main": "./lib/index.js",
+  "exports": {
+    ".": "./lib/index.js"
+  },
+  "files": [
+    "lib/",
+    "cordis.patch.yml",
+    "package.json"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "engines": {
+    "dsh": ">=0.2.3"
+  }
+}
