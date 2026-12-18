@@ -3,6 +3,7 @@ import plugin, {
   ACTIVATOR_TOOL_NAME,
   CAPABILITIES,
   CATALOG_SECTION_NAME,
+  compactToolsSdk,
   extractSdkDelta,
 } from '../packages/dsh-lazy-tools/lib/index.js'
 
@@ -207,6 +208,7 @@ describe('dsh-lazy-tools', () => {
     'get_goal', 'create_goal', 'update_goal',
     'session_search', 'session_event_search', 'session_trace', 'session_event_trace', 'session_event_read',
     'plugin_manager',
+    'memory_read', 'memory_search', 'memory_write', 'memory_list', 'memory_prune', 'memory_delete', 'memory_delete_all',
     'bash', 'read',
   ]
 
@@ -228,6 +230,30 @@ describe('dsh-lazy-tools', () => {
     expect(extractSdkDelta(base, full)).toBe('  /** Create schedule */\n  schedule_create: { title: string };')
   })
 
+  it('compactToolsSdk strips ToolOutputMap JSDoc and leading indentation while keeping ToolArgsMap docs', () => {
+    const raw = [
+      'interface ToolArgsMap {',
+      '  /** Keep this arg doc */',
+      '  bash: {',
+      '    cmd: string;',
+      '  };',
+      '}',
+      'interface ToolOutputMap {',
+      '  /** Drop this output doc */',
+      '  bash: {',
+      '    /** Drop nested output doc */',
+      '    exitCode: number;',
+      '  };',
+      '}',
+    ].join('\n')
+    const compacted = compactToolsSdk(raw)
+    expect(compacted).toContain('/** Keep this arg doc */')
+    expect(compacted).not.toContain('Drop this output doc')
+    expect(compacted).not.toContain('Drop nested output doc')
+    expect(compacted).toContain('exitCode: number;')
+    expect(compacted).not.toMatch(/^[ \t]+/m)
+  })
+
   it('keeps system prompt byte-identical after activation in PTC mode and delivers docs + incremental SDK via tool/result', async () => {
     const buildSections = (visible: string[]) => {
       const sdkLines = [
@@ -240,6 +266,7 @@ describe('dsh-lazy-tools', () => {
         { name: 'tool:schedule', order: 2500, text: visible.includes('schedule_create') ? 'Schedule policy docs' : '' },
         { name: 'tool:goal', order: 2400, text: 'Goal policy docs' },
         { name: 'tool:session-query', order: 2300, text: 'Session query docs' },
+        { name: 'memory:index', order: 2200, text: 'Memory index stays visible' },
         { name: 'computer-use:dsh-cua', order: 3000, text: '16.9k CUA full manual' },
         { name: 'tools:sdk', order: 5000, text: sdkLines },
       ]
@@ -255,10 +282,11 @@ describe('dsh-lazy-tools', () => {
     // Cold start
     expect(h.visibleToolsOf(agent)).toEqual(['activate_capability', 'bash', 'read'])
     const turn1 = await h.assemblePrompt(agent, buildSections(h.visibleToolsOf(agent)))
-    expect(turn1.sections.map(s => s.name)).toEqual(['core:identity', 'tools:sdk', CATALOG_SECTION_NAME])
+    expect(turn1.sections.map(s => s.name)).toEqual(['core:identity', 'memory:index', 'tools:sdk', CATALOG_SECTION_NAME])
     const catText = turn1.sections.find(s => s.name === CATALOG_SECTION_NAME)!.text
     expect(catText).toContain('`session_search`')
     expect(catText).toContain('`plugin_manager`')
+    expect(catText).toContain('`memory`')
 
     // Activate `schedule` -> tools become callable, full docs + incremental SDK returned in tool/result
     const actRes = await h.activator.execute({ capabilities: ['schedule'] }, { agent }) as {
@@ -349,7 +377,7 @@ describe('dsh-lazy-tools', () => {
     })
     expect(h.visibleToolsOf(resumed)).toContain('timeline_tree')
     expect(h.visibleToolsOf(resumed)).not.toContain('schedule_create')
-    expect(CAPABILITIES.length).toBe(5)
+    expect(CAPABILITIES.length).toBe(6)
     h.dispose()
   })
 })

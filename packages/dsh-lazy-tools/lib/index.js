@@ -96,6 +96,27 @@ export const CAPABILITIES = Object.freeze([
       'List, install, uninstall, enable, disable, or inspect DSH plugins and bundles (`plugin_manager`).',
     tools: Object.freeze(['plugin_manager']),
     sections: Object.freeze([]),
+    detectSections: Object.freeze([]),
+    contexts: Object.freeze([]),
+    interceptTools: Object.freeze([]),
+  }),
+  Object.freeze({
+    id: 'memory',
+    label: 'Memory Tools',
+    summary:
+      'Read, search, write, list, prune, or delete long-term memory entries (`memory_read`, `memory_search`, `memory_write`, `memory_list`, `memory_prune`, `memory_delete`, `memory_delete_all`). Note: the memory index remains always visible; activate only when you need to read full memory entries or modify memory.',
+    tools: Object.freeze([
+      'memory_read',
+      'memory_search',
+      'memory_write',
+      'memory_list',
+      'memory_prune',
+      'memory_delete',
+      'memory_delete_all',
+    ]),
+    // Keep `memory:index` always visible in system prompt; only fold the 7 heavy tool schemas.
+    sections: Object.freeze([]),
+    detectSections: Object.freeze(['memory:index']),
     contexts: Object.freeze([]),
     interceptTools: Object.freeze([]),
   }),
@@ -145,6 +166,23 @@ export function extractSdkDelta(baseSdk, fullSdk) {
   }
   if (current.length > 0) chunks.push(current.join('\n'))
   return chunks.join('\n\n')
+}
+
+/**
+ * Lossless compaction for PTC `tools:sdk`:
+ *   1. Strips JSDoc comments inside `interface ToolOutputMap { ... }` (keeps all
+ *      types and preserves all parameter descriptions in `ToolArgsMap`).
+ *   2. Removes redundant leading indentation on every line.
+ */
+export function compactToolsSdk(sdkText) {
+  if (typeof sdkText !== 'string' || sdkText.length === 0) return sdkText
+  const strippedOutputDocs = sdkText.replace(
+    /interface ToolOutputMap \{[\s\S]*?\n\}/,
+    block => block.replace(/\/\*\*[\s\S]*?\*\/\s*/g, ''),
+  )
+  return strippedOutputDocs
+    .replace(/^[ \t]+/gm, '')
+    .replace(/\n{3,}/g, '\n\n')
 }
 
 /**
@@ -307,6 +345,7 @@ export function apply(ctx) {
       initializedPrompt: false,
       frozenCapabilities: new Set(),
       frozenSdk: undefined,
+      rawFrozenSdk: undefined,
       lastSdk: undefined,
       frozenCatalog: '',
       capturedSections: new Map(),
@@ -433,7 +472,7 @@ export function apply(ctx) {
         )
         if (state.mode === 'ptc' && cap.tools.length > 0) {
           const freshSdk = probedSections.get('tools:sdk')
-          const baseSdk = state.lastSdk ?? state.frozenSdk
+          const baseSdk = state.lastSdk ?? state.rawFrozenSdk
           if (freshSdk && baseSdk) {
             sdkDelta = extractSdkDelta(baseSdk, freshSdk)
             state.lastSdk = freshSdk
@@ -535,21 +574,25 @@ export function apply(ctx) {
       const folded = []
       for (const cap of CAPABILITIES) {
         if (state.activated.has(cap.id)) continue
+        const detectSections = cap.detectSections ?? []
+        const hasDetectSection = detectSections.some(n => nonEmptySections.has(n))
         const hasTools = state.visibleCapabilities.has(cap.id)
-          || (state.mode === 'ptc' && state.masks.has(cap.id) && cap.sections.length === 0 && cap.contexts.length === 0)
+          || (state.mode === 'ptc' && state.masks.has(cap.id)
+            && cap.sections.length === 0 && detectSections.length === 0 && cap.contexts.length === 0)
         const hasSection = state.mode === 'ptc' && state.masks.has(cap.id)
           ? cap.sections.some(n => allSectionNames.has(n))
           : cap.sections.some(n => nonEmptySections.has(n))
         const hasContext = cap.contexts.some(n => nonEmptyContexts.has(n))
-        if (!hasTools && !hasSection && !hasContext) continue
+        if (!hasTools && !hasSection && !hasContext && !hasDetectSection) continue
 
         state.frozenCapabilities.add(cap.id)
         folded.push(cap)
       }
 
       if (state.mode === 'ptc' && sdkSection) {
-        state.frozenSdk = sdkSection.text
+        state.rawFrozenSdk = sdkSection.text
         state.lastSdk = sdkSection.text
+        state.frozenSdk = compactToolsSdk(sdkSection.text)
       }
       state.frozenCatalog = renderCatalog(folded)
     }

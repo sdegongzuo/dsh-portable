@@ -14,6 +14,7 @@ export declare const CAPABILITIES: readonly LazyCapabilitySpec[]
 export declare const CATALOG_SECTION_NAME: string
 export declare const ACTIVATOR_TOOL_NAME: string
 export declare function extractSdkDelta(baseSdk: string, fullSdk: string): string
+export declare function compactToolsSdk(sdkText: string): string
 export declare function apply(ctx: unknown): void
 
 declare const plugin: {
