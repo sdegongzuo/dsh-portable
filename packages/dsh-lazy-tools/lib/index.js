@@ -1,20 +1,23 @@
 /**
- * dsh-lazy-tools: On-demand loader for heavy low-frequency capability families.
+ * dsh-lazy-tools: On-demand loader for heavy low-frequency capability families
+ * with ZERO mid-session system prompt mutation (100% KV-cache friendly).
  *
- * Keeps Tier-1 high-overhead families (schedule, timeline_goal, cua) folded by
- * default:
- *   - Inherited tools (schedule_*, timeline_*, *_goal) are hidden per-agent via
- *     `agent.ctx.tools.restrict({ deny })` until activated (works in both Native
- *     and PTC roots).
- *   - Large prompt sections / contexts (`computer-use:dsh-cua`, `timeline:*`,
- *     `tool:goal`, `tool:schedule`) are stripped in `system-prompt/assemble`
- *     until activated, replaced by a compact 1-line-per-capability catalog.
- *   - Once all capabilities are active, emits an empty catalog section (`text: ''`)
- *     so DSH's prospective admission cleanly withdraws it instead of keeping it.
- *   - Calling `activate_capability` lifts the restrictions and restores full
- *     instructions for that agent (and any future child subagents).
+ * How it works:
+ *   - On first assembly, Tier-1 heavy families (schedule, timeline_goal, cua)
+ *     are folded: inherited tools are hidden via `agent.ctx.tools.restrict()`,
+ *     large prompt sections/contexts are stripped, and a compact 1-line catalog
+ *     is injected. Both `tools:sdk` (PTC) and `lazy-tools:catalog` are frozen
+ *     to their Turn-1 snapshot for the lifetime of the agent.
+ *   - When the model calls `activate_capability`, the plugin lifts the tool
+ *     restrictions (so the tools become callable immediately) and returns the
+ *     unlocked capability's full instructions + incremental PTC TypeScript SDK
+ *     declarations directly inside the `tool/result` — never mutating `system`.
+ *   - Calling `activate_capability` again for an already-active capability
+ *     (e.g. after context compaction) re-returns the full docs in `tool/result`
+ *     while keeping the front `system` prefix cache 100% intact.
  *   - Calling `cua_run_code` or `cua` before activating `cua` automatically
- *     activates `cua` and prompts the model to retry once full instructions land.
+ *     activates `cua` and returns the full CUA instructions in the denial
+ *     message so the model can retry immediately, still with zero system mutation.
  */
 
 export const name = 'dsh-lazy-tools'
@@ -89,6 +92,36 @@ export const CATALOG_SECTION_NAME = 'lazy-tools:catalog'
 export const ACTIVATOR_TOOL_NAME = 'activate_capability'
 
 /**
+ * Extract only the newly inserted TypeScript declaration chunks between a base
+ * `tools:sdk` snapshot and a superset `tools:sdk` snapshot after lifting a
+ * tool restriction. Runs in O(N) without touching any unchanged declarations.
+ */
+export function extractSdkDelta(baseSdk, fullSdk) {
+  if (!baseSdk || !fullSdk || baseSdk === fullSdk) return ''
+  const baseLines = baseSdk.split('\n')
+  const fullLines = fullSdk.split('\n')
+  const chunks = []
+  let i = 0
+  let j = 0
+  let current = []
+  while (j < fullLines.length) {
+    if (i < baseLines.length && fullLines[j] === baseLines[i]) {
+      if (current.length > 0) {
+        chunks.push(current.join('\n'))
+        current = []
+      }
+      i += 1
+      j += 1
+    } else {
+      current.push(fullLines[j])
+      j += 1
+    }
+  }
+  if (current.length > 0) chunks.push(current.join('\n'))
+  return chunks.join('\n\n')
+}
+
+/**
  * Inspect whether `agent` is running under a Native root (with `activate_capability`
  * visible in this scope) or a PTC root (`run_code` visible in this scope).
  * Must be called BEFORE applying our own `restrict({ deny })` masks.
@@ -99,7 +132,6 @@ function detectAgentMode(agent, toolNames) {
     return { mode: 'none', visibleSet: new Set() }
   }
 
-  // Native root: `get(name, agent)` resolves scoped visibility directly.
   if (toolsSvc.get(ACTIVATOR_TOOL_NAME, agent) !== undefined) {
     const visibleSet = new Set()
     for (const toolName of toolNames) {
@@ -110,9 +142,6 @@ function detectAgentMode(agent, toolNames) {
     return { mode: 'native', visibleSet }
   }
 
-  // PTC root: only `run_code` is exposed by `get(name, agent)`. Bound tool
-  // declarations live in the `tools:sdk` prompt section rather than `run_code.description`,
-  // so we verify `activate_capability` presence in `tools:sdk` during `system-prompt/assemble`.
   if (toolsSvc.get('run_code', agent) !== undefined) {
     return { mode: 'ptc', visibleSet: new Set() }
   }
@@ -120,11 +149,6 @@ function detectAgentMode(agent, toolNames) {
   return { mode: 'none', visibleSet: new Set() }
 }
 
-/**
- * Restrict a capability's inherited tools on `agent`.
- * In DSH, `tools.restrict({ deny })` does not throw on unknown tool names and
- * works uniformly across both Native and PTC roots.
- */
 function restrictCapabilityTools(agent, toolNames) {
   if (toolNames.length === 0 || typeof agent?.ctx?.tools?.restrict !== 'function') {
     return undefined
@@ -136,10 +160,6 @@ function restrictCapabilityTools(agent, toolNames) {
   }
 }
 
-/**
- * Scan an iterable of session events for already-admitted capability sections
- * or prior `activate_capability` calls. Never throws on non-iterable inputs.
- */
 function seedActivatedFromEvents(events, activated) {
   if (!events || typeof events[Symbol.iterator] !== 'function') return
   for (const event of events) {
@@ -164,11 +184,6 @@ function seedActivatedFromEvents(events, activated) {
   }
 }
 
-/**
- * Synchronously seed already-activated capabilities when `session.events` is
- * an already-materialized iterable. For real DSH sessions, `session.readEvents()`
- * is async (returns a Promise) and is awaited separately on `source === 'resume'`.
- */
 function seedActivatedFromSessionSync(agent, activated) {
   const session = agent?.session
   if (!session) return
@@ -177,15 +192,15 @@ function seedActivatedFromSessionSync(agent, activated) {
   }
 }
 
-function renderCatalog(inactiveCapabilities) {
-  if (inactiveCapabilities.length === 0) return ''
+function renderCatalog(foldedCapabilities) {
+  if (foldedCapabilities.length === 0) return ''
   const lines = [
     '## On-Demand Capabilities',
     '',
-    'To keep context compact, the following capabilities are deferred until needed. Call `activate_capability` with the relevant capability id(s) before using them; their full tools and instructions will become available immediately on the next step:',
+    'To keep context compact, the following capabilities are deferred until needed. Call `activate_capability` with the relevant capability id(s) before using them; their full instructions and tool signatures will be returned directly in the tool result (and you can call it again anytime if you need to re-read the docs):',
     '',
   ]
-  for (const cap of inactiveCapabilities) {
+  for (const cap of foldedCapabilities) {
     lines.push(`- \`${cap.id}\` (${cap.label}): ${cap.summary}`)
   }
   return lines.join('\n')
@@ -202,14 +217,24 @@ export function apply(ctx) {
    *   mode: 'native' | 'ptc' | 'none',
    *   canActivate: boolean,
    *   visibleCapabilities: Set<string>,
-   *   catalogEmitted: boolean,
+   *   initializedPrompt: boolean,
+   *   frozenCapabilities: Set<string>,
+   *   frozenSdk: string | undefined,
+   *   lastSdk: string | undefined,
+   *   frozenCatalog: string,
+   *   capturedSections: Map<string, string>,
+   *   capturedContexts: Map<string, string>,
+   *   deliveredDocs: Map<string, string>,
    * }>}
    */
   const states = new Map()
 
+  /** Agents currently undergoing a read-only probe assembly (bypass our filter). */
+  const probingAgents = new Set()
+
   /**
-   * Session-level activation cache so child subagents can still inherit parent
-   * activations even if the parent agent was disposed before the child starts.
+   * Session-level activation cache so child subagents inherit parent activations
+   * even if the parent agent was disposed before the child starts.
    * @type {Map<string, Set<string>>}
    */
   const sessionActivations = new Map()
@@ -238,7 +263,6 @@ export function apply(ctx) {
     const activated = new Set(resolveParentActivations(agent) ?? [])
     seedActivatedFromSessionSync(agent, activated)
 
-    // Probe root mode BEFORE applying our own restrict({ deny }) masks.
     const { mode, visibleSet } = detectAgentMode(agent, allManagedToolNames)
     const visibleCapabilities = new Set()
     for (const cap of CAPABILITIES) {
@@ -254,7 +278,14 @@ export function apply(ctx) {
       mode,
       canActivate: mode !== 'none',
       visibleCapabilities,
-      catalogEmitted: false,
+      initializedPrompt: false,
+      frozenCapabilities: new Set(),
+      frozenSdk: undefined,
+      lastSdk: undefined,
+      frozenCatalog: '',
+      capturedSections: new Map(),
+      capturedContexts: new Map(),
+      deliveredDocs: new Map(),
     }
     states.set(agent, state)
 
@@ -263,8 +294,6 @@ export function apply(ctx) {
       sessionActivations.set(sessionId, activated)
     }
 
-    // Only restrict tools if this agent runs in native (with activator visible)
-    // or PTC mode; locked-down presets (e.g. `chat`) are left untouched.
     if (mode !== 'none') {
       for (const cap of CAPABILITIES) {
         if (activated.has(cap.id)) continue
@@ -289,28 +318,103 @@ export function apply(ctx) {
     states.delete(agent)
   }
 
-  function activateForAgent(agent, capabilityIds) {
+  /**
+   * Read-only prompt probe (no `session` -> commits zero events) used to fetch
+   * freshly unmasked section text and PTC `tools:sdk` declarations for delivery
+   * inside `activate_capability`'s tool result.
+   */
+  async function probeUnfilteredPrompt(agent) {
+    if (typeof ctx.systemPrompt?.assemble !== 'function') return undefined
+    probingAgents.add(agent)
+    try {
+      return await ctx.systemPrompt.assemble({ scope: agent, agent })
+    } catch {
+      return undefined
+    } finally {
+      probingAgents.delete(agent)
+    }
+  }
+
+  function buildCapabilityDoc(cap, state, probedSections, probedContexts, sdkDelta) {
+    const blocks = [`### ${cap.label} (\`${cap.id}\`)`]
+
+    for (const secName of cap.sections) {
+      const text = (probedSections?.get(secName) ?? state.capturedSections.get(secName) ?? '').trim()
+      if (text.length > 0) blocks.push(text)
+    }
+    for (const ctxName of cap.contexts) {
+      const text = (probedContexts?.get(ctxName) ?? state.capturedContexts.get(ctxName) ?? '').trim()
+      if (text.length > 0) blocks.push(text)
+    }
+    if (sdkDelta && sdkDelta.trim().length > 0) {
+      blocks.push(`#### Newly Unlocked Tool Signatures (available in \`run_code\` via \`tools.*\`)\n\n\`\`\`ts\n${sdkDelta.trim()}\n\`\`\``)
+    }
+
+    return blocks.join('\n\n')
+  }
+
+  async function activateAndBuildDocs(agent, capabilityIds) {
     const state = ensureAgentState(agent)
     const activated = []
     const alreadyActive = []
+    const docs = []
+
     for (const id of capabilityIds) {
-      if (!CAPABILITY_BY_ID.has(id)) continue
-      if (state.activated.has(id)) {
+      const cap = CAPABILITY_BY_ID.get(id)
+      if (!cap) continue
+
+      const wasActive = state.activated.has(id)
+      if (wasActive) {
         alreadyActive.push(id)
-        continue
+        const cached = state.deliveredDocs.get(id)
+        if (cached) {
+          docs.push(cached)
+          continue
+        }
+      } else {
+        state.activated.add(id)
+        const dispose = state.masks.get(id)
+        if (dispose !== undefined) {
+          try { dispose() } catch { /* ignore */ }
+          state.masks.delete(id)
+        }
+        activated.push(id)
       }
-      state.activated.add(id)
-      const dispose = state.masks.get(id)
-      if (dispose !== undefined) {
-        try { dispose() } catch { /* ignore */ }
-        state.masks.delete(id)
+
+      // Probe freshly unlocked sections + incremental PTC SDK diff (read-only).
+      let probedSections
+      let probedContexts
+      let sdkDelta = ''
+      const probed = await probeUnfilteredPrompt(agent)
+      if (probed) {
+        probedSections = new Map(
+          (probed.sections ?? [])
+            .filter(s => typeof s.text === 'string' && s.text.trim().length > 0)
+            .map(s => [s.name, s.text]),
+        )
+        probedContexts = new Map(
+          (probed.contexts ?? [])
+            .filter(c => typeof c.text === 'string' && c.text.trim().length > 0)
+            .map(c => [c.name, c.text]),
+        )
+        if (state.mode === 'ptc' && cap.tools.length > 0) {
+          const freshSdk = probedSections.get('tools:sdk')
+          const baseSdk = state.lastSdk ?? state.frozenSdk
+          if (freshSdk && baseSdk) {
+            sdkDelta = extractSdkDelta(baseSdk, freshSdk)
+            state.lastSdk = freshSdk
+          }
+        }
       }
-      activated.push(id)
+
+      const doc = buildCapabilityDoc(cap, state, probedSections, probedContexts, sdkDelta)
+      state.deliveredDocs.set(id, doc)
+      docs.push(doc)
     }
-    return { activated, alreadyActive }
+
+    return { activated, alreadyActive, docs }
   }
 
-  // Initialize any agents that already exist when this plugin mounts.
   if (typeof ctx.agents?.list === 'function') {
     for (const agent of ctx.agents.list()) {
       ensureAgentState(agent)
@@ -325,8 +429,13 @@ export function apply(ctx) {
         const events = await agent.session.readEvents()
         const resumed = new Set()
         seedActivatedFromEvents(events, resumed)
-        if (resumed.size > 0) {
-          activateForAgent(agent, [...resumed])
+        for (const id of resumed) {
+          state.activated.add(id)
+          const dispose = state.masks.get(id)
+          if (dispose !== undefined) {
+            try { dispose() } catch { /* ignore */ }
+            state.masks.delete(id)
+          }
         }
       } catch {
         // Never fail session creation/resume if event scan fails.
@@ -338,78 +447,98 @@ export function apply(ctx) {
     disposeAgentState(agent)
   })
 
-  // Strip deferred sections/contexts and inject/withdraw the compact catalog.
+  // Freeze Turn-1 system prompt layout so activating a capability NEVER emits
+  // a mid-session `role: 'system'` update and NEVER invalidates KV cache.
   ctx.on('system-prompt/assemble', async (assembly, context, next) => {
     const result = await next()
     const agent = context?.agent
-    if (!agent) return result
+    if (!agent || probingAgents.has(agent)) return result
 
     const state = ensureAgentState(agent)
     if (!state.canActivate) return result
 
-    // In PTC mode, confirm `activate_capability` is actually bound in `tools:sdk`.
+    const sdkSection = result.sections.find(s => s.name === 'tools:sdk')
     if (state.mode === 'ptc') {
-      const sdkSection = result.sections.find(s => s.name === 'tools:sdk')
       if (!sdkSection || typeof sdkSection.text !== 'string' || !sdkSection.text.includes(ACTIVATOR_TOOL_NAME)) {
         return result
       }
     }
 
+    // Always capture the latest non-empty text of managed sections/contexts so
+    // `activate_capability` and `cua` fallback always have fresh instructions.
+    for (const s of result.sections) {
+      if (SECTION_TO_CAP.has(s.name) && typeof s.text === 'string' && s.text.trim().length > 0) {
+        state.capturedSections.set(s.name, s.text)
+      }
+    }
+    for (const c of result.contexts) {
+      if (typeof c.text === 'string' && c.text.trim().length > 0) {
+        state.capturedContexts.set(c.name, c.text)
+      }
+    }
+
+    // On first assembly for this agent, decide which capabilities are folded
+    // and freeze both `tools:sdk` and `lazy-tools:catalog` to keep `system`
+    // byte-identical for the rest of the session.
+    if (!state.initializedPrompt) {
+      state.initializedPrompt = true
+      const allSectionNames = new Set(result.sections.map(s => s.name))
+      const nonEmptySections = new Set(
+        result.sections
+          .filter(s => typeof s.text === 'string' && s.text.trim().length > 0)
+          .map(s => s.name),
+      )
+      const nonEmptyContexts = new Set(
+        result.contexts
+          .filter(c => typeof c.text === 'string' && c.text.trim().length > 0)
+          .map(c => c.name),
+      )
+
+      const folded = []
+      for (const cap of CAPABILITIES) {
+        if (state.activated.has(cap.id)) continue
+        const hasTools = state.visibleCapabilities.has(cap.id)
+        const hasSection = state.mode === 'ptc' && state.masks.has(cap.id)
+          ? cap.sections.some(n => allSectionNames.has(n))
+          : cap.sections.some(n => nonEmptySections.has(n))
+        const hasContext = cap.contexts.some(n => nonEmptyContexts.has(n))
+        if (!hasTools && !hasSection && !hasContext) continue
+
+        state.frozenCapabilities.add(cap.id)
+        folded.push(cap)
+      }
+
+      if (state.mode === 'ptc' && sdkSection) {
+        state.frozenSdk = sdkSection.text
+        state.lastSdk = sdkSection.text
+      }
+      state.frozenCatalog = renderCatalog(folded)
+    }
+
+    if (state.frozenCapabilities.size === 0) return result
+
     const hiddenSections = new Set()
     const hiddenContexts = new Set()
-    const inactiveWithPresence = []
-
-    const allSectionNames = new Set(result.sections.map(s => s.name))
-    const nonEmptySections = new Set(
-      result.sections
-        .filter(s => typeof s.text === 'string' && s.text.trim().length > 0)
-        .map(s => s.name),
-    )
-    const nonEmptyContexts = new Set(
-      result.contexts
-        .filter(c => typeof c.text === 'string' && c.text.trim().length > 0)
-        .map(c => c.name),
-    )
-
-    for (const cap of CAPABILITIES) {
-      if (state.activated.has(cap.id)) continue
-      const hasTools = state.visibleCapabilities.has(cap.id)
-      // In PTC mode, a restricted guidance-backed tool family (like `tool:schedule`)
-      // still emits an empty-text section marker in `result.sections` iff its plugin
-      // is loaded, so `allSectionNames` accurately detects presence when masked.
-      const hasSection = state.mode === 'ptc' && state.masks.has(cap.id)
-        ? cap.sections.some(n => allSectionNames.has(n))
-        : cap.sections.some(n => nonEmptySections.has(n))
-      const hasContext = cap.contexts.some(n => nonEmptyContexts.has(n))
-      if (!hasTools && !hasSection && !hasContext) continue
-
-      inactiveWithPresence.push(cap)
+    for (const capId of state.frozenCapabilities) {
+      const cap = CAPABILITY_BY_ID.get(capId)
+      if (!cap) continue
       for (const s of cap.sections) hiddenSections.add(s)
       for (const c of cap.contexts) hiddenContexts.add(c)
     }
 
-    const filteredSections = result.sections.filter(
-      s => !hiddenSections.has(s.name) && s.name !== CATALOG_SECTION_NAME,
-    )
+    const filteredSections = result.sections
+      .filter(s => !hiddenSections.has(s.name) && s.name !== CATALOG_SECTION_NAME)
+      .map(s => (s.name === 'tools:sdk' && state.frozenSdk !== undefined
+        ? { ...s, text: state.frozenSdk }
+        : s))
+
     const filteredContexts = result.contexts.filter(c => !hiddenContexts.has(c.name))
 
-    const catalogText = renderCatalog(inactiveWithPresence)
-    if (catalogText.length > 0) {
-      state.catalogEmitted = true
+    if (state.frozenCatalog.length > 0) {
       filteredSections.push({
         name: CATALOG_SECTION_NAME,
         order: 2600,
-        text: catalogText,
-        interpolate: false,
-      })
-    } else if (state.catalogEmitted) {
-      // DSH prospective admission treats omitting a previously admitted section
-      // as a no-op; empty text explicitly withdraws the earlier catalog section.
-      state.catalogEmitted = false
-      filteredSections.push({
-        name: CATALOG_SECTION_NAME,
-        order: 2600,
-        text: '',
+        text: state.frozenCatalog,
         interpolate: false,
       })
     }
@@ -421,29 +550,29 @@ export function apply(ctx) {
     }
   })
 
-  // Safety net: if the model calls `cua_run_code` (program mode) or `cua`
-  // (raw/PTC mode) before activating `cua`, activate it immediately and ask
-  // the model to retry once the full CUA instructions land on the next step.
+  // Safety net: if the model calls `cua_run_code` or `cua` before activating `cua`,
+  // activate `cua` immediately and deliver its full instructions right in the denial
+  // message (zero system prompt mutation).
   ctx.on('tools/pre-execute', async (exec, next) => {
     const cap = INTERCEPT_TO_CAP.get(exec.name)
     if (cap !== undefined && exec.agent !== undefined) {
       const state = ensureAgentState(exec.agent)
       if (state.canActivate && !state.activated.has(cap.id)) {
-        activateForAgent(exec.agent, [cap.id])
+        const { docs } = await activateAndBuildDocs(exec.agent, [cap.id])
+        const docBlock = docs.join('\n\n')
         return {
           kind: 'deny',
-          reason: `Capability "${cap.id}" (${cap.label}) was not active yet. It has now been activated for this session and its full instructions will appear on the next step. Please read the loaded instructions and retry ${exec.name}.`,
+          reason: `Capability "${cap.id}" (${cap.label}) has now been activated for this session. Read the instructions below and retry ${exec.name}:\n\n${docBlock}`,
         }
       }
     }
     return next()
   })
 
-  // Register the lightweight activator tool (strictly using DSH-supported JSON Schema keywords).
   ctx.tools.register({
     name: ACTIVATOR_TOOL_NAME,
     description:
-      'Activate one or more on-demand capabilities (such as schedule, timeline_goal, or cua) so their full tools and instructions become available on the next step.',
+      'Activate one or more on-demand capabilities (such as schedule, timeline_goal, or cua) and return their full instructions and tool signatures directly in the tool result.',
     host: 'independent',
     parameters: {
       type: 'object',
@@ -490,18 +619,19 @@ export function apply(ctx) {
         throw new Error(`${ACTIVATOR_TOOL_NAME} requires an active Agent context.`)
       }
 
-      const { activated, alreadyActive } = activateForAgent(exec.agent, requested)
-      const parts = []
+      const { activated, alreadyActive, docs } = await activateAndBuildDocs(exec.agent, requested)
+      const headerParts = []
       if (activated.length > 0) {
-        parts.push(`Activated: ${activated.join(', ')}. Full tools and instructions are now available on the next step.`)
+        headerParts.push(`Activated: ${activated.join(', ')}. The unlocked tools are now callable immediately.`)
       }
       if (alreadyActive.length > 0) {
-        parts.push(`Already active: ${alreadyActive.join(', ')}.`)
+        headerParts.push(`Already active (re-sending docs): ${alreadyActive.join(', ')}.`)
       }
+      const message = [headerParts.join(' '), ...docs].filter(Boolean).join('\n\n')
       return {
         activated,
         alreadyActive,
-        message: parts.join(' '),
+        message,
       }
     },
   })

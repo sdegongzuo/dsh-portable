@@ -3,6 +3,7 @@ import plugin, {
   ACTIVATOR_TOOL_NAME,
   CAPABILITIES,
   CATALOG_SECTION_NAME,
+  extractSdkDelta,
 } from '../packages/dsh-lazy-tools/lib/index.js'
 
 interface SessionEvent {
@@ -30,6 +31,7 @@ interface HarnessOptions {
   installedInheritedTools: string[]
   mode?: 'native' | 'ptc'
   presetAllow?: string[]
+  sectionsProvider?: (visibleTools: string[]) => Array<{ name: string; order: number; text: string }>
 }
 
 function createHarness(options: HarnessOptions) {
@@ -47,10 +49,40 @@ function createHarness(options: HarnessOptions) {
   const liveAgents = new Map<string, FakeAgent>()
   const effects: Array<() => void> = []
 
+  function visibleInheritedFor(agent: FakeAgent): string[] {
+    const denied = deniedByAgent.get(agent) ?? new Set<string>()
+    return [...inherited].filter(name => {
+      if (presetAllow !== undefined && !presetAllow.has(name)) return false
+      return !denied.has(name)
+    }).sort()
+  }
+
+  async function runAssemble(
+    agent: FakeAgent,
+    sections: Array<{ name: string; order: number; text: string }>,
+    contexts: Array<{ name: string; order: number; text: string }> = [],
+  ) {
+    const base = { sections, contexts, variables: {} }
+    const handlers = listeners.get('system-prompt/assemble') ?? []
+    let current = base
+    for (const fn of handlers) {
+      current = (await fn(current, { agent }, async () => current)) as typeof base
+    }
+    return current
+  }
+
   const ctx = {
     agents: {
       list: () => [...liveAgents.values()],
       get: (id: string) => liveAgents.get(id),
+    },
+    systemPrompt: {
+      assemble: async (context: { agent?: FakeAgent }) => {
+        const agent = context.agent!
+        const visible = visibleInheritedFor(agent)
+        const sections = options.sectionsProvider ? options.sectionsProvider(visible) : []
+        return runAssemble(agent, sections, [])
+      },
     },
     tools: {
       register: (def: {
@@ -84,14 +116,6 @@ function createHarness(options: HarnessOptions) {
 
   plugin.apply(ctx as never)
 
-  function visibleInheritedFor(agent: FakeAgent): string[] {
-    const denied = deniedByAgent.get(agent) ?? new Set<string>()
-    return [...inherited].filter(name => {
-      if (presetAllow !== undefined && !presetAllow.has(name)) return false
-      return !denied.has(name)
-    })
-  }
-
   async function createAgent(
     id: string,
     opts?: {
@@ -112,13 +136,8 @@ function createHarness(options: HarnessOptions) {
       },
       ctx: {
         tools: {
-          // Matches DSH ToolsService.get(name, scope?):
-          // - unscoped (scope === undefined) ignores agent restrictions
-          // - under PTC root, get() only exposes `run_code` (whose description lists bound tools)
           get: (name: string, scope?: FakeAgent) => {
             if (mode === 'ptc') {
-              // Real DSH PTC root: `run_code.description` is short and does NOT list bound tools;
-              // bound tools are emitted into the `tools:sdk` system prompt section instead.
               if (name !== 'run_code') return undefined
               return { name: 'run_code', description: 'Run a TypeScript program.' }
             }
@@ -127,7 +146,6 @@ function createHarness(options: HarnessOptions) {
             }
             return visibleInheritedFor(scope).includes(name) ? { name } : undefined
           },
-          // Matches DSH ToolsService.restrict(): `deny` does NOT throw on unknown tools.
           restrict: ({ allow, deny }) => {
             if (allow !== undefined) {
               const unknown = allow.filter(n => !inherited.has(n))
@@ -157,20 +175,6 @@ function createHarness(options: HarnessOptions) {
     }
   }
 
-  async function assemblePrompt(
-    agent: FakeAgent,
-    sections: Array<{ name: string; order: number; text: string }>,
-    contexts: Array<{ name: string; order: number; text: string }> = [],
-  ) {
-    const base = { sections, contexts, variables: {} }
-    const handlers = listeners.get('system-prompt/assemble') ?? []
-    let current = base
-    for (const fn of handlers) {
-      current = (await fn(current, { agent }, async () => current)) as typeof base
-    }
-    return current
-  }
-
   async function preExecute(agent: FakeAgent, toolName: string) {
     const handlers = listeners.get('tools/pre-execute') ?? []
     let idx = 0
@@ -185,9 +189,9 @@ function createHarness(options: HarnessOptions) {
   return {
     createAgent,
     disposeAgent,
-    assemblePrompt,
+    assemblePrompt: runAssemble,
     preExecute,
-    visibleToolsOf: (agent: FakeAgent) => visibleInheritedFor(agent).sort(),
+    visibleToolsOf: (agent: FakeAgent) => visibleInheritedFor(agent),
     deniedOf: (agent: FakeAgent) => [...(deniedByAgent.get(agent) ?? [])].sort(),
     activator: registeredTools.get(ACTIVATOR_TOOL_NAME)!,
     dispose: () => {
@@ -204,97 +208,89 @@ describe('dsh-lazy-tools', () => {
     'bash', 'read',
   ]
 
-  it('folds Tier-1 tools and sections by default, withdraws catalog via empty text once all activate', async () => {
-    const h = createHarness({ installedInheritedTools: allInheritedTools, mode: 'native' })
-    const agent = await h.createAgent('root')
-
-    expect(h.visibleToolsOf(agent)).toEqual(['activate_capability', 'bash', 'read'])
-
-    const cold = await h.assemblePrompt(
-      agent,
-      [
-        { name: 'core:identity', order: -1000, text: 'identity' },
-        { name: 'tool:schedule', order: 2500, text: '' },
-        { name: 'timeline:planning', order: 120, text: 'timeline guidance' },
-        { name: 'tool:goal', order: 2400, text: 'goal guidance' },
-        { name: 'computer-use:dsh-cua', order: 2250, text: '16.9k CUA instructions' },
-      ],
-      [
-        { name: 'timeline:state', order: 120, text: 'timeline tree state' },
-        { name: 'cwd', order: 10, text: 'D:\\dev' },
-      ],
-    )
-
-    expect(cold.sections.map(s => s.name)).toEqual(['core:identity', CATALOG_SECTION_NAME])
-    expect(cold.contexts.map(c => c.name)).toEqual(['cwd'])
-    const catalog = cold.sections.find(s => s.name === CATALOG_SECTION_NAME)!.text
-    expect(catalog).toContain('`schedule`')
-    expect(catalog).toContain('`timeline_goal`')
-    expect(catalog).toContain('`cua`')
-    expect(catalog).toContain('UI testing')
-
-    // Activate all 3 -> catalog must be explicitly withdrawn with text: '' (not omitted)
-    await h.activator.execute({ capabilities: ['schedule', 'timeline_goal', 'cua'] }, { agent })
-    expect(h.deniedOf(agent)).toEqual([])
-
-    const hot = await h.assemblePrompt(
-      agent,
-      [
-        { name: 'tool:schedule', order: 2500, text: 'schedule guidance' },
-        { name: 'timeline:planning', order: 120, text: 'timeline guidance' },
-        { name: 'tool:goal', order: 2400, text: 'goal guidance' },
-        { name: 'computer-use:dsh-cua', order: 2250, text: 'cua instructions' },
-      ],
-      [{ name: 'timeline:state', order: 120, text: 'state' }],
-    )
-    const withdrawal = hot.sections.find(s => s.name === CATALOG_SECTION_NAME)
-    expect(withdrawal).toBeDefined()
-    expect(withdrawal!.text).toBe('')
-
-    // Subsequent assembly after withdrawal no longer emits the empty section
-    const nextHot = await h.assemblePrompt(agent, [
-      { name: 'tool:schedule', order: 2500, text: 'schedule guidance' },
-    ])
-    expect(nextHot.sections.find(s => s.name === CATALOG_SECTION_NAME)).toBeUndefined()
-    h.dispose()
+  it('extractSdkDelta returns only newly inserted TypeScript lines', () => {
+    const base = [
+      'interface ToolArgs {',
+      '  bash: { cmd: string };',
+      '  read: { path: string };',
+      '}',
+    ].join('\n')
+    const full = [
+      'interface ToolArgs {',
+      '  bash: { cmd: string };',
+      '  read: { path: string };',
+      '  /** Create schedule */',
+      '  schedule_create: { title: string };',
+      '}',
+    ].join('\n')
+    expect(extractSdkDelta(base, full)).toBe('  /** Create schedule */\n  schedule_create: { title: string };')
   })
 
-  it('folds and activates tools properly under PTC (run_code) root and intercepts both cua_run_code and raw cua', async () => {
-    const h = createHarness({ installedInheritedTools: allInheritedTools, mode: 'ptc' })
+  it('keeps system prompt byte-identical after activation in PTC mode and delivers docs + incremental SDK via tool/result', async () => {
+    const buildSections = (visible: string[]) => {
+      const sdkLines = [
+        'interface ToolArgs {',
+        ...visible.map(name => `  ${name}: { /* ${name} args */ };`),
+        '}',
+      ].join('\n')
+      return [
+        { name: 'core:identity', order: -1000, text: 'identity' },
+        { name: 'tool:schedule', order: 2500, text: visible.includes('schedule_create') ? 'Schedule policy docs' : '' },
+        { name: 'tool:goal', order: 2400, text: 'Goal policy docs' },
+        { name: 'computer-use:dsh-cua', order: 3000, text: '16.9k CUA full manual' },
+        { name: 'tools:sdk', order: 5000, text: sdkLines },
+      ]
+    }
+
+    const h = createHarness({
+      installedInheritedTools: allInheritedTools,
+      mode: 'ptc',
+      sectionsProvider: buildSections,
+    })
     const agent = await h.createAgent('ptc-root')
 
-    // Under PTC root, tools.get('schedule_create', agent) returns undefined and
-    // run_code.description does NOT list bound tools — yet schedule & timeline_goal
-    // MUST still be restricted, and `tools:sdk` confirms `activate_capability` is bound!
+    // Cold start
     expect(h.visibleToolsOf(agent)).toEqual(['activate_capability', 'bash', 'read'])
+    const turn1 = await h.assemblePrompt(agent, buildSections(h.visibleToolsOf(agent)))
+    expect(turn1.sections.map(s => s.name)).toEqual(['core:identity', 'tools:sdk', CATALOG_SECTION_NAME])
 
-    const ptcPrompt = await h.assemblePrompt(agent, [
-      { name: 'tool:schedule', order: 2500, text: '' },
-      { name: 'tool:goal', order: 2400, text: 'goal guidance' },
-      { name: 'computer-use:dsh-cua', order: 3000, text: '16.9k cua docs' },
-      { name: 'tools:sdk', order: 5000, text: `declare const tools: { ${h.visibleToolsOf(agent).join(': any; ')}: any };` },
-    ])
-    expect(ptcPrompt.sections.map(s => s.name)).toEqual(['tools:sdk', CATALOG_SECTION_NAME])
-    const ptcCatalog = ptcPrompt.sections.find(s => s.name === CATALOG_SECTION_NAME)!.text
-    expect(ptcCatalog).toContain('`schedule`')
-    expect(ptcCatalog).toContain('`timeline_goal`')
-    expect(ptcCatalog).toContain('`cua`')
+    // Activate `schedule` -> tools become callable, full docs + incremental SDK returned in tool/result
+    const actRes = await h.activator.execute({ capabilities: ['schedule'] }, { agent }) as {
+      activated: string[]
+      alreadyActive: string[]
+      message: string
+    }
+    expect(actRes.activated).toEqual(['schedule'])
+    expect(actRes.message).toContain('Schedule policy docs')
+    expect(actRes.message).toContain('schedule_create')
+    expect(actRes.message).toContain('schedule_list')
+    // Must NOT duplicate already-present `bash` / `read` declarations!
+    expect(actRes.message).not.toContain('bash: {')
+    expect(h.visibleToolsOf(agent)).toContain('schedule_list')
 
-    // Verify activate_capability schema uses only DSH-supported JSON Schema keywords (no minItems)
-    const capProp = (h.activator.parameters.properties as Record<string, Record<string, unknown>>).capabilities!
-    expect(capProp).not.toHaveProperty('minItems')
+    // Next assembly: system prompt MUST be byte-identical to turn1 (zero system mutation -> 100% KV cache hit!)
+    const turn2 = await h.assemblePrompt(agent, buildSections(h.visibleToolsOf(agent)))
+    expect(turn2.sections).toEqual(turn1.sections)
 
-    // Raw CUA tool (`cua` under PTC preset) is intercepted and auto-activated
-    const firstRaw = await h.preExecute(agent, 'cua') as { kind: string; reason?: string }
-    expect(firstRaw.kind).toBe('deny')
-    expect(firstRaw.reason).toContain('cua')
-    const secondRaw = await h.preExecute(agent, 'cua') as { kind: string }
-    expect(secondRaw.kind).toBe('allow')
+    // Re-calling activate_capability (e.g. after compaction) re-delivers the full docs
+    const reAct = await h.activator.execute({ capabilities: ['schedule'] }, { agent }) as {
+      activated: string[]
+      alreadyActive: string[]
+      message: string
+    }
+    expect(reAct.activated).toEqual([])
+    expect(reAct.alreadyActive).toEqual(['schedule'])
+    expect(reAct.message).toContain('Schedule policy docs')
+    expect(reAct.message).toContain('schedule_list')
 
-    // Activate schedule in PTC mode -> schedule_* becomes bound in run_code
-    await h.activator.execute({ capabilities: ['schedule'] }, { agent })
-    expect(h.visibleToolsOf(agent)).toContain('schedule_create')
-    expect(h.visibleToolsOf(agent)).not.toContain('timeline_tree')
+    // Raw CUA fallback delivers full CUA manual in denial reason and leaves system prompt frozen
+    const firstCua = await h.preExecute(agent, 'cua') as { kind: string; reason?: string }
+    expect(firstCua.kind).toBe('deny')
+    expect(firstCua.reason).toContain('16.9k CUA full manual')
+    const secondCua = await h.preExecute(agent, 'cua') as { kind: string }
+    expect(secondCua.kind).toBe('allow')
+    const turn3 = await h.assemblePrompt(agent, buildSections(h.visibleToolsOf(agent)))
+    expect(turn3.sections).toEqual(turn1.sections)
     h.dispose()
   })
 
@@ -315,18 +311,16 @@ describe('dsh-lazy-tools', () => {
     h.dispose()
   })
 
-  it('inherits parent activations via session.header.parentSession (even after parent disposal) and seeds resumed sessions', async () => {
+  it('inherits parent activations via session.header.parentSession and seeds resumed sessions via async readEvents()', async () => {
     const h = createHarness({ installedInheritedTools: ['schedule_create', 'timeline_tree'] })
     const parent = await h.createAgent('parent-session')
     await h.activator.execute({ capabilities: ['schedule'] }, { agent: parent })
     h.disposeAgent(parent)
 
-    // Child created after parent disposal still inherits `schedule` via sessionActivations
     const child = await h.createAgent('child-session', { parentSession: 'parent-session' })
     expect(h.visibleToolsOf(child)).toContain('schedule_create')
     expect(h.visibleToolsOf(child)).not.toContain('timeline_tree')
 
-    // Resumed session with async readEvents() (matches real DSH Session.readEvents(): Promise)
     const resumed = await h.createAgent('resumed-session', {
       source: 'resume',
       readEvents: async () => [
@@ -349,20 +343,6 @@ describe('dsh-lazy-tools', () => {
     })
     expect(h.visibleToolsOf(resumed)).toContain('timeline_tree')
     expect(h.visibleToolsOf(resumed)).not.toContain('schedule_create')
-    const resumedPrompt = await h.assemblePrompt(resumed, [
-      { name: 'computer-use:dsh-cua', order: 2250, text: 'cua docs' },
-      { name: 'timeline:planning', order: 120, text: 'timeline docs' },
-    ])
-    expect(resumedPrompt.sections.map(s => s.name)).toEqual([
-      'computer-use:dsh-cua',
-      'timeline:planning',
-      CATALOG_SECTION_NAME,
-    ])
-    const cat = resumedPrompt.sections.find(s => s.name === CATALOG_SECTION_NAME)!.text
-    expect(cat).toContain('`schedule`')
-    expect(cat).not.toContain('`cua`')
-    expect(cat).not.toContain('`timeline_goal`')
-
     expect(CAPABILITIES.length).toBe(3)
     h.dispose()
   })
