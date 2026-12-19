@@ -763,15 +763,25 @@ export function apply(ctx) {
     // 保持 system prompt 逐字节不变（零 KV-Cache 击穿）；一旦发生压缩，旧 tool/result 被折叠进摘要，
     // 宿主同时触发 needsRebuild 重建 system/message，此时将已激活托管能力的文档与签名一并恢复进
     // 重建后的 system prompt，避免压缩后丢失参数签名与使用规则。
-    const sessionEvents = context?.session?.events ?? agent.session?.events
-    if (Array.isArray(sessionEvents)) {
-      let compactions = 0
-      for (const ev of sessionEvents) {
-        if (ev?.type === 'compaction/summary') compactions += 1
+    // 真实 Session 仅提供异步 readEvents()，仅在已激活至少一项托管能力时查询（未激活时零开销）。
+    if (state.deliveredDocs.size > 0) {
+      const session = context?.session ?? agent.session
+      let sessionEvents = Array.isArray(session?.events) ? session.events : undefined
+      if (sessionEvents === undefined && typeof session?.readEvents === 'function') {
+        try {
+          const read = await session.readEvents()
+          if (Array.isArray(read)) sessionEvents = read
+        } catch {
+          // 读取失败时不阻塞系统提示词组装
+        }
       }
-      if (compactions > state.compactionCount) {
-        state.compactionCount = compactions
-        if (state.deliveredDocs.size > 0) {
+      if (Array.isArray(sessionEvents)) {
+        let compactions = 0
+        for (const ev of sessionEvents) {
+          if (ev?.type === 'compaction/summary') compactions += 1
+        }
+        if (compactions > state.compactionCount) {
+          state.compactionCount = compactions
           state.compactedActivatedDocsText = [
             '## Activated Capabilities (restored after compaction)',
             '',

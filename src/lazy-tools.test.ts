@@ -484,8 +484,10 @@ describe('dsh-lazy-tools', () => {
     const turn3 = await h.assemblePrompt(agent, buildSections(h.visibleToolsOf(agent)))
     expect(turn3.sections).toEqual(turn2c.sections)
 
-    // After a real compaction/summary event, rebuild restores BOTH external deltas AND activated managed capability docs/signatures!
-    agent.session.events = [{ type: 'compaction/summary', data: {} }]
+    // After a real compaction/summary event (via async readEvents() only, matching real DSH Session without sync .events),
+    // rebuild restores BOTH external deltas AND activated managed capability docs/signatures!
+    agent.session.events = undefined
+    agent.session.readEvents = async () => [{ type: 'compaction/summary', data: {} }]
     const afterCompact = await h.assemblePrompt(agent, buildSections(h.visibleToolsOf(agent)))
     const recoveredText = afterCompact.sections.map(s => s.text).join('\n')
     expect(recoveredText).toContain('webpage_navigate:')
