@@ -136,6 +136,7 @@ for (const cap of CAPABILITIES) {
 }
 
 export const CATALOG_SECTION_NAME = 'lazy-tools:catalog'
+export const EXTERNAL_SDK_DELTA_SECTION_NAME = 'lazy-tools:external-sdk-delta'
 export const ACTIVATOR_TOOL_NAME = 'activate_capability'
 
 /**
@@ -452,6 +453,8 @@ export function apply(ctx) {
       frozenCapabilities: new Set(),
       frozenSdk: undefined,
       rawFrozenSdk: undefined,
+      lastExternalSdk: undefined,
+      externalDeltaText: '',
       lastSdk: undefined,
       frozenCatalog: '',
       capturedSections: new Map(),
@@ -703,9 +706,17 @@ export function apply(ctx) {
       }
 
       if (state.mode === 'ptc' && sdkSection) {
+        const initManagedTools = new Set()
+        for (const capId of state.frozenCapabilities) {
+          const cap = CAPABILITY_BY_ID.get(capId)
+          if (!cap) continue
+          for (const t of cap.tools) initManagedTools.add(t)
+        }
         state.rawFrozenSdk = sdkSection.text
         state.lastSdk = sdkSection.text
-        state.frozenSdk = compactToolsSdk(sdkSection.text)
+        const initExternalSdk = compactToolsSdk(stripManagedToolsFromSdk(sdkSection.text, initManagedTools))
+        state.frozenSdk = initExternalSdk
+        state.lastExternalSdk = initExternalSdk
       }
       state.frozenCatalog = renderCatalog(folded)
     }
@@ -723,10 +734,26 @@ export function apply(ctx) {
       for (const t of cap.tools) frozenManagedTools.add(t)
     }
 
+    // 冻结 tools:sdk 到首轮快照，避免第三方插件通过 tools.restrict() 解锁时
+    // 触发宿主把整份 ~44k 字符的全量 tools:sdk 重复追加进对话历史；
+    // 仅把第三方插件真正新增的工具签名作为小体积增量区块注入。
+    if (state.mode === 'ptc' && sdkSection && typeof sdkSection.text === 'string' && state.frozenSdk !== undefined) {
+      const currentExternalSdk = compactToolsSdk(stripManagedToolsFromSdk(sdkSection.text, frozenManagedTools))
+      if (state.lastExternalSdk === undefined) {
+        state.lastExternalSdk = currentExternalSdk
+      } else if (currentExternalSdk !== state.lastExternalSdk) {
+        const delta = extractSdkDelta(state.lastExternalSdk, currentExternalSdk).trim()
+        state.lastExternalSdk = currentExternalSdk
+        if (delta.length > 0) {
+          state.externalDeltaText = `### Newly Unlocked Tool Signatures (available in \`run_code\` via \`tools.*\`)\n\n\`\`\`ts\n${delta}\n\`\`\``
+        }
+      }
+    }
+
     const filteredSections = result.sections
-      .filter(s => !hiddenSections.has(s.name) && s.name !== CATALOG_SECTION_NAME)
-      .map(s => (s.name === 'tools:sdk' && state.mode === 'ptc' && typeof s.text === 'string'
-        ? { ...s, text: compactToolsSdk(stripManagedToolsFromSdk(s.text, frozenManagedTools)) }
+      .filter(s => !hiddenSections.has(s.name) && s.name !== CATALOG_SECTION_NAME && s.name !== EXTERNAL_SDK_DELTA_SECTION_NAME)
+      .map(s => (s.name === 'tools:sdk' && state.mode === 'ptc' && state.frozenSdk !== undefined
+        ? { ...s, text: state.frozenSdk }
         : s))
 
     const filteredContexts = result.contexts.filter(c => !hiddenContexts.has(c.name))
@@ -736,6 +763,15 @@ export function apply(ctx) {
         name: CATALOG_SECTION_NAME,
         order: 2600,
         text: state.frozenCatalog,
+        interpolate: false,
+      })
+    }
+
+    if (state.mode === 'ptc' && state.externalDeltaText.length > 0) {
+      filteredSections.push({
+        name: EXTERNAL_SDK_DELTA_SECTION_NAME,
+        order: 2601,
+        text: state.externalDeltaText,
         interpolate: false,
       })
     }

@@ -12,6 +12,7 @@ export declare const name: string
 export declare const inject: readonly string[]
 export declare const CAPABILITIES: readonly LazyCapabilitySpec[]
 export declare const CATALOG_SECTION_NAME: string
+export declare const EXTERNAL_SDK_DELTA_SECTION_NAME: string
 export declare const ACTIVATOR_TOOL_NAME: string
 export declare function extractSdkDelta(baseSdk: string, fullSdk: string): string
 export declare function compactToolsSdk(sdkText: string): string
