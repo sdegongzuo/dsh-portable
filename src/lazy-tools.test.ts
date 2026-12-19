@@ -500,4 +500,31 @@ describe('dsh-lazy-tools', () => {
     expect(afterCompactNext.sections).toEqual(afterCompact.sections)
     h.dispose()
   })
+
+  it('omits timeline_* from timeline_goal catalog summary when timeline tools are not installed', async () => {
+    const goalOnly = createHarness({
+      installedInheritedTools: ['get_goal', 'create_goal', 'update_goal'],
+    })
+    const agent1 = await goalOnly.createAgent('s-goal-only')
+    const res1 = await goalOnly.assemblePrompt(agent1, [
+      { name: 'tool:goal', order: 10, text: 'Goal guidance' },
+    ])
+    const catalog1 = res1.sections.find(s => s.name === CATALOG_SECTION_NAME)?.text ?? ''
+    expect(catalog1).toContain('`timeline_goal` (Goal Tracking):')
+    expect(catalog1).not.toContain('timeline_*')
+    goalOnly.dispose()
+
+    const withTimeline = createHarness({
+      installedInheritedTools: ['timeline_tree', 'timeline_tasks', 'get_goal', 'create_goal', 'update_goal'],
+    })
+    const agent2 = await withTimeline.createAgent('s-with-timeline')
+    const res2 = await withTimeline.assemblePrompt(agent2, [
+      { name: 'timeline:planning', order: 10, text: 'Timeline guidance' },
+      { name: 'tool:goal', order: 11, text: 'Goal guidance' },
+    ])
+    const catalog2 = res2.sections.find(s => s.name === CATALOG_SECTION_NAME)?.text ?? ''
+    expect(catalog2).toContain('`timeline_goal` (Timeline & Goal Planning):')
+    expect(catalog2).toContain('timeline_*')
+    withTimeline.dispose()
+  })
 })

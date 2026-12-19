@@ -2567,3 +2567,30 @@ diff --git a/packages/bundle/base/cordis.patch.yml b/packages/bundle/base/cordis
        name: '@deepseek-ai/dsh-session-telemetry-otel'
        config:
          mode: !!js process.env.DSH_TELEMETRY_MODE || 'FEEDBACK_ONLY'
+diff --git a/packages/experimental/terminal-panel/src/backend.ts b/packages/experimental/terminal-panel/src/backend.ts
+--- a/packages/experimental/terminal-panel/src/backend.ts
++++ b/packages/experimental/terminal-panel/src/backend.ts
+@@ -11,7 +11,8 @@ import { changedWithin, closeOrRelease, inspect, now, PanelTerminalSession, wait
+ import type { PanelTerminal } from './session.ts'
+ 
+ /** Refusal for subagents, whose terminals would not appear where the user is looking. */
+-export const SUBAGENT_REFUSAL = 'Subagents cannot open terminals because the user cannot see them; use bash for shell commands instead.'
++// Windows 下禁用 tool-bash，提示词与实际 shell 工具名保持一致。
++export const SUBAGENT_REFUSAL = `Subagents cannot open terminals because the user cannot see them; use ${process.platform === 'win32' ? 'pwsh' : 'bash'} for shell commands instead.`
+ 
+ /** Services the backend reaches for each new terminal. */
+ export interface PanelBackendServices {
+diff --git a/packages/experimental/terminal-panel/src/index.ts b/packages/experimental/terminal-panel/src/index.ts
+--- a/packages/experimental/terminal-panel/src/index.ts
++++ b/packages/experimental/terminal-panel/src/index.ts
+@@ -22,7 +22,9 @@ export const name = 'terminal-panel'
+ export const inject = ['terminals', 'terminalController', 'sandboxPolicy', 'tools', 'systemPrompt']
+ 
+ /** System-prompt guidance on visible terminals. */
+-export const GUIDANCE = 'Terminals you open with terminal_open appear in the user\'s side panel. The user can watch them and type into them; once the user types into one, you can only read it until the user hands it back; terminal_list shows control=user for such a terminal and control=agent once it is yours again. After a hand-back, read the terminal before you send, because the user may have left a program running or text on the input line. terminal_close on a terminal the user controls only removes it from your terminal list: its shell and processes keep running for the user, and it can no longer be handed back. Use visible terminals for long-running processes the user should see, such as dev servers and watchers; keep using bash for short commands whose output you need now. Commands in these terminals run in the session sandbox and cannot request more access; when one is denied permission, run it with bash instead. Never type passwords or one-time codes; ask the user to enter them in the terminal.'
++// Windows 下禁用 tool-bash，提示词与实际 shell 工具名保持一致。
++const SHELL_TOOL = process.platform === 'win32' ? 'pwsh' : 'bash'
++export const GUIDANCE = `Terminals you open with terminal_open appear in the user's side panel. The user can watch them and type into them; once the user types into one, you can only read it until the user hands it back; terminal_list shows control=user for such a terminal and control=agent once it is yours again. After a hand-back, read the terminal before you send, because the user may have left a program running or text on the input line. terminal_close on a terminal the user controls only removes it from your terminal list: its shell and processes keep running for the user, and it can no longer be handed back. Use visible terminals for long-running processes the user should see, such as dev servers and watchers; keep using ${SHELL_TOOL} for short commands whose output you need now. Commands in these terminals run in the session sandbox and cannot request more access; when one is denied permission, run it with ${SHELL_TOOL} instead. Never type passwords or one-time codes; ask the user to enter them in the terminal.`
+ 
+ /**
+  * Register the sidebar terminal backend, its guidance and, when enabled, the user-terminal tools.

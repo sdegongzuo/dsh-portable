@@ -360,7 +360,6 @@ if (existsSync(profileDir)) {
     '@deepseek-ai/dsh-experimental-terminal-bundle',
     '@deepseek-ai/dsh-experimental-session-search',
     '@deepseek-ai/dsh-desktop-host',
-    '@deepseek-ai/dsh-timeline',
     '@deepseek-ai/dsh-client-ui-connectors',
     '@deepseek-ai/dsh-experimental-inspector-profile',
     '@deepseek-ai/dsh-session-auto-resume',

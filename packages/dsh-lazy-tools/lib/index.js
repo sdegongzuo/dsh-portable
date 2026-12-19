@@ -363,7 +363,7 @@ function seedActivatedFromSessionSync(agent, activated) {
   }
 }
 
-function renderCatalog(foldedCapabilities) {
+function renderCatalog(foldedCapabilities, visibleTools = new Set()) {
   if (foldedCapabilities.length === 0) return ''
   const lines = [
     '## On-Demand Capabilities',
@@ -372,6 +372,10 @@ function renderCatalog(foldedCapabilities) {
     '',
   ]
   for (const cap of foldedCapabilities) {
+    if (cap.id === 'timeline_goal' && !cap.tools.some(t => t.startsWith('timeline_') && visibleTools.has(t))) {
+      lines.push(`- \`${cap.id}\` (Goal Tracking): Long-running multi-step goal tracking (\`get_goal\`, \`create_goal\`, \`update_goal\`).`)
+      continue
+    }
     lines.push(`- \`${cap.id}\` (${cap.label}): ${cap.summary}`)
   }
   return lines.join('\n')
@@ -449,6 +453,7 @@ export function apply(ctx) {
       mode,
       canActivate: mode !== 'none',
       visibleCapabilities,
+      visibleTools: visibleSet,
       initializedPrompt: false,
       frozenCapabilities: new Set(),
       frozenSdk: undefined,
@@ -720,7 +725,7 @@ export function apply(ctx) {
         state.frozenSdk = initExternalSdk
         state.lastExternalSdk = initExternalSdk
       }
-      state.frozenCatalog = renderCatalog(folded)
+      state.frozenCatalog = renderCatalog(folded, state.visibleTools)
     }
 
     if (state.frozenCapabilities.size === 0) return result
