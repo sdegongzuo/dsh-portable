@@ -2469,3 +2469,13 @@ index 50a4f71a728..d6a5041c283 100644
 +    expect(release).toHaveBeenCalledWith(seenOwners[1])
 +  })
  })
+diff --git a/packages/bundle/web-app/cordis.patch.yml b/packages/bundle/web-app/cordis.patch.yml
+--- a/packages/bundle/web-app/cordis.patch.yml
++++ b/packages/bundle/web-app/cordis.patch.yml
+@@ -231,4 +231,6 @@
+     # the sections, and a persona that suppresses optional runtime context
+     # also drops the two value lines.
+     - id: harness-dev-context
++      # 桌面版不向模型注入内部 Web 地址、网页开发指引和安装目录对应的源码提示。
++      disabled: !!js "ctx.get('profileContext')?.name === 'desktop'"
+       name: '@deepseek-ai/dsh-harness-dev-context'
