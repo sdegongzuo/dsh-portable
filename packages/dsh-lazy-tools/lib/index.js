@@ -120,6 +120,25 @@ export const CAPABILITIES = Object.freeze([
     contexts: Object.freeze([]),
     interceptTools: Object.freeze([]),
   }),
+  Object.freeze({
+    id: 'terminal',
+    label: 'Persistent Terminals',
+    summary:
+      'Open, interact with, signal, inspect, or close visible persistent sidebar terminals and read user-opened terminals (`terminal_open`, `terminal_send`, `terminal_read`, `terminal_signal`, `terminal_close`, `terminal_list`, `user_terminal_list`, `user_terminal_read`).',
+    tools: Object.freeze([
+      'terminal_open',
+      'terminal_send',
+      'terminal_read',
+      'terminal_signal',
+      'terminal_close',
+      'terminal_list',
+      'user_terminal_list',
+      'user_terminal_read',
+    ]),
+    sections: Object.freeze(['tool:pty', 'tool:pty-panel']),
+    contexts: Object.freeze([]),
+    interceptTools: Object.freeze([]),
+  }),
 ])
 
 const CAPABILITY_BY_ID = new Map(CAPABILITIES.map(cap => [cap.id, cap]))

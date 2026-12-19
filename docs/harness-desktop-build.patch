@@ -2567,6 +2567,42 @@ diff --git a/packages/bundle/base/cordis.patch.yml b/packages/bundle/base/cordis
        name: '@deepseek-ai/dsh-session-telemetry-otel'
        config:
          mode: !!js process.env.DSH_TELEMETRY_MODE || 'FEEDBACK_ONLY'
+diff --git a/packages/bundle/web-app/presets/cordis.patch.yml b/packages/bundle/web-app/presets/cordis.patch.yml
+--- a/packages/bundle/web-app/presets/cordis.patch.yml
++++ b/packages/bundle/web-app/presets/cordis.patch.yml
+@@ -114,6 +114,8 @@
+             config:
+               allowParallelInProgress: true
+           - id: tool-web
++            # 便携桌面版停用内置 web_search / web_fetch 及其提示词分段。
++            disabled: !!js "ctx.get('profileContext')?.name === 'desktop'"
+             name: '@deepseek-ai/dsh-tool-web'
+             config:
+               fetch: true
+diff --git a/packages/bundle/web-app/presets/ptc.patch.yml b/packages/bundle/web-app/presets/ptc.patch.yml
+--- a/packages/bundle/web-app/presets/ptc.patch.yml
++++ b/packages/bundle/web-app/presets/ptc.patch.yml
+@@ -120,6 +120,8 @@
+             config:
+               allowParallelInProgress: true
+           - id: tool-web
++            # 便携桌面版停用内置 web_search / web_fetch 及其提示词分段。
++            disabled: !!js "ctx.get('profileContext')?.name === 'desktop'"
+             name: '@deepseek-ai/dsh-tool-web'
+             config:
+               fetch: true
+diff --git a/packages/bundle/web-app/presets/standard.patch.yml b/packages/bundle/web-app/presets/standard.patch.yml
+--- a/packages/bundle/web-app/presets/standard.patch.yml
++++ b/packages/bundle/web-app/presets/standard.patch.yml
+@@ -118,6 +118,8 @@
+             config:
+               allowParallelInProgress: true
+           - id: tool-web
++            # 便携桌面版停用内置 web_search / web_fetch 及其提示词分段。
++            disabled: !!js "ctx.get('profileContext')?.name === 'desktop'"
+             name: '@deepseek-ai/dsh-tool-web'
+             config:
+               fetch: true
 diff --git a/packages/experimental/terminal-panel/src/backend.ts b/packages/experimental/terminal-panel/src/backend.ts
 --- a/packages/experimental/terminal-panel/src/backend.ts
 +++ b/packages/experimental/terminal-panel/src/backend.ts

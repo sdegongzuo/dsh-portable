@@ -379,7 +379,7 @@ describe('dsh-lazy-tools', () => {
     })
     expect(h.visibleToolsOf(resumed)).toContain('timeline_tree')
     expect(h.visibleToolsOf(resumed)).not.toContain('schedule_create')
-    expect(CAPABILITIES.length).toBe(6)
+    expect(CAPABILITIES.length).toBe(7)
     h.dispose()
   })
 
@@ -526,5 +526,36 @@ describe('dsh-lazy-tools', () => {
     expect(catalog2).toContain('`timeline_goal` (Timeline & Goal Planning):')
     expect(catalog2).toContain('timeline_*')
     withTimeline.dispose()
+  })
+
+  it('folds persistent terminal tools and both pty prompt sections until activated', async () => {
+    const terminalTools = [
+      'terminal_open', 'terminal_send', 'terminal_read', 'terminal_signal',
+      'terminal_close', 'terminal_list', 'user_terminal_list', 'user_terminal_read',
+    ]
+    const h = createHarness({
+      installedInheritedTools: [...terminalTools, 'pwsh'],
+    })
+    const agent = await h.createAgent('s-terminal')
+    const baseSections = [
+      { name: 'tool:pty', order: 20, text: 'PTY persistent terminal guidance' },
+      { name: 'tool:pty-panel', order: 21, text: 'Visible sidebar terminal guidance' },
+    ]
+    const initial = await h.assemblePrompt(agent, baseSections)
+    expect(h.visibleToolsOf(agent)).toEqual(['activate_capability', 'pwsh'])
+    expect(initial.sections.some(s => s.name === 'tool:pty')).toBe(false)
+    expect(initial.sections.some(s => s.name === 'tool:pty-panel')).toBe(false)
+    const catalog = initial.sections.find(s => s.name === CATALOG_SECTION_NAME)?.text ?? ''
+    expect(catalog).toContain('`terminal` (Persistent Terminals):')
+
+    const activated = await h.activator.execute({ capabilities: ['terminal'] }, { agent }) as { message: string }
+    expect(activated.message).toContain('PTY persistent terminal guidance')
+    expect(activated.message).toContain('Visible sidebar terminal guidance')
+    expect(h.visibleToolsOf(agent)).toEqual(['activate_capability', ...terminalTools, 'pwsh'].sort())
+
+    // System prompt stays frozen (KV-cache friendly) after activation.
+    const next = await h.assemblePrompt(agent, baseSections)
+    expect(next.sections).toEqual(initial.sections)
+    h.dispose()
   })
 })
