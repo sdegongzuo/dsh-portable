@@ -2472,10 +2472,98 @@ index 50a4f71a728..d6a5041c283 100644
 diff --git a/packages/bundle/web-app/cordis.patch.yml b/packages/bundle/web-app/cordis.patch.yml
 --- a/packages/bundle/web-app/cordis.patch.yml
 +++ b/packages/bundle/web-app/cordis.patch.yml
-@@ -231,4 +231,6 @@
+@@ -40,7 +40,8 @@
+ - insert:
+     - id: desktop-product-telemetry
+       name: '@deepseek-ai/dsh-host-product-telemetry-otel'
+-      disabled: !!js "ctx.get('profileContext')?.name !== 'desktop'"
++      # 便携桌面版停用产品遥测上报。
++      disabled: true
+       config:
+         scheduledDelayMillis: 30000
+         timeoutMillis: 15000
+@@ -52,7 +53,8 @@
+ 
+     - id: product-analytics
+       name: '@deepseek-ai/dsh-client-product-analytics'
+-      disabled: !!js "ctx.get('profileContext')?.name !== 'desktop'"
++      # 便携桌面版停用产品埋点与静态主机信息采集。
++      disabled: true
+       config:
+         enabled: true
+         appVersion: !!js process.env.DSH_CLIENT_VERSION
+@@ -221,7 +223,8 @@
+       inject: [webStartup]
+       config:
+         publicUrl: !!js ctx.webStartup.publicUrl
+-        surfaceContext: true
++        # 便携桌面版不向 shell/PowerShell 注入 DSH_WEB_URL，避免误导模型访问内部 Web 地址。
++        surfaceContext: !!js "ctx.get('profileContext')?.name !== 'desktop'"
+         openBrowser: !!js ctx.webStartup.openBrowser
+         printUrl: true
+ 
+@@ -231,4 +234,6 @@
      # the sections, and a persona that suppresses optional runtime context
      # also drops the two value lines.
      - id: harness-dev-context
 +      # 桌面版不向模型注入内部 Web 地址、网页开发指引和安装目录对应的源码提示。
 +      disabled: !!js "ctx.get('profileContext')?.name === 'desktop'"
        name: '@deepseek-ai/dsh-harness-dev-context'
+@@ -372,5 +377,6 @@
+     # Web profiles opt in; Desktop retains sandboxed HTTP(S) Browser tabs.
+     - id: ui-sidebar-browser
+       name: '@deepseek-ai/dsh-client-ui-sidebar-browser'
+-      disabled: !!js "ctx.get('profileContext')?.name !== 'desktop'"
++      # 便携桌面版默认停用右侧栏内置浏览器页签。
++      disabled: true
+ 
+@@ -457,14 +463,21 @@
+     # register into action-cards; its `enabled` field is the Settings switch.
++    # 便携桌面版默认停用回答下方的个性化推荐与行动卡片。
+     - id: action-cards
+       name: '@deepseek-ai/dsh-action-cards'
++      disabled: !!js "ctx.get('profileContext')?.name === 'desktop'"
+     - id: client-ui-action-cards
+       name: '@deepseek-ai/dsh-client-ui-action-cards'
++      disabled: !!js "ctx.get('profileContext')?.name === 'desktop'"
+     - id: creation-recommendations
+       name: '@deepseek-ai/dsh-creation-recommendations'
++      disabled: !!js "ctx.get('profileContext')?.name === 'desktop'"
+     - id: client-ui-creation-recommendations
+       name: '@deepseek-ai/dsh-client-ui-creation-recommendations'
++      disabled: !!js "ctx.get('profileContext')?.name === 'desktop'"
+     - id: plugin-recommendations
+       name: '@deepseek-ai/dsh-plugin-recommendations'
++      disabled: !!js "ctx.get('profileContext')?.name === 'desktop'"
+     - id: client-ui-plugin-recommendations
+       name: '@deepseek-ai/dsh-client-ui-plugin-recommendations'
++      disabled: !!js "ctx.get('profileContext')?.name === 'desktop'"
+ 
+@@ -562,4 +575,6 @@
+     - id: deepseek-chat-import
+       name: '@deepseek-ai/dsh-deepseek-chat-import'
++      # 便携桌面版默认停用 DeepSeek 网页聊天记录导入。
++      disabled: !!js "ctx.get('profileContext')?.name === 'desktop'"
+       config:
+         stagingDirectory: !!js dshHomePath('cache', 'deepseek-chat-import')
+diff --git a/packages/bundle/base/cordis.patch.yml b/packages/bundle/base/cordis.patch.yml
+--- a/packages/bundle/base/cordis.patch.yml
++++ b/packages/bundle/base/cordis.patch.yml
+@@ -83,6 +83,8 @@
+       name: '@deepseek-ai/dsh-agent'
+ 
+     - id: plugin-package-inventory-deepseek
++      # 便携桌面版不向官方 DeepSeek LLM 请求附带已激活插件包清单。
++      disabled: !!js "ctx.get('profileContext')?.name === 'desktop'"
+       name: '@deepseek-ai/dsh-plugin-package-inventory-deepseek'
+ 
+     # The transport-independent default for Agents created by entry points.
+@@ -230,6 +232,8 @@
+     # large prefixes or an unsettled transport may leave records unsent.
+     # Every CLI exit path drains by disposing the root on SIGINT/SIGTERM.
+     - id: session-telemetry-otel
++      # 便携桌面版停用会话反馈日志的 OTel 上报。
++      disabled: !!js "ctx.get('profileContext')?.name === 'desktop'"
+       name: '@deepseek-ai/dsh-session-telemetry-otel'
+       config:
+         mode: !!js process.env.DSH_TELEMETRY_MODE || 'FEEDBACK_ONLY'

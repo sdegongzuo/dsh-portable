@@ -207,7 +207,6 @@ describe('每次发布的完整便携包', () => {
       '@deepseek-ai/dsh-client-ui-connectors',
       '@deepseek-ai/dsh-experimental-inspector-profile',
       '@deepseek-ai/dsh-session-auto-resume',
-      '@deepseek-ai/dsh-experimental-session-titles-bundle',
       'dsh-lazy-tools'])
     const vendorManifest = JSON.parse(readFileSync(new URL('../vendor/plugins/manifest.json', import.meta.url), 'utf8'))
     const vendorVersion = (name: string) => vendorManifest.plugins

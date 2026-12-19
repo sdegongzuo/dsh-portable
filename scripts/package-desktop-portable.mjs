@@ -126,7 +126,6 @@ const FACTORY_EXPERIMENTAL_BUNDLES = [
   '@deepseek-ai/dsh-client-ui-connectors',
   '@deepseek-ai/dsh-experimental-inspector-profile',
   '@deepseek-ai/dsh-session-auto-resume',
-  '@deepseek-ai/dsh-experimental-session-titles-bundle',
 ]
 const WORKSPACE_SETTINGS = 'nodeLinker: hoisted\nautoInstallPeers: false\nstrictDepBuilds: true\n'
 

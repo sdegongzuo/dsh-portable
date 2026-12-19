@@ -30,7 +30,6 @@ const FACTORY_EXPERIMENTAL_BUNDLES = [
   '@deepseek-ai/dsh-client-ui-connectors',
   '@deepseek-ai/dsh-experimental-inspector-profile',
   '@deepseek-ai/dsh-session-auto-resume',
-  '@deepseek-ai/dsh-experimental-session-titles-bundle',
 ]
 const args = process.argv.slice(2)
 const allowed = ['--app', '--plugin-zip', '--plugin-tgz', '--version', '--stage-root', '--out', '--desktop-build-receipt']

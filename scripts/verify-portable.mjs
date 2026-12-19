@@ -364,7 +364,6 @@ if (existsSync(profileDir)) {
     '@deepseek-ai/dsh-client-ui-connectors',
     '@deepseek-ai/dsh-experimental-inspector-profile',
     '@deepseek-ai/dsh-session-auto-resume',
-    '@deepseek-ai/dsh-experimental-session-titles-bundle',
   ]
   for (const name of FACTORY_EXPERIMENTAL_BUNDLES) {
     check(activePlugins.includes(name), `出厂默认实验性 bundle 在 activePlugins 里：${name}`)
