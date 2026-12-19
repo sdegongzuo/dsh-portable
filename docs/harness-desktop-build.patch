@@ -2244,3 +2244,228 @@ index 07af26e31e6..a3745be85bd 100644
    it('a background pending call renders the generic card like the bash tool', async () => {
      const { ctx } = await setup()
      const definition = ctx.tools.get('pwsh')
+diff --git a/packages/core/tool-registry-ptc/src/index.ts b/packages/core/tool-registry-ptc/src/index.ts
+index e6dc92c6f5b..8b6b7096395 100644
+--- a/packages/core/tool-registry-ptc/src/index.ts
++++ b/packages/core/tool-registry-ptc/src/index.ts
+@@ -7,7 +7,7 @@ import { RUN_CODE_NAME, projectToolSchema } from '@deepseek-ai/dsh-tools'
+ import type { ToolDefinition, ToolHostMode, ToolRegistry, ToolStep } from '@deepseek-ai/dsh-tools'
+ import { ToolEntries, ToolExecutionPipeline } from '@deepseek-ai/dsh-tools/pipeline'
+ import { errorMessage } from '@deepseek-ai/dsh-error'
+-import { createRunCodeTransport, requirePtcRuntime, requireRuntimeLanguage } from './ptc.ts'
++import { createRunCodeTransport, requirePtcRuntime, requireRuntimeLanguage, retainedOwner } from './ptc.ts'
+ import { renderToolsSdk } from './ts-types.ts'
+ import { Config } from './config.ts'
+ import { PtcCalls } from './ptc-calls.ts'
+@@ -156,7 +156,7 @@ export class PtcToolRegistry implements ToolRegistry {
+     const runtime = this.options.runtime ?? requirePtcRuntime(this.ctx)
+     if (!runtime.retainsState) throw new CodeResetFailedError('The PTC runtime does not retain an environment')
+     try {
+-      await this.calls.reset(agent.session.id, () => runtime.release(agent))
++      await this.calls.reset(agent.session.id, () => runtime.release(retainedOwner(agent, this.entry.name)))
+     } catch (error) {
+       throw new CodeResetFailedError(`Program environment reset failed: ${errorMessage(error)}. State may not be cleared; retry the host reset before running more code.`)
+     }
+diff --git a/packages/core/tool-registry-ptc/src/ptc.ts b/packages/core/tool-registry-ptc/src/ptc.ts
+index 6741862744f..f8c9962fc61 100644
+--- a/packages/core/tool-registry-ptc/src/ptc.ts
++++ b/packages/core/tool-registry-ptc/src/ptc.ts
+@@ -17,7 +17,7 @@ import { createUserMessage, HarnessError, resolveImageAttachmentAccess } from '@
+ import { errorMessage } from '@deepseek-ai/dsh-error'
+ 
+ import type { ContentBlock, MessageId, ToolCallId, ToolSchema } from '@deepseek-ai/dsh-llm'
+-import { PtcImage, PtcInspectableValue } from '@deepseek-ai/dsh-ptc-runtime'
++import { PtcImage, PtcInspectableValue, PtcRuntimeError } from '@deepseek-ai/dsh-ptc-runtime'
+ import type { PtcJsonValue, PtcOutput } from '@deepseek-ai/dsh-ptc-runtime'
+ import type { PtcBindingFunction, PtcRunResult, PtcRunSandbox, PtcRuntime } from '@deepseek-ai/dsh-ptc-runtime'
+ import { approveEscalation, ESCALATION_TARGETS, validateEscalationArgs } from '@deepseek-ai/dsh-sandbox'
+@@ -201,8 +201,15 @@ async function resolveWorkingDirectory(ctx: Context, exec: ToolRunContext): Prom
+   return directories.ensure(exec.agent, exec.signal)
+ }
+ 
++function isIncompleteCleanupError(error: unknown): boolean {
++  return error instanceof PtcRuntimeError
++    && error.code === 'PTC_RUNTIME_UNAVAILABLE'
++    && error.message.includes('cleanup is incomplete')
++}
++
+ interface RetainedProgram {
+   readonly runtimes: WeakSet<PtcRuntime>
++  owner: object
+   pending: boolean
+   proposed?: MessageId
+   releasing?: Promise<void>
+@@ -212,6 +219,11 @@ interface RetainedProgram {
+ const retainedPrograms = Symbol('PTC retained programs')
+ type ProgramOwner = Agent & { [retainedPrograms]?: Map<string, RetainedProgram> }
+ 
++/** Current retained state owner token for an Agent; defaults to the Agent itself. */
++export function retainedOwner(agent: Agent, name: string): object {
++  return (agent as ProgramOwner)[retainedPrograms]?.get(name)?.owner ?? agent
++}
++
+ function retainedProgram(agent: ProgramOwner, name: string, initiallyPending: boolean): RetainedProgram {
+   let programs = agent[retainedPrograms]
+   if (programs === undefined) {
+@@ -220,10 +232,10 @@ function retainedProgram(agent: ProgramOwner, name: string, initiallyPending: bo
+   }
+   const existing = programs.get(name)
+   if (existing !== undefined) return existing
+-  const state: RetainedProgram = { runtimes: new WeakSet(), pending: initiallyPending }
++  const state: RetainedProgram = { runtimes: new WeakSet(), owner: agent, pending: initiallyPending }
+   programs.set(name, state)
+   agent.ctx.on('ptc-runtime/state-lost', ({ runtime, owner }) => {
+-    if (owner === agent && state.runtimes.has(runtime)) state.pending = true
++    if (owner === state.owner && state.runtimes.has(runtime)) state.pending = true
+   })
+   agent.ctx.on('session/event', (session, event) => {
+     if (session !== agent.session || event.type !== 'user/message' || event.data.id !== state.proposed) return
+@@ -748,14 +760,16 @@ export function createRunCodeTransport(
+           Object.defineProperty(functions, schema.name, { enumerable: true, value: binding(deepFreeze(schema)) })
+         }
+ 
+-        let stateOwner: Agent | undefined
++        let stateOwner: object | undefined
+         try {
+           let result: PtcRunResult
+           try {
+-            stateOwner = policy?.mode === standingPolicy?.mode ? exec.agent : undefined
+-            if (stateOwner !== undefined) {
+-              const agent = stateOwner
+-              const state = retainedProgram(agent, toolName, false)
++            const retainedAgent = policy?.mode === standingPolicy?.mode ? exec.agent : undefined
++            let retainedState: RetainedProgram | undefined
++            if (retainedAgent !== undefined) {
++              const state = retainedProgram(retainedAgent, toolName, false)
++              retainedState = state
++              stateOwner = state.owner
+               // Cordis can wrap service returns repeatedly; cleanup belongs to the original provider.
+               let provider: PtcRuntime = runtime
+               for (;;) {
+@@ -764,10 +778,10 @@ export function createRunCodeTransport(
+                 provider = original
+               }
+               if (!state.runtimes.has(provider)) {
+-                agent.ctx.effect(() => () => runtime.release(agent), 'PTC retained environment')
+-                agent.ctx.on('session/event', (session, event) => {
+-                  if (session !== agent.session || event.type !== 'workspace-root/change' || calls.isActive(session.id)) return
+-                  const releasing = calls.reset(session.id, () => runtime.release(agent)).catch(() => undefined).finally(() => {
++                retainedAgent.ctx.effect(() => () => runtime.release(state.owner), 'PTC retained environment')
++                retainedAgent.ctx.on('session/event', (session, event) => {
++                  if (session !== retainedAgent.session || event.type !== 'workspace-root/change' || calls.isActive(session.id)) return
++                  const releasing = calls.reset(session.id, () => runtime.release(state.owner)).catch(() => undefined).finally(() => {
+                     if (state.releasing === releasing) delete state.releasing
+                   })
+                   state.releasing = releasing
+@@ -775,10 +789,10 @@ export function createRunCodeTransport(
+                 state.runtimes.add(provider)
+               }
+             }
+-            const spec = runtime.resolve({
++            const resolveSpec = (owner: object | undefined) => runtime.resolve({
+               program: args.code,
+               discardCompletion: true,
+-              ...stateOwner === undefined ? {} : { stateOwner },
++              ...owner === undefined ? {} : { stateOwner: owner },
+               bindings: [{
+                 global: 'tools',
+                 functions,
+@@ -789,9 +803,28 @@ export function createRunCodeTransport(
+               ...policy !== undefined ? { sandboxPolicy: policy } : {},
+               ...args.timeoutMs !== undefined ? { timeoutMs: args.timeoutMs } : {},
+             })
++            const spec = resolveSpec(stateOwner)
+             maxSubCalls = spec.timeoutMs === null ? Infinity
+               : Math.floor(spec.timeoutMs / 60_000 * maxSubCallsPerMinute)
+-            result = await runtime.run(spec)
++            try {
++              result = await runtime.run(spec)
++            } catch (error) {
++              if (stateOwner === undefined || !isIncompleteCleanupError(error)) throw error
++              let retryOwner: object = stateOwner
++              try {
++                await runtime.release(stateOwner)
++              } catch (releaseError) {
++                logger.warn(`tools: ${toolName} retained environment cleanup failed; starting fresh owner: ${errorMessage(releaseError)}`)
++                if (retainedState === undefined) throw releaseError
++                const freshOwner = {}
++                retainedState.owner = freshOwner
++                retainedState.pending = true
++                retryOwner = freshOwner
++                stateOwner = freshOwner
++              }
++              if (callSignal.aborted) throw callSignal.reason
++              result = await runtime.run(retryOwner === spec.stateOwner ? spec : resolveSpec(retryOwner))
++            }
+           } catch (error) {
+             // Runtimes reject only contract misuse; a rejection without its own code becomes CODE_RUN_FAILED.
+             // The cancellation itself passes through for the registry to classify as ABORTED.
+diff --git a/packages/core/tool-registry-ptc/tests/run-code.spec.ts b/packages/core/tool-registry-ptc/tests/run-code.spec.ts
+index 50a4f71a728..d6a5041c283 100644
+--- a/packages/core/tool-registry-ptc/tests/run-code.spec.ts
++++ b/packages/core/tool-registry-ptc/tests/run-code.spec.ts
+@@ -3,7 +3,7 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
+ import { createLiveSession, provideWorkingDirectoryFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
+ import { brandString } from '@deepseek-ai/dsh-brand'
+ import { createUserMessage, type ToolCallId, type ContentBlock } from '@deepseek-ai/dsh-llm'
+-import { PtcRuntime, type PtcRunRequest, type PtcRunResult, type PtcRunSpec } from '@deepseek-ai/dsh-ptc-runtime'
++import { PtcRuntime, PtcRuntimeError, type PtcRunRequest, type PtcRunResult, type PtcRunSpec } from '@deepseek-ai/dsh-ptc-runtime'
+ import SandboxPolicy from '@deepseek-ai/dsh-sandbox-policy'
+ import { type SessionId } from '@deepseek-ai/dsh-session'
+ import SessionStore from '@deepseek-ai/dsh-session-store'
+@@ -301,4 +301,55 @@ describe('included PTC registry', () => {
+     expect(PtcToolRegistry.Config({})).toEqual({ maxSubCallsPerMinute: 1024, maxParallelSubCalls: 10 })
+     expect(ctx.tools.get('duplicate_program')).toBeUndefined()
+   })
++
++  it('releases the retained owner and retries when persistent cleanup is incomplete', async () => {
++    const { runtime, agent, execute } = await setup(privateTool())
++    let blocked = true
++    const release = vi.spyOn(runtime, 'release').mockImplementation(async (owner) => {
++      if (owner === agent) blocked = false
++    })
++    runtime.behavior = async () => {
++      if (blocked) {
++        throw new PtcRuntimeError(
++          'persistent PTC environment cleanup is incomplete; release the owner before running another program',
++          'PTC_RUNTIME_UNAVAILABLE',
++        )
++      }
++      return { output: [{ type: 'text', text: 'recovered\n' }] }
++    }
++    const result = (await execute()).results[0]!.result
++    expect(result).toMatchObject({ isError: false, value: { logs: ['recovered\n'] } })
++    expect(release).toHaveBeenCalledExactlyOnceWith(agent)
++  })
++
++  it('rotates to a fresh retained owner when releasing a dead environment fails permanently', async () => {
++    const { runtime, agent, agentContext, execute } = await setup(privateTool())
++    const seenOwners: Array<object | undefined> = []
++    const release = vi.spyOn(runtime, 'release').mockImplementation(async (owner) => {
++      if (owner === agent) throw new Error('Windows Job runner exited before proving its managed range empty')
++    })
++    runtime.behavior = async (spec) => {
++      seenOwners.push(spec.stateOwner)
++      if (spec.stateOwner === agent) {
++        throw new PtcRuntimeError(
++          'persistent PTC environment cleanup is incomplete; release the owner before running another program',
++          'PTC_RUNTIME_UNAVAILABLE',
++        )
++      }
++      return { output: [{ type: 'text', text: 'fresh\n' }] }
++    }
++    const result = (await execute()).results[0]!.result
++    expect(result).toMatchObject({ isError: false, value: { logs: ['fresh\n'] } })
++    expect(seenOwners).toHaveLength(2)
++    expect(seenOwners[0]).toBe(agent)
++    expect(seenOwners[1]).toBeDefined()
++    expect(seenOwners[1]).not.toBe(agent)
++
++    const second = (await execute()).results[0]!.result
++    expect(second).toMatchObject({ isError: false, value: { logs: ['fresh\n'] } })
++    expect(seenOwners[2]).toBe(seenOwners[1])
++
++    await agentContext.fiber.dispose()
++    expect(release).toHaveBeenCalledWith(seenOwners[1])
++  })
+ })
