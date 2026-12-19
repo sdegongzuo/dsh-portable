@@ -524,7 +524,8 @@ describe('CLI 端到端（artifact → assemble → status，DSH_DESKTOP_BUILD_R
     expect(readFileSync(join(dir, 'plugin', pkg.exports['./client'].default), 'utf8')).toBe('built-client')
     expect(readFileSync(join(dir, 'plugin', 'lib', 'browser-electron', 'host.cjs'), 'utf8')).toBe('built-host')
     const manifest = JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8'))
-    expect(manifest.inputs.repo.pluginVersion).toBe(JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf8')).version)
+    const pluginPkgPath = join(repoRoot, '..', 'dsh-webops-plugin', 'package.json')
+    expect(manifest.inputs.repo.pluginVersion).toBe(JSON.parse(readFileSync(pluginPkgPath, 'utf8')).version)
     expect(manifest.build.reused).toBe(true)
     expect(manifest.inputs.source.note).toBe('回归 fixture')
     // 同名产物已存在 → 拒绝重建。

@@ -442,36 +442,60 @@ describe('dsh-lazy-tools', () => {
 
     // External plugin unlocks webpage_wait on turn 2:
     // tools:sdk stays byte-identical to turn 1 (no full 44k SDK re-emission),
-    // while ONLY the newly unlocked webpage_wait signature is emitted in the small delta section!
+    // while ONLY the newly unlocked webpage_wait signature is emitted in immutable delta :1!
     dynamicExternal.add('webpage_wait')
     const turn2 = await h.assemblePrompt(agent, buildSections(h.visibleToolsOf(agent)))
     const sdk2 = turn2.sections.find(s => s.name === 'tools:sdk')!.text
-    const delta2 = turn2.sections.find(s => s.name === EXTERNAL_SDK_DELTA_SECTION_NAME)?.text ?? ''
+    const delta1 = turn2.sections.find(s => s.name === `${EXTERNAL_SDK_DELTA_SECTION_NAME}:1`)?.text ?? ''
     expect(sdk2).toBe(sdk1)
-    expect(delta2).toContain('webpage_wait:')
-    expect(delta2).not.toContain('webpage_navigate:')
-    expect(delta2).not.toContain('bash:')
-    expect(delta2).not.toContain('schedule_create:')
+    expect(delta1).toContain('webpage_wait:')
+    expect(delta1).not.toContain('webpage_navigate:')
+    expect(delta1).not.toContain('bash:')
+    expect(delta1).not.toContain('schedule_create:')
 
     // Next step with no new external tools: sections remain byte-identical.
     const turn2b = await h.assemblePrompt(agent, buildSections(h.visibleToolsOf(agent)))
     expect(turn2b.sections).toEqual(turn2.sections)
 
-    // External plugin loads webpage_find on demand -> delta emits ONLY webpage_find!
+    // External plugin loads webpage_find on demand ->
+    // delta :1 stays byte-identical (not re-emitted before compaction, yet preserved on compaction rebuild!),
+    // while delta :2 emits ONLY webpage_find!
     dynamicExternal.add('webpage_find')
     const turn2c = await h.assemblePrompt(agent, buildSections(h.visibleToolsOf(agent)))
-    const delta2c = turn2c.sections.find(s => s.name === EXTERNAL_SDK_DELTA_SECTION_NAME)?.text ?? ''
+    const delta1After = turn2c.sections.find(s => s.name === `${EXTERNAL_SDK_DELTA_SECTION_NAME}:1`)?.text ?? ''
+    const delta2 = turn2c.sections.find(s => s.name === `${EXTERNAL_SDK_DELTA_SECTION_NAME}:2`)?.text ?? ''
     expect(turn2c.sections.find(s => s.name === 'tools:sdk')!.text).toBe(sdk1)
-    expect(delta2c).toContain('webpage_find:')
-    expect(delta2c).not.toContain('webpage_wait:')
+    expect(delta1After).toBe(delta1)
+    expect(delta2).toContain('webpage_find:')
+    expect(delta2).not.toContain('webpage_wait:')
 
-    // Activating managed `schedule` returns ONLY schedule delta (not webpage_wait/find) and keeps sections identical!
+    // Simulating compaction/summary rebuild: full sections snapshot contains ALL unlocked external tools
+    // (webpage_navigate in frozen tools:sdk + webpage_wait in delta:1 + webpage_find in delta:2).
+    const allSectionText = turn2c.sections.map(s => s.text).join('\n')
+    expect(allSectionText).toContain('webpage_navigate:')
+    expect(allSectionText).toContain('webpage_wait:')
+    expect(allSectionText).toContain('webpage_find:')
+
+    // Activating managed `schedule` returns ONLY schedule delta (not webpage_wait/find) and keeps sections identical before compaction!
     const actRes = await h.activator.execute({ capabilities: ['schedule'] }, { agent }) as { message: string }
     expect(actRes.message).toContain('schedule_create')
     expect(actRes.message).not.toContain('webpage_wait')
     expect(actRes.message).not.toContain('webpage_find')
     const turn3 = await h.assemblePrompt(agent, buildSections(h.visibleToolsOf(agent)))
     expect(turn3.sections).toEqual(turn2c.sections)
+
+    // After a real compaction/summary event, rebuild restores BOTH external deltas AND activated managed capability docs/signatures!
+    agent.session.events = [{ type: 'compaction/summary', data: {} }]
+    const afterCompact = await h.assemblePrompt(agent, buildSections(h.visibleToolsOf(agent)))
+    const recoveredText = afterCompact.sections.map(s => s.text).join('\n')
+    expect(recoveredText).toContain('webpage_navigate:')
+    expect(recoveredText).toContain('webpage_wait:')
+    expect(recoveredText).toContain('webpage_find:')
+    expect(recoveredText).toContain('Schedule policy docs')
+    expect(recoveredText).toContain('schedule_create')
+    // Subsequent steps after compaction remain byte-identical (no repeated rebuild drift)
+    const afterCompactNext = await h.assemblePrompt(agent, buildSections(h.visibleToolsOf(agent)))
+    expect(afterCompactNext.sections).toEqual(afterCompact.sections)
     h.dispose()
   })
 })

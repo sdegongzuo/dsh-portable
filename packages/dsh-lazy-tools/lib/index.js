@@ -454,7 +454,9 @@ export function apply(ctx) {
       frozenSdk: undefined,
       rawFrozenSdk: undefined,
       lastExternalSdk: undefined,
-      externalDeltaText: '',
+      externalDeltas: [],
+      compactionCount: 0,
+      compactedActivatedDocsText: '',
       lastSdk: undefined,
       frozenCatalog: '',
       capturedSections: new Map(),
@@ -736,7 +738,9 @@ export function apply(ctx) {
 
     // 冻结 tools:sdk 到首轮快照，避免第三方插件通过 tools.restrict() 解锁时
     // 触发宿主把整份 ~44k 字符的全量 tools:sdk 重复追加进对话历史；
-    // 仅把第三方插件真正新增的工具签名作为小体积增量区块注入。
+    // 仅把第三方插件真正新增的工具签名按批次以独立不可变增量区块（:1, :2, ...）注入：
+    // - 未压缩时：历史增量区块字节不变，宿主仅追加最新一小块；
+    // - 触发 compaction/summary 重建（needsRebuild）时：所有历史解锁批次均在 sections 中完整恢复。
     if (state.mode === 'ptc' && sdkSection && typeof sdkSection.text === 'string' && state.frozenSdk !== undefined) {
       const currentExternalSdk = compactToolsSdk(stripManagedToolsFromSdk(sdkSection.text, frozenManagedTools))
       if (state.lastExternalSdk === undefined) {
@@ -745,13 +749,46 @@ export function apply(ctx) {
         const delta = extractSdkDelta(state.lastExternalSdk, currentExternalSdk).trim()
         state.lastExternalSdk = currentExternalSdk
         if (delta.length > 0) {
-          state.externalDeltaText = `### Newly Unlocked Tool Signatures (available in \`run_code\` via \`tools.*\`)\n\n\`\`\`ts\n${delta}\n\`\`\``
+          const seq = state.externalDeltas.length + 1
+          state.externalDeltas.push({
+            name: `${EXTERNAL_SDK_DELTA_SECTION_NAME}:${seq}`,
+            order: 2600 + seq,
+            text: `### Newly Unlocked Tool Signatures (available in \`run_code\` via \`tools.*\`)\n\n\`\`\`ts\n${delta}\n\`\`\``,
+          })
         }
       }
     }
 
+    // 检测 compaction/summary：未压缩时托管能力文档仅通过 activate_capability 的 tool/result 交付，
+    // 保持 system prompt 逐字节不变（零 KV-Cache 击穿）；一旦发生压缩，旧 tool/result 被折叠进摘要，
+    // 宿主同时触发 needsRebuild 重建 system/message，此时将已激活托管能力的文档与签名一并恢复进
+    // 重建后的 system prompt，避免压缩后丢失参数签名与使用规则。
+    const sessionEvents = context?.session?.events ?? agent.session?.events
+    if (Array.isArray(sessionEvents)) {
+      let compactions = 0
+      for (const ev of sessionEvents) {
+        if (ev?.type === 'compaction/summary') compactions += 1
+      }
+      if (compactions > state.compactionCount) {
+        state.compactionCount = compactions
+        if (state.deliveredDocs.size > 0) {
+          state.compactedActivatedDocsText = [
+            '## Activated Capabilities (restored after compaction)',
+            '',
+            ...[...state.deliveredDocs.values()],
+          ].join('\n\n')
+        }
+      }
+    }
+
+    const deltaPrefix = `${EXTERNAL_SDK_DELTA_SECTION_NAME}:`
+    const ACTIVATED_RECOVERY_SECTION_NAME = 'lazy-tools:activated-capabilities'
     const filteredSections = result.sections
-      .filter(s => !hiddenSections.has(s.name) && s.name !== CATALOG_SECTION_NAME && s.name !== EXTERNAL_SDK_DELTA_SECTION_NAME)
+      .filter(s => !hiddenSections.has(s.name)
+        && s.name !== CATALOG_SECTION_NAME
+        && s.name !== EXTERNAL_SDK_DELTA_SECTION_NAME
+        && s.name !== ACTIVATED_RECOVERY_SECTION_NAME
+        && !s.name.startsWith(deltaPrefix))
       .map(s => (s.name === 'tools:sdk' && state.mode === 'ptc' && state.frozenSdk !== undefined
         ? { ...s, text: state.frozenSdk }
         : s))
@@ -767,11 +804,22 @@ export function apply(ctx) {
       })
     }
 
-    if (state.mode === 'ptc' && state.externalDeltaText.length > 0) {
+    if (state.mode === 'ptc' && state.externalDeltas.length > 0) {
+      for (const entry of state.externalDeltas) {
+        filteredSections.push({
+          name: entry.name,
+          order: entry.order,
+          text: entry.text,
+          interpolate: false,
+        })
+      }
+    }
+
+    if (state.compactedActivatedDocsText.length > 0) {
       filteredSections.push({
-        name: EXTERNAL_SDK_DELTA_SECTION_NAME,
-        order: 2601,
-        text: state.externalDeltaText,
+        name: ACTIVATED_RECOVERY_SECTION_NAME,
+        order: 2650,
+        text: state.compactedActivatedDocsText,
         interpolate: false,
       })
     }
