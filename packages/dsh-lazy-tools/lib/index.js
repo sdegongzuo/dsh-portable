@@ -139,6 +139,67 @@ export const CAPABILITIES = Object.freeze([
     contexts: Object.freeze([]),
     interceptTools: Object.freeze([]),
   }),
+  Object.freeze({
+    id: 'subagents',
+    label: 'Subagent Delegation & Worktrees',
+    summary:
+      'Delegate work to subagents, wait for or message them, and enter or exit Git worktrees (`subagent`, `subagent_fork`, `list_agents`, `wait_agent`, `list_subagent_models`, `send_message`, `enter_worktree`, `exit_worktree`).',
+    tools: Object.freeze([
+      'subagent',
+      'subagent_fork',
+      'list_agents',
+      'wait_agent',
+      'list_subagent_models',
+      'send_message',
+      'enter_worktree',
+      'exit_worktree',
+    ]),
+    sections: Object.freeze(['tool:subagent']),
+    contexts: Object.freeze([]),
+    interceptTools: Object.freeze([]),
+  }),
+  Object.freeze({
+    id: 'elevate',
+    label: 'Elevated Commands (UAC)',
+    summary:
+      'Run a single command with Windows administrator privileges through UAC, wait for or cancel it, and register the elevation channel (`elevated_run`, `elevated_wait`, `elevate_setup`, `elevated_cancel`).',
+    tools: Object.freeze([
+      'elevated_run',
+      'elevated_wait',
+      'elevate_setup',
+      'elevated_cancel',
+    ]),
+    sections: Object.freeze([]),
+    detectSections: Object.freeze([]),
+    contexts: Object.freeze([]),
+    interceptTools: Object.freeze([]),
+  }),
+  Object.freeze({
+    id: 'browser',
+    label: 'Browser Automation',
+    summary:
+      'Control built-in browser tabs to open/navigate pages, observe outlines/content, click, type, wait, run page scripts, find text, take screenshots, inspect console/network, handle dialogs, and upload/download files (`webpage_*`).',
+    tools: Object.freeze([
+      'webpage_navigate',
+      'webpage_tabs',
+      'webpage_snapshot',
+      'webpage_mouse',
+      'webpage_input',
+      'webpage_wait',
+      'webpage_execute',
+      'webpage_find',
+      'webpage_element',
+      'webpage_screenshot',
+      'webpage_debug',
+      'webpage_dialog',
+      'webpage_upload',
+      'webpage_download',
+      'webpage_tools',
+    ]),
+    sections: Object.freeze(['tool:browser']),
+    contexts: Object.freeze([]),
+    interceptTools: Object.freeze([]),
+  }),
 ])
 
 const CAPABILITY_BY_ID = new Map(CAPABILITIES.map(cap => [cap.id, cap]))
@@ -935,9 +996,12 @@ export function apply(ctx) {
       }
 
       const { activated, alreadyActive, docs } = await activateAndBuildDocs(exec.agent, requested)
+      const mode = ensureAgentState(exec.agent)?.mode
       const headerParts = []
       if (activated.length > 0) {
-        headerParts.push(`Activated: ${activated.join(', ')}. The unlocked tools are now callable immediately.`)
+        headerParts.push(mode === 'ptc'
+          ? `Activated: ${activated.join(', ')}. In this PTC session the unlocked tools become callable in the next run_code call.`
+          : `Activated: ${activated.join(', ')}. The unlocked tools are now callable immediately.`)
       }
       if (alreadyActive.length > 0) {
         headerParts.push(`Already active (re-sending docs): ${alreadyActive.join(', ')}.`)

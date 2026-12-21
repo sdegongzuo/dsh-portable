@@ -2122,7 +2122,7 @@ index 408e353842d..a6d7339b637 100644
  ### 前台命令即任务
  
 diff --git a/packages/shell/tool-pwsh/src/index.ts b/packages/shell/tool-pwsh/src/index.ts
-index 77aa438354c..1018cc3f49f 100644
+index 77aa438354c..3eeb6ef6273 100644
 --- a/packages/shell/tool-pwsh/src/index.ts
 +++ b/packages/shell/tool-pwsh/src/index.ts
 @@ -81,7 +81,8 @@ export const Config: z<Config> = z.object({
@@ -2144,7 +2144,53 @@ index 77aa438354c..1018cc3f49f 100644
      throw new ToolArgsError(['invalid description: expected a non-empty string'])
    }
    if (args.timeoutMs !== undefined && (!Number.isFinite(args.timeoutMs) || args.timeoutMs <= 0)) {
-@@ -426,14 +427,13 @@ export function apply(ctx: Context, config: Config = {}): void {
+@@ -150,16 +151,14 @@ function validatePwshArgs(args: PwshToolArgs, advertised: AdvertisedArgs): void
+ /* jscpd:ignore-end */
+ 
+ function pwshDescription(windowsSandbox: boolean): string {
+-  const base = 'Execute a PowerShell command (`pwsh -Command`) and return its stdout/stderr. '
+-    + 'Each call runs in a fresh pwsh process; pass `workdir` instead of using `cd`. Paths use native Windows form (`C:\\...`); read environment '
+-    + 'variables with `$env:NAME`. '
+-    + 'Managed `$env:DSH_*` variables expose current harness environment facts. '
+-    + 'Long output is truncated to its tail; the full output is saved to a file whose path is reported when available. '
+-    + 'On Windows a force-killed command settles as `[exit code: 1]` without a signal marker — treat it as an interruption, not a command failure. '
+-    + 'Provide `description` before `command` in the arguments. '
+-    + 'Before any delete or move, verify that the resolved absolute target path is the intended one; never run it against a computed path you have not checked. '
+-    + 'Do not assign to automatic variables such as `$HOME`; variable names are case-insensitive, so `$home` is the same read-only variable. '
+-    + 'Commands may run under a file sandbox; a blocked file operation is reported as `[sandbox: file access denied under <mode> mode]`, a policy denial: do not retry another way.'
++  const base = 'Execute a PowerShell command (`pwsh -Command`), returning stdout/stderr. '
++    + 'Each call uses a fresh process; pass `workdir` instead of `cd`. Paths use Windows form (`C:\\...`); env vars use `$env:NAME`; managed `$env:DSH_*` expose harness facts. '
++    + 'Long output keeps the tail; full output is saved to a reported path when available. '
++    + 'Force-killed commands on Windows report `[exit code: 1]` without a signal marker (interruption, not failure). '
++    + 'Put `description` before `command`. '
++    + 'Before any delete or move, verify the resolved absolute target path, never an unchecked computed path. '
++    + 'Never assign automatic variables (`$HOME`; variable names are case-insensitive). '
++    + 'Sandbox file denials report `[sandbox: file access denied under <mode> mode]`; do not retry another way.'
+   if (!windowsSandbox) return base
+   // The language-mode and named-pipe contracts below are Windows-restricted-token
+   // behavior, but the gate is 'any confining executor is mounted'
+@@ -167,16 +166,10 @@ function pwshDescription(windowsSandbox: boolean): string {
+   // with a confining executor is win32-only, so the gate is equivalent. A POSIX
+   // pwsh-sandbox composition must gate both sentences on the platform instead
+   // (tracked in the pwsh-tool-and-executor Agent Note).
+-  return base + ' Under the Windows sandbox, read-only pwsh runs in PowerShell ConstrainedLanguage mode, while '
+-    + 'workspace-write stays in FullLanguage unless host policy says otherwise. In read-only, prefer cmdlets and core types (`[string]`, `[datetime]`, `[regex]`, `[guid]`); '
+-    + '.NET static calls (`[System.IO.*]::`, `[math]::`), `Add-Type`, COM objects, and reflection fail '
+-    + 'with "only core types" errors. `-f` formatting, property access, and core cmdlets work. '
+-    + 'In both confined modes, programs cannot open named pipes, so a command that captures another '
+-    + 'program\'s output through piped stdio (Node.js `child_process.spawn`/`exec` with the default '
+-    + '`stdio: \'pipe\'`) fails with EPERM, while `stdio: \'inherit\'` and `stdio: \'ignore\'` spawns '
+-    + 'work and PowerShell\'s own pipelines are unaffected. That EPERM is the documented boundary: '
+-    + 'do not retry the command another way — escalate the exact command once or restructure it to '
+-    + 'avoid capturing output.'
++  return base + ' Windows sandbox: read-only uses ConstrainedLanguage (cmdlets, property access, `-f`, core types `[string]`, `[datetime]`, `[regex]`, `[guid]`; no .NET static calls, `Add-Type`, COM, or reflection), '
++    + 'while workspace-write uses FullLanguage unless host policy overrides. '
++    + 'In both confined modes programs cannot open named pipes: `child_process` with default `stdio: \'pipe\'` fails EPERM, while `\'inherit\'`/`\'ignore\'` and PowerShell pipelines work. '
++    + 'Do not retry that EPERM another way; escalate the exact command once or avoid capturing output.'
+ }
+ 
+ /** Resolve a relative per-call override against the Session's current directory. */
+@@ -426,28 +419,25 @@ export function apply(ctx: Context, config: Config = {}): void {
        return { ...canonicalPwshResult(result, spec.workdir), ...stopped !== undefined ? { stopped } : {} }
      }
      /* jscpd:ignore-end */
@@ -2157,10 +2203,39 @@ index 77aa438354c..1018cc3f49f 100644
          description: {
            type: 'string',
 -          required: true,
-           description: 'Clear, concise description of what this command does in active voice, '
-             + '5-10 words (shown in the UI). Examples: "ls" → "List files in current directory"; '
-             + '"git status" → "Show working tree status"; "Get-Process" → "List running processes".',
-@@ -608,13 +608,13 @@ export function apply(ctx: Context, config: Config = {}): void {
+-          description: 'Clear, concise description of what this command does in active voice, '
+-            + '5-10 words (shown in the UI). Examples: "ls" → "List files in current directory"; '
+-            + '"git status" → "Show working tree status"; "Get-Process" → "List running processes".',
++          description: 'Clear, concise active-voice description of what this command does, 5-10 words (shown in the UI).',
+         },
+         command: { type: 'string', required: true, description: 'The PowerShell command to execute.' },
+         timeoutMs: {
+           type: 'number',
+           description: promote
+-            ? 'Timeout in milliseconds. The executor applies its configured default and cap; on expiry the command moves to the background as a job instead of being killed.'
+-            : 'Timeout in milliseconds. The executor applies its configured default and cap, and kills the command on expiry.',
++            ? 'Timeout in ms (executor default/cap apply); on expiry the command moves to the background as a job instead of being killed.'
++            : 'Timeout in ms (executor default/cap apply); on expiry the command is killed.',
+         },
+-        workdir: { type: 'string', description: 'Working directory for this command. Defaults to the session workspace; a relative path is resolved against it.' },
++        workdir: { type: 'string', description: 'Working directory; defaults to the session workspace, and relative paths resolve against it.' },
+         ...background ? {
+-          run_in_background: { type: 'boolean' as const, description: 'Run in the background and return a job id immediately (collect with job_output, stop with job_kill). No timeout applies.' },
++          run_in_background: { type: 'boolean' as const, description: 'Run in the background and return a job id immediately (collect with job_output, stop with job_kill). No timeout.' },
+         } : {},
+         ...escalationModes.length > 0 ? {
+           sandbox_permissions: {
+@@ -457,8 +447,7 @@ export function apply(ctx: Context, config: Config = {}): void {
+           },
+           justification: {
+             type: 'string' as const,
+-            description: 'Required with sandbox_permissions: one sentence for the user explaining why this exact command needs the wider access. '
+-              + 'Use the language of the user’s current request.',
++            description: 'Required with sandbox_permissions: one sentence for the user explaining why this exact command needs wider access, in the user’s language.',
+           },
+         } : {},
+       },
+@@ -608,13 +597,13 @@ export function apply(ctx: Context, config: Config = {}): void {
              title: args.command,
              kind: 'execute',
              rawInput: args.command,
@@ -2176,7 +2251,7 @@ index 77aa438354c..1018cc3f49f 100644
            ...args.workdir !== undefined ? { cwd: args.workdir } : {},
          }
        },
-@@ -636,6 +636,8 @@ export function apply(ctx: Context, config: Config = {}): void {
+@@ -636,6 +625,8 @@ export function apply(ctx: Context, config: Config = {}): void {
        },
        /* jscpd:ignore-end */
      })
@@ -2186,7 +2261,7 @@ index 77aa438354c..1018cc3f49f 100644
  
    // The background surface follows the registry. The foreground-only variant
 diff --git a/packages/shell/tool-pwsh/tests/tools.spec.ts b/packages/shell/tool-pwsh/tests/tools.spec.ts
-index 07af26e31e6..a3745be85bd 100644
+index 07af26e31e6..effc641f4e8 100644
 --- a/packages/shell/tool-pwsh/tests/tools.spec.ts
 +++ b/packages/shell/tool-pwsh/tests/tools.spec.ts
 @@ -349,14 +349,22 @@ describe('registration', () => {
@@ -2202,7 +2277,8 @@ index 07af26e31e6..a3745be85bd 100644
        expect(Object.keys(schema.parameters.properties as Record<string, unknown>).slice(0, 2))
          .toEqual(['description', 'command'])
        expect(schema.parameters).toHaveProperty('required', ['description', 'command'])
-       expect(schema.description).toContain('Provide `description` before `command` in the arguments.')
+-      expect(schema.description).toContain('Provide `description` before `command` in the arguments.')
++      expect(schema.description).toContain('Put `description` before `command`.')
 +
 +      bash.handler = () => runResult('ok')
 +      const args = { command: 'Write-Output ok' }
@@ -2214,8 +2290,16 @@ index 07af26e31e6..a3745be85bd 100644
      } finally {
        await ctx.fiber.dispose()
      }
-@@ -652,11 +660,14 @@ describe('sandbox escalation through ctx.approval', () => {
-     expect(schema.description).toContain('fails with EPERM')
+@@ -647,16 +655,19 @@ describe('sandbox escalation through ctx.approval', () => {
+     expect(properties['sandbox_permissions']?.enum).toEqual(['workspace-write', 'danger-full-access'])
+     expect(properties['sandbox_permissions']?.description).toContain('asks the user for approval')
+     expect(schema.description).toContain('ConstrainedLanguage')
+-    expect(schema.description).toContain('workspace-write stays in FullLanguage')
+-    expect(schema.description).toContain('In both confined modes, programs cannot open named pipes')
+-    expect(schema.description).toContain('fails with EPERM')
++    expect(schema.description).toContain('workspace-write uses FullLanguage')
++    expect(schema.description).toContain('In both confined modes programs cannot open named pipes')
++    expect(schema.description).toContain('fails EPERM')
  
      for (const args of [
 -      { command: 'Write-Output ok', description: 'd', sandbox_permissions: 'workspace-write' },
@@ -2244,6 +2328,34 @@ index 07af26e31e6..a3745be85bd 100644
    it('a background pending call renders the generic card like the bash tool', async () => {
      const { ctx } = await setup()
      const definition = ctx.tools.get('pwsh')
+diff --git a/packages/core/tool-registry-ptc/README.md b/packages/core/tool-registry-ptc/README.md
+index 17689d0f828..4e30b170827 100644
+--- a/packages/core/tool-registry-ptc/README.md
++++ b/packages/core/tool-registry-ptc/README.md
+@@ -113,7 +113,7 @@ PTC mode exposes the generated [`run_code` schema](../../../docs/tool-catalog.md
+ ```markdown
+ ## Writing code for run_code
+ 
+-`run_code` takes two required arguments: `code`, the body of an async TypeScript function (erasable syntax only — no `enum` or namespaces; type annotations are advisory, the code runs type-stripped), and `description`, a short summary of what the program does. The declarations below are SDK bindings for this program. A declaration does not make its name a directly callable tool; only names supplied as separate tool schemas may be called directly. When no separate `bash` schema is supplied, invoke a declared `bash` binding inside `run_code`:
++`run_code` takes two required arguments: `code`, the body of an async TypeScript function (erasable syntax only — no `enum` or namespaces; type annotations are advisory, the code runs type-stripped), and `description`, a short summary of what the program does. The model-facing schema still requires `description`, but execution accepts its omission. The declarations below are SDK bindings for this program. A declaration does not make its name a directly callable tool; only names supplied as separate tool schemas may be called directly. When no separate `bash` schema is supplied, invoke a declared `bash` binding inside `run_code`:
+ 
+ `run_code({ code: "inspect(await tools.bash({ description: 'Show current directory', command: 'pwd' }))", description: "Show current directory" })`
+ 
+
+diff --git a/packages/core/tool-registry-ptc/README.zh.md b/packages/core/tool-registry-ptc/README.zh.md
+index f03a2d8f95d..398a14873ad 100644
+--- a/packages/core/tool-registry-ptc/README.zh.md
++++ b/packages/core/tool-registry-ptc/README.zh.md
+@@ -113,7 +113,7 @@ PTC mode 会公开生成的 [`run_code` schema](../../../docs/tool-catalog.zh.md
+ ```markdown
+ ## Writing code for run_code
+ 
+-`run_code` takes two required arguments: `code`, the body of an async TypeScript function (erasable syntax only — no `enum` or namespaces; type annotations are advisory, the code runs type-stripped), and `description`, a short summary of what the program does. The declarations below are SDK bindings for this program. A declaration does not make its name a directly callable tool; only names supplied as separate tool schemas may be called directly. When no separate `bash` schema is supplied, invoke a declared `bash` binding inside `run_code`:
++`run_code` takes two required arguments: `code`, the body of an async TypeScript function (erasable syntax only — no `enum` or namespaces; type annotations are advisory, the code runs type-stripped), and `description`, a short summary of what the program does. The model-facing schema still requires `description`, but execution accepts its omission. The declarations below are SDK bindings for this program. A declaration does not make its name a directly callable tool; only names supplied as separate tool schemas may be called directly. When no separate `bash` schema is supplied, invoke a declared `bash` binding inside `run_code`:
+ 
+ `run_code({ code: "inspect(await tools.bash({ description: 'Show current directory', command: 'pwd' }))", description: "Show current directory" })`
+ 
+
 diff --git a/packages/core/tool-registry-ptc/src/index.ts b/packages/core/tool-registry-ptc/src/index.ts
 index e6dc92c6f5b..8b6b7096395 100644
 --- a/packages/core/tool-registry-ptc/src/index.ts
@@ -2267,7 +2379,7 @@ index e6dc92c6f5b..8b6b7096395 100644
        throw new CodeResetFailedError(`Program environment reset failed: ${errorMessage(error)}. State may not be cleared; retry the host reset before running more code.`)
      }
 diff --git a/packages/core/tool-registry-ptc/src/ptc.ts b/packages/core/tool-registry-ptc/src/ptc.ts
-index 6741862744f..f8c9962fc61 100644
+index 6741862744f..45c26d00efe 100644
 --- a/packages/core/tool-registry-ptc/src/ptc.ts
 +++ b/packages/core/tool-registry-ptc/src/ptc.ts
 @@ -17,7 +17,7 @@ import { createUserMessage, HarnessError, resolveImageAttachmentAccess } from '@
@@ -2320,6 +2432,26 @@ index 6741862744f..f8c9962fc61 100644
    })
    agent.ctx.on('session/event', (session, event) => {
      if (session !== agent.session || event.type !== 'user/message' || event.data.id !== state.proposed) return
+@@ -346,9 +358,9 @@ export function createRunCodeTransport(
+     description: TYPESCRIPT_FLAVOR.description,
+     parameters: {
+       code: { type: 'string', required: true, description: TYPESCRIPT_FLAVOR.codeDescription },
++      /** The model schema requires this label, but execution accepts its omission. */
+       description: {
+         type: 'string',
+-        required: true,
+         description: RUN_CODE_DESCRIPTION_PARAM_DESCRIPTION,
+       },
+       ...RUN_CODE_CONTROLS,
+@@ -375,7 +387,7 @@ export function createRunCodeTransport(
+         escalationGuidance(entry.sandboxMode()), undefined, toolName),
+     },
+     async execute(args, exec): Promise<RunCodeOutput> {
+-      if (args.description.trim().length === 0) {
++      if (args.description?.trim().length === 0) {
+         throw new ToolArgsError(['invalid description: expected a non-empty string'])
+       }
+       const runtime = getRuntime()
 @@ -748,14 +760,16 @@ export function createRunCodeTransport(
            Object.defineProperty(functions, schema.name, { enumerable: true, value: binding(deepFreeze(schema)) })
          }
@@ -2400,6 +2532,42 @@ index 6741862744f..f8c9962fc61 100644
            } catch (error) {
              // Runtimes reject only contract misuse; a rejection without its own code becomes CODE_RUN_FAILED.
              // The cancellation itself passes through for the registry to classify as ABORTED.
+@@ -869,9 +902,11 @@ export function createRunCodeTransport(
+     },
+     // The model-authored description is the call's always-visible UI label
+     // (the bash `description` precedent); the program itself rides rawInput.
++    // An omitted description falls back to the tool name, matching the UI's
++    // fallback when a call view is absent.
+     presentCall: args => ({
+       card: 'generic',
+-      title: args.description,
++      title: args.description ?? toolName,
+       kind: 'execute',
+       rawInput: args.code,
+     }),
+
+diff --git a/packages/core/tool-registry-ptc/tests/ptc.spec.ts b/packages/core/tool-registry-ptc/tests/ptc.spec.ts
+index 361181dbe41..c77ecdf7086 100644
+--- a/packages/core/tool-registry-ptc/tests/ptc.spec.ts
++++ b/packages/core/tool-registry-ptc/tests/ptc.spec.ts
+@@ -805,12 +805,14 @@ describe('mode-aware wire contribution', () => {
+       expect(assembly.tools.find(tool => tool.name === RUN_CODE_NAME)?.description)
+         .toContain('arguments: `code`')
+ 
+-      // defineTool validates its captured static schema, independently of the runtime parameters getter.
++      // defineTool validates its captured static schema, independently of the runtime
++      // parameters getter: the static schema requires only `code`; execution accepts
++      // an omitted `description` even though the model-facing schema requires it.
+       const rejected = await executeCall(ctx, {
+         signal: testToolSignal, callId: brandString<ToolCallId>('argument-order'), name: RUN_CODE_NAME, arguments: {},
+       })
+       expect(rejected).toHaveProperty('error.message',
+-        'invalid arguments: missing required property "code"; missing required property "description"')
++        'invalid arguments: missing required property "code"')
+     } finally {
+       await ctx.fiber.dispose()
+     }
+
 diff --git a/packages/core/tool-registry-ptc/tests/run-code.spec.ts b/packages/core/tool-registry-ptc/tests/run-code.spec.ts
 index 50a4f71a728..d6a5041c283 100644
 --- a/packages/core/tool-registry-ptc/tests/run-code.spec.ts
@@ -2630,3 +2798,92 @@ diff --git a/packages/experimental/terminal-panel/src/index.ts b/packages/experi
  
  /**
   * Register the sidebar terminal backend, its guidance and, when enabled, the user-terminal tools.
+diff --git a/docs/tool-catalog.md b/docs/tool-catalog.md
+index 486ee0efb4e..1c948324ccb 100644
+--- a/docs/tool-catalog.md
++++ b/docs/tool-catalog.md
+@@ -1127,7 +1127,7 @@ Deliveries belong to the calling Session; Web ui-deliverables supplies source-fi
+ 
+ ### `pwsh`
+ 
+-Execute a PowerShell command (`pwsh -Command`) and return its stdout/stderr. Each call runs in a fresh pwsh process; pass `workdir` instead of using `cd`. Paths use native Windows form (`C:\...`); read environment variables with `$env:NAME`. Managed `$env:DSH_*` variables expose current harness environment facts. Long output is truncated to its tail; the full output is saved to a file whose path is reported when available. On Windows a force-killed command settles as `[exit code: 1]` without a signal marker — treat it as an interruption, not a command failure. Provide `description` before `command` in the arguments. Before any delete or move, verify that the resolved absolute target path is the intended one; never run it against a computed path you have not checked. Do not assign to automatic variables such as `$HOME`; variable names are case-insensitive, so `$home` is the same read-only variable. Commands may run under a file sandbox; a blocked file operation is reported as `[sandbox: file access denied under <mode> mode]`, a policy denial: do not retry another way.
++Execute a PowerShell command (`pwsh -Command`), returning stdout/stderr. Each call uses a fresh process; pass `workdir` instead of `cd`. Paths use Windows form (`C:\...`); env vars use `$env:NAME`; managed `$env:DSH_*` expose harness facts. Long output keeps the tail; full output is saved to a reported path when available. Force-killed commands on Windows report `[exit code: 1]` without a signal marker (interruption, not failure). Put `description` before `command`. Before any delete or move, verify the resolved absolute target path, never an unchecked computed path. Never assign automatic variables (`$HOME`; variable names are case-insensitive). Sandbox file denials report `[sandbox: file access denied under <mode> mode]`; do not retry another way.
+ 
+ ```json
+ {
+@@ -1135,7 +1135,7 @@ Execute a PowerShell command (`pwsh -Command`) and return its stdout/stderr. Eac
+   "properties": {
+     "description": {
+       "type": "string",
+-      "description": "Clear, concise description of what this command does in active voice, 5-10 words (shown in the UI). Examples: \"ls\" → \"List files in current directory\"; \"git status\" → \"Show working tree status\"; \"Get-Process\" → \"List running processes\"."
++      "description": "Clear, concise active-voice description of what this command does, 5-10 words (shown in the UI)."
+     },
+     "command": {
+       "type": "string",
+@@ -1143,15 +1143,15 @@ Execute a PowerShell command (`pwsh -Command`) and return its stdout/stderr. Eac
+     },
+     "timeoutMs": {
+       "type": "number",
+-      "description": "Timeout in milliseconds. The executor applies its configured default and cap; on expiry the command moves to the background as a job instead of being killed."
++      "description": "Timeout in ms (executor default/cap apply); on expiry the command moves to the background as a job instead of being killed."
+     },
+     "workdir": {
+       "type": "string",
+-      "description": "Working directory for this command. Defaults to the session workspace; a relative path is resolved against it."
++      "description": "Working directory; defaults to the session workspace, and relative paths resolve against it."
+     },
+     "run_in_background": {
+       "type": "boolean",
+-      "description": "Run in the background and return a job id immediately (collect with job_output, stop with job_kill). No timeout applies."
++      "description": "Run in the background and return a job id immediately (collect with job_output, stop with job_kill). No timeout."
+     }
+   },
+   "required": [
+diff --git a/snapshots/session/pwsh-tool-turn/tool-schemas.expected.json b/snapshots/session/pwsh-tool-turn/tool-schemas.expected.json
+index 594e7cccfc9..53e959b0bfa 100644
+--- a/snapshots/session/pwsh-tool-turn/tool-schemas.expected.json
++++ b/snapshots/session/pwsh-tool-turn/tool-schemas.expected.json
+@@ -176,13 +176,13 @@
+     },
+     {
+       "name": "pwsh",
+-      "description": "Execute a PowerShell command (`pwsh -Command`) and return its stdout/stderr. Each call runs in a fresh pwsh process; pass `workdir` instead of using `cd`. Paths use native Windows form (`C:\\...`); read environment variables with `$env:NAME`. Managed `$env:DSH_*` variables expose current harness environment facts. Long output is truncated to its tail; the full output is saved to a file whose path is reported when available. On Windows a force-killed command settles as `[exit code: 1]` without a signal marker — treat it as an interruption, not a command failure. Provide `description` before `command` in the arguments. Before any delete or move, verify that the resolved absolute target path is the intended one; never run it against a computed path you have not checked. Do not assign to automatic variables such as `$HOME`; variable names are case-insensitive, so `$home` is the same read-only variable. Commands may run under a file sandbox; a blocked file operation is reported as `[sandbox: file access denied under <mode> mode]`, a policy denial: do not retry another way. Under the Windows sandbox, read-only pwsh runs in PowerShell ConstrainedLanguage mode, while workspace-write stays in FullLanguage unless host policy says otherwise. In read-only, prefer cmdlets and core types (`[string]`, `[datetime]`, `[regex]`, `[guid]`); .NET static calls (`[System.IO.*]::`, `[math]::`), `Add-Type`, COM objects, and reflection fail with \"only core types\" errors. `-f` formatting, property access, and core cmdlets work. In both confined modes, programs cannot open named pipes, so a command that captures another program's output through piped stdio (Node.js `child_process.spawn`/`exec` with the default `stdio: 'pipe'`) fails with EPERM, while `stdio: 'inherit'` and `stdio: 'ignore'` spawns work and PowerShell's own pipelines are unaffected. That EPERM is the documented boundary: do not retry the command another way — escalate the exact command once or restructure it to avoid capturing output.",
++      "description": "Execute a PowerShell command (`pwsh -Command`), returning stdout/stderr. Each call uses a fresh process; pass `workdir` instead of `cd`. Paths use Windows form (`C:\\...`); env vars use `$env:NAME`; managed `$env:DSH_*` expose harness facts. Long output keeps the tail; full output is saved to a reported path when available. Force-killed commands on Windows report `[exit code: 1]` without a signal marker (interruption, not failure). Put `description` before `command`. Before any delete or move, verify the resolved absolute target path, never an unchecked computed path. Never assign automatic variables (`$HOME`; variable names are case-insensitive). Sandbox file denials report `[sandbox: file access denied under <mode> mode]`; do not retry another way. Windows sandbox: read-only uses ConstrainedLanguage (cmdlets, property access, `-f`, core types `[string]`, `[datetime]`, `[regex]`, `[guid]`; no .NET static calls, `Add-Type`, COM, or reflection), while workspace-write uses FullLanguage unless host policy overrides. In both confined modes programs cannot open named pipes: `child_process` with default `stdio: 'pipe'` fails EPERM, while `'inherit'`/`'ignore'` and PowerShell pipelines work. Do not retry that EPERM another way; escalate the exact command once or avoid capturing output.",
+       "parameters": {
+         "type": "object",
+         "properties": {
+           "description": {
+             "type": "string",
+-            "description": "Clear, concise description of what this command does in active voice, 5-10 words (shown in the UI). Examples: \"ls\" → \"List files in current directory\"; \"git status\" → \"Show working tree status\"; \"Get-Process\" → \"List running processes\"."
++            "description": "Clear, concise active-voice description of what this command does, 5-10 words (shown in the UI)."
+           },
+           "command": {
+             "type": "string",
+@@ -190,15 +190,15 @@
+           },
+           "timeoutMs": {
+             "type": "number",
+-            "description": "Timeout in milliseconds. The executor applies its configured default and cap; on expiry the command moves to the background as a job instead of being killed."
++            "description": "Timeout in ms (executor default/cap apply); on expiry the command moves to the background as a job instead of being killed."
+           },
+           "workdir": {
+             "type": "string",
+-            "description": "Working directory for this command. Defaults to the session workspace; a relative path is resolved against it."
++            "description": "Working directory; defaults to the session workspace, and relative paths resolve against it."
+           },
+           "run_in_background": {
+             "type": "boolean",
+-            "description": "Run in the background and return a job id immediately (collect with job_output, stop with job_kill). No timeout applies."
++            "description": "Run in the background and return a job id immediately (collect with job_output, stop with job_kill). No timeout."
+           },
+           "sandbox_permissions": {
+             "type": "string",
+@@ -210,7 +210,7 @@
+           },
+           "justification": {
+             "type": "string",
+-            "description": "Required with sandbox_permissions: one sentence for the user explaining why this exact command needs the wider access. Use the language of the user’s current request."
++            "description": "Required with sandbox_permissions: one sentence for the user explaining why this exact command needs wider access, in the user’s language."
+           }
+         },
+         "required": [

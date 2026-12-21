@@ -379,7 +379,7 @@ describe('dsh-lazy-tools', () => {
     })
     expect(h.visibleToolsOf(resumed)).toContain('timeline_tree')
     expect(h.visibleToolsOf(resumed)).not.toContain('schedule_create')
-    expect(CAPABILITIES.length).toBe(7)
+    expect(CAPABILITIES.length).toBe(10)
     h.dispose()
   })
 
@@ -392,26 +392,26 @@ describe('dsh-lazy-tools', () => {
       '    meta: { tag: string };',
       '  };',
       '  /** Wait condition */',
-      '  webpage_wait: {',
+      '  thirdparty_wait: {',
       '    session_id: string;',
       '    text?: string;',
       '  };',
       '}',
       'interface ToolOutputMap {',
       '  schedule_create: { id: string };',
-      '  webpage_wait: { satisfied: boolean };',
+      '  thirdparty_wait: { satisfied: boolean };',
       '}',
     ].join('\n')
     const stripped = stripManagedToolsFromSdk(rawSdk, ['schedule_create'])
     expect(stripped).not.toContain('schedule_create')
     expect(stripped).not.toContain('Create schedule')
-    expect(stripped).toContain('webpage_wait:')
+    expect(stripped).toContain('thirdparty_wait:')
     expect(stripped).toContain('Wait condition')
     expect(stripped).toContain('satisfied: boolean')
 
-    // End-to-end PTC check: external plugin unlocks webpage_wait after turn 1,
-    // tools:sdk MUST include webpage_wait while keeping schedule_create folded.
-    const dynamicExternal = new Set(['webpage_navigate'])
+    // End-to-end PTC check: external plugin unlocks thirdparty_wait after turn 1,
+    // tools:sdk MUST include thirdparty_wait while keeping schedule_create folded.
+    const dynamicExternal = new Set(['thirdparty_navigate'])
     const buildSections = (visible: string[]) => {
       const combined = [...new Set([...visible, ...dynamicExternal])].sort()
       const sdkLines = [
@@ -435,21 +435,21 @@ describe('dsh-lazy-tools', () => {
 
     const turn1 = await h.assemblePrompt(agent, buildSections(h.visibleToolsOf(agent)))
     const sdk1 = turn1.sections.find(s => s.name === 'tools:sdk')!.text
-    expect(sdk1).toContain('webpage_navigate:')
-    expect(sdk1).not.toContain('webpage_wait:')
+    expect(sdk1).toContain('thirdparty_navigate:')
+    expect(sdk1).not.toContain('thirdparty_wait:')
     expect(sdk1).not.toContain('schedule_create:')
     expect(turn1.sections.find(s => s.name === EXTERNAL_SDK_DELTA_SECTION_NAME)).toBeUndefined()
 
-    // External plugin unlocks webpage_wait on turn 2:
+    // External plugin unlocks thirdparty_wait on turn 2:
     // tools:sdk stays byte-identical to turn 1 (no full 44k SDK re-emission),
-    // while ONLY the newly unlocked webpage_wait signature is emitted in immutable delta :1!
-    dynamicExternal.add('webpage_wait')
+    // while ONLY the newly unlocked thirdparty_wait signature is emitted in immutable delta :1!
+    dynamicExternal.add('thirdparty_wait')
     const turn2 = await h.assemblePrompt(agent, buildSections(h.visibleToolsOf(agent)))
     const sdk2 = turn2.sections.find(s => s.name === 'tools:sdk')!.text
     const delta1 = turn2.sections.find(s => s.name === `${EXTERNAL_SDK_DELTA_SECTION_NAME}:1`)?.text ?? ''
     expect(sdk2).toBe(sdk1)
-    expect(delta1).toContain('webpage_wait:')
-    expect(delta1).not.toContain('webpage_navigate:')
+    expect(delta1).toContain('thirdparty_wait:')
+    expect(delta1).not.toContain('thirdparty_navigate:')
     expect(delta1).not.toContain('bash:')
     expect(delta1).not.toContain('schedule_create:')
 
@@ -457,30 +457,30 @@ describe('dsh-lazy-tools', () => {
     const turn2b = await h.assemblePrompt(agent, buildSections(h.visibleToolsOf(agent)))
     expect(turn2b.sections).toEqual(turn2.sections)
 
-    // External plugin loads webpage_find on demand ->
+    // External plugin loads thirdparty_find on demand ->
     // delta :1 stays byte-identical (not re-emitted before compaction, yet preserved on compaction rebuild!),
-    // while delta :2 emits ONLY webpage_find!
-    dynamicExternal.add('webpage_find')
+    // while delta :2 emits ONLY thirdparty_find!
+    dynamicExternal.add('thirdparty_find')
     const turn2c = await h.assemblePrompt(agent, buildSections(h.visibleToolsOf(agent)))
     const delta1After = turn2c.sections.find(s => s.name === `${EXTERNAL_SDK_DELTA_SECTION_NAME}:1`)?.text ?? ''
     const delta2 = turn2c.sections.find(s => s.name === `${EXTERNAL_SDK_DELTA_SECTION_NAME}:2`)?.text ?? ''
     expect(turn2c.sections.find(s => s.name === 'tools:sdk')!.text).toBe(sdk1)
     expect(delta1After).toBe(delta1)
-    expect(delta2).toContain('webpage_find:')
-    expect(delta2).not.toContain('webpage_wait:')
+    expect(delta2).toContain('thirdparty_find:')
+    expect(delta2).not.toContain('thirdparty_wait:')
 
     // Simulating compaction/summary rebuild: full sections snapshot contains ALL unlocked external tools
-    // (webpage_navigate in frozen tools:sdk + webpage_wait in delta:1 + webpage_find in delta:2).
+    // (thirdparty_navigate in frozen tools:sdk + thirdparty_wait in delta:1 + thirdparty_find in delta:2).
     const allSectionText = turn2c.sections.map(s => s.text).join('\n')
-    expect(allSectionText).toContain('webpage_navigate:')
-    expect(allSectionText).toContain('webpage_wait:')
-    expect(allSectionText).toContain('webpage_find:')
+    expect(allSectionText).toContain('thirdparty_navigate:')
+    expect(allSectionText).toContain('thirdparty_wait:')
+    expect(allSectionText).toContain('thirdparty_find:')
 
-    // Activating managed `schedule` returns ONLY schedule delta (not webpage_wait/find) and keeps sections identical before compaction!
+    // Activating managed `schedule` returns ONLY schedule delta (not thirdparty_wait/find) and keeps sections identical before compaction!
     const actRes = await h.activator.execute({ capabilities: ['schedule'] }, { agent }) as { message: string }
     expect(actRes.message).toContain('schedule_create')
-    expect(actRes.message).not.toContain('webpage_wait')
-    expect(actRes.message).not.toContain('webpage_find')
+    expect(actRes.message).not.toContain('thirdparty_wait')
+    expect(actRes.message).not.toContain('thirdparty_find')
     const turn3 = await h.assemblePrompt(agent, buildSections(h.visibleToolsOf(agent)))
     expect(turn3.sections).toEqual(turn2c.sections)
 
@@ -490,9 +490,9 @@ describe('dsh-lazy-tools', () => {
     agent.session.readEvents = async () => [{ type: 'compaction/summary', data: {} }]
     const afterCompact = await h.assemblePrompt(agent, buildSections(h.visibleToolsOf(agent)))
     const recoveredText = afterCompact.sections.map(s => s.text).join('\n')
-    expect(recoveredText).toContain('webpage_navigate:')
-    expect(recoveredText).toContain('webpage_wait:')
-    expect(recoveredText).toContain('webpage_find:')
+    expect(recoveredText).toContain('thirdparty_navigate:')
+    expect(recoveredText).toContain('thirdparty_wait:')
+    expect(recoveredText).toContain('thirdparty_find:')
     expect(recoveredText).toContain('Schedule policy docs')
     expect(recoveredText).toContain('schedule_create')
     // Subsequent steps after compaction remain byte-identical (no repeated rebuild drift)
@@ -556,6 +556,154 @@ describe('dsh-lazy-tools', () => {
     // System prompt stays frozen (KV-cache friendly) after activation.
     const next = await h.assemblePrompt(agent, baseSections)
     expect(next.sections).toEqual(initial.sections)
+    h.dispose()
+  })
+
+  it('folds subagent delegation and worktree tools plus tool:subagent guidance until activated', async () => {
+    const subagentTools = [
+      'subagent', 'subagent_fork', 'list_agents', 'wait_agent',
+      'list_subagent_models', 'send_message', 'enter_worktree', 'exit_worktree',
+    ]
+    const h = createHarness({
+      installedInheritedTools: [...subagentTools, 'interrupt_agent', 'pwsh'],
+    })
+    const agent = await h.createAgent('s-subagents')
+    const baseSections = [
+      { name: 'tool:subagent', order: 30, text: 'Delegation guidance and concurrency limit' },
+    ]
+    const initial = await h.assemblePrompt(agent, baseSections)
+    expect(h.visibleToolsOf(agent)).toEqual(['activate_capability', 'interrupt_agent', 'pwsh'])
+    expect(initial.sections.some(s => s.name === 'tool:subagent')).toBe(false)
+    const catalog = initial.sections.find(s => s.name === CATALOG_SECTION_NAME)?.text ?? ''
+    expect(catalog).toContain('`subagents` (Subagent Delegation & Worktrees):')
+    expect(catalog).toContain('enter_worktree')
+
+    const activated = await h.activator.execute({ capabilities: ['subagents'] }, { agent }) as { message: string }
+    expect(activated.message).toContain('Delegation guidance and concurrency limit')
+    expect(h.visibleToolsOf(agent)).toEqual(
+      ['activate_capability', ...subagentTools, 'interrupt_agent', 'pwsh'].sort(),
+    )
+    expect(h.visibleToolsOf(agent)).toContain('interrupt_agent')
+
+    const next = await h.assemblePrompt(agent, baseSections)
+    expect(next.sections).toEqual(initial.sections)
+    h.dispose()
+  })
+
+  it('folds elevated command tools in native mode until activated', async () => {
+    const elevateTools = ['elevated_run', 'elevated_wait', 'elevate_setup', 'elevated_cancel']
+    const h = createHarness({
+      installedInheritedTools: [...elevateTools, 'pwsh'],
+    })
+    const agent = await h.createAgent('s-elevate-native')
+    const initial = await h.assemblePrompt(agent, [])
+    expect(h.visibleToolsOf(agent)).toEqual(['activate_capability', 'pwsh'])
+    const catalog = initial.sections.find(s => s.name === CATALOG_SECTION_NAME)?.text ?? ''
+    expect(catalog).toContain('`elevate` (Elevated Commands (UAC)):')
+
+    const activated = await h.activator.execute({ capabilities: ['elevate'] }, { agent }) as { message: string }
+    expect(activated.message).toContain('Activated: elevate.')
+    expect(h.visibleToolsOf(agent)).toEqual(['activate_capability', ...elevateTools, 'pwsh'].sort())
+
+    const next = await h.assemblePrompt(agent, [])
+    expect(next.sections).toEqual(initial.sections)
+    h.dispose()
+  })
+
+  it('folds elevated command tools in PTC mode and returns only their incremental SDK delta on activation', async () => {
+    const elevateTools = ['elevated_run', 'elevated_wait', 'elevate_setup', 'elevated_cancel']
+    const buildSections = (visible: string[]) => {
+      const sdkLines = [
+        'interface ToolArgsMap {',
+        ...visible.map(name => `  ${name}: { /* ${name} args */ };`),
+        '}',
+      ].join('\n')
+      return [
+        { name: 'core:identity', order: -1000, text: 'identity' },
+        { name: 'tools:sdk', order: 5000, text: sdkLines },
+      ]
+    }
+    const h = createHarness({
+      installedInheritedTools: [...elevateTools, 'bash'],
+      mode: 'ptc',
+      sectionsProvider: buildSections,
+    })
+    const agent = await h.createAgent('s-elevate-ptc')
+    expect(h.visibleToolsOf(agent)).toEqual(['activate_capability', 'bash'])
+    const turn1 = await h.assemblePrompt(agent, buildSections(h.visibleToolsOf(agent)))
+    const sdk1 = turn1.sections.find(s => s.name === 'tools:sdk')!.text
+    expect(sdk1).not.toContain('elevated_run')
+    const catalog = turn1.sections.find(s => s.name === CATALOG_SECTION_NAME)?.text ?? ''
+    expect(catalog).toContain('`elevate`')
+
+    const activated = await h.activator.execute({ capabilities: ['elevate'] }, { agent }) as { message: string }
+    expect(activated.message).toContain('elevated_run')
+    expect(activated.message).toContain('elevated_cancel')
+    expect(activated.message).not.toContain('bash:')
+    expect(h.visibleToolsOf(agent)).toEqual(['activate_capability', ...elevateTools, 'bash'].sort())
+
+    const turn2 = await h.assemblePrompt(agent, buildSections(h.visibleToolsOf(agent)))
+    expect(turn2.sections).toEqual(turn1.sections)
+    expect(turn2.sections.find(s => s.name === 'tools:sdk')!.text).toBe(sdk1)
+    h.dispose()
+  })
+
+  it('folds all browser tools and tool:browser with zero system mutation or external delta in PTC mode, and restores after compaction', async () => {
+    const browserTools = [
+      'webpage_navigate', 'webpage_tabs', 'webpage_snapshot', 'webpage_mouse',
+      'webpage_input', 'webpage_wait', 'webpage_execute', 'webpage_find',
+      'webpage_element', 'webpage_screenshot', 'webpage_debug', 'webpage_dialog',
+      'webpage_upload', 'webpage_download', 'webpage_tools',
+    ]
+    const buildSections = (visible: string[]) => {
+      const sdkLines = [
+        'interface ToolArgsMap {',
+        ...visible.map(name => `  ${name}: { session_id?: string };`),
+        '}',
+      ].join('\n')
+      return [
+        { name: 'core:identity', order: -1000, text: 'identity' },
+        { name: 'tool:browser', order: 2050, text: 'Full browser instructions including webpage_snapshot and webpage_debug' },
+        { name: 'tools:sdk', order: 5000, text: sdkLines },
+      ]
+    }
+    const h = createHarness({
+      installedInheritedTools: [...browserTools, 'pwsh'],
+      mode: 'ptc',
+      sectionsProvider: buildSections,
+    })
+    const agent = await h.createAgent('s-browser-ptc')
+    expect(h.visibleToolsOf(agent)).toEqual(['activate_capability', 'pwsh'])
+
+    const turn1 = await h.assemblePrompt(agent, buildSections(h.visibleToolsOf(agent)))
+    expect(turn1.sections.some(s => s.name === 'tool:browser')).toBe(false)
+    expect(turn1.sections.find(s => s.name === 'tools:sdk')!.text).not.toContain('webpage_')
+    expect(turn1.sections.find(s => s.name === CATALOG_SECTION_NAME)?.text ?? '').toContain('`browser` (Browser Automation):')
+
+    const actRes = await h.activator.execute({ capabilities: ['browser'] }, { agent }) as {
+      activated: string[]
+      message: string
+    }
+    expect(actRes.activated).toEqual(['browser'])
+    expect(actRes.message).toContain('Full browser instructions including webpage_snapshot and webpage_debug')
+    expect(actRes.message).toContain('webpage_navigate:')
+    expect(actRes.message).toContain('webpage_debug:')
+    expect(actRes.message).not.toContain('pwsh:')
+    expect(h.visibleToolsOf(agent)).toEqual(['activate_capability', 'pwsh', ...browserTools].sort())
+
+    // Next assembly: zero tool:browser update and zero external-sdk-delta:1!
+    const turn2 = await h.assemblePrompt(agent, buildSections(h.visibleToolsOf(agent)))
+    expect(turn2.sections).toEqual(turn1.sections)
+    expect(turn2.sections.some(s => s.name.startsWith(`${EXTERNAL_SDK_DELTA_SECTION_NAME}:`))).toBe(false)
+
+    // After compaction/summary, full browser docs + signatures are restored!
+    agent.session.events = undefined
+    agent.session.readEvents = async () => [{ type: 'compaction/summary', data: {} }]
+    const afterCompact = await h.assemblePrompt(agent, buildSections(h.visibleToolsOf(agent)))
+    const recoveredText = afterCompact.sections.map(s => s.text).join('\n')
+    expect(recoveredText).toContain('Full browser instructions including webpage_snapshot and webpage_debug')
+    expect(recoveredText).toContain('webpage_navigate:')
+    expect(recoveredText).toContain('webpage_debug:')
     h.dispose()
   })
 })
