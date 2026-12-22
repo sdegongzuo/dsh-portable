@@ -823,6 +823,7 @@ export async function apply(ctx) {
       ToolStepClass: undefined,
       routeReady: false,
       routeKey: '',
+      routePromise: undefined,
       toolUpdate: undefined,
       maskPolicy: 'unset',
     }
@@ -916,33 +917,65 @@ export async function apply(ctx) {
       ? selection
       : getAgentSelection(agent)
     const routeKey = chosen ? `${chosen.provider}\u0000${chosen.model}` : ''
-    if (state.routeReady && state.routeKey === routeKey) {
-      syncToolMasks(agent, state)
-      return state
-    }
-    state.routeReady = true
-    state.routeKey = routeKey
     if (state.mode === 'ptc') {
       // PTC hides tools inside run_code, not in the provider tool list, so the
       // route never has to support tool definitions changing between turns.
+      state.routeReady = true
+      state.routeKey = routeKey
       state.maskPolicy = 'enabled'
       syncToolMasks(agent, state)
       return state
     }
-    const toolUpdate = await resolveToolUpdate(chosen, signal)
-    state.toolUpdate = toolUpdate
-    if (state.maskPolicy === 'unset') {
-      state.maskPolicy = toolUpdate !== undefined ? 'enabled' : 'disabled'
-    } else if (state.maskPolicy === 'enabled' && toolUpdate === undefined) {
-      // Switching to a route that cannot update tools: lift remaining masks
-      // once and stay unmasked for the rest of the session.
-      state.maskPolicy = 'disabled'
+    // Serialize route resolution per agent. The owner applies the policy and
+    // marks routeReady only after resolveToolUpdate settles, so concurrent
+    // assemblers never observe an in-flight route as already decided.
+    if (state.routePromise !== undefined) {
+      await state.routePromise
+      if (states.get(agent) !== state) return state
+      return ensureRoutePolicy(agent, state, selection, signal)
     }
-    if (state.maskPolicy === 'enabled') {
-      syncToolMasks(agent, state)
-    } else {
+    // Before Turn 1 freezes the layout, a missing selection is not a route
+    // capability answer; keep the policy unset for the first real selection.
+    if (!chosen && !state.initializedPrompt) {
+      state.routeReady = false
+      state.routeKey = ''
+      state.toolUpdate = undefined
+      state.maskPolicy = 'unset'
       disposeAllMasks(state)
+      return state
     }
+    if (state.routeReady && state.routeKey === routeKey) {
+      syncToolMasks(agent, state)
+      return state
+    }
+    state.routePromise = (async () => {
+      try {
+        const toolUpdate = await resolveToolUpdate(chosen, signal)
+        if (states.get(agent) !== state) return
+        state.toolUpdate = toolUpdate
+        if (!state.initializedPrompt) {
+          // Before freezing, route changes may still choose either policy.
+          state.maskPolicy = toolUpdate !== undefined ? 'enabled' : 'disabled'
+        } else if (state.maskPolicy === 'unset') {
+          // A resumed session restores a frozen layout before its current
+          // route capability is decided; decide it once from that route.
+          state.maskPolicy = toolUpdate !== undefined ? 'enabled' : 'disabled'
+        } else if (state.maskPolicy === 'enabled' && toolUpdate === undefined) {
+          // After freezing, only one-way downgrade is allowed.
+          state.maskPolicy = 'disabled'
+        }
+        state.routeReady = true
+        state.routeKey = routeKey
+        if (state.maskPolicy === 'enabled') {
+          syncToolMasks(agent, state)
+        } else {
+          disposeAllMasks(state)
+        }
+      } finally {
+        state.routePromise = undefined
+      }
+    })()
+    await state.routePromise
     return state
   }
 
@@ -1101,12 +1134,18 @@ export async function apply(ctx) {
   // Freeze Turn-1 system prompt layout so activating a capability NEVER emits
   // a mid-session `role: 'system'` update and NEVER invalidates KV cache.
   ctx.on('system-prompt/assemble', async (assembly, context, next) => {
-    const result = await next()
     const agent = context?.agent
+    let preparedState
+    if (agent && !probingAgents.has(agent)) {
+      // Route capability and tool masks must be settled BEFORE next() builds
+      // tools:sdk, otherwise the current turn is rendered against stale masks.
+      preparedState = await prepareAgentState(agent, context?.modelSelection)
+    }
+    const result = await next()
     if (!agent || probingAgents.has(agent)) return result
 
-    const state = await prepareAgentState(agent, context?.modelSelection)
-    if (!state.canActivate) return result
+    const state = preparedState ?? ensureAgentState(agent)
+    if (!state?.canActivate) return result
 
     if (state.ToolStepClass === undefined && typeof context?.toolStep?.constructor?.capture === 'function') {
       state.ToolStepClass = context.toolStep.constructor
@@ -1137,6 +1176,11 @@ export async function apply(ctx) {
     // byte-identical for the rest of the session.
     if (!state.initializedPrompt) {
       state.initializedPrompt = true
+      if (state.mode === 'native' && state.maskPolicy === 'unset') {
+        // No selection was available at assembly time: fail closed to
+        // section-only for the frozen layout.
+        state.maskPolicy = 'disabled'
+      }
       const allSectionNames = new Set(result.sections.map(s => s.name))
       const nonEmptySections = new Set(
         result.sections

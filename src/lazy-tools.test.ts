@@ -22,7 +22,7 @@ interface FakeAgent {
     events?: SessionEvent[] | undefined
     readEvents?: (() => Promise<readonly SessionEvent[]>) | undefined
   }
-  model: { current: () => { provider: string; model: string } }
+  model: { current: () => { provider: string; model: string } | undefined }
   ctx: {
     tools: {
       get: (name: string, scope?: FakeAgent) => { name: string; description?: string } | undefined
@@ -39,6 +39,13 @@ interface HarnessOptions {
   routeToolUpdate?: 'in-history' | 'addition-only' | null
   routeError?: boolean
   sectionsProvider?: (visibleTools: string[]) => Array<{ name: string; order: number; text: string }>
+  resolveModelInfo?: (provider: string, model: string) => Promise<{
+    provider?: string
+    id?: string
+    name?: string
+    toolUpdate?: 'in-history' | 'addition-only' | null
+  } | undefined>
+  deferModelSelection?: boolean
 }
 
 function createHarness(options: HarnessOptions) {
@@ -46,10 +53,14 @@ function createHarness(options: HarnessOptions) {
   const inherited = new Set(options.installedInheritedTools)
   const presetAllow = options.presetAllow ? new Set(options.presetAllow) : undefined
   const routeSelection = { provider: 'test', model: 'model' }
+  let modelSelection: { provider: string; model: string } | undefined = options.deferModelSelection
+    ? undefined
+    : routeSelection
   let routeToolUpdate: 'in-history' | 'addition-only' | null = options.routeToolUpdate === undefined ? 'addition-only' : options.routeToolUpdate
   let routeError = options.routeError ?? false
   const llm = {
     resolveModelInfo: async (provider: string, model: string) => {
+      if (options.resolveModelInfo) return options.resolveModelInfo(provider, model)
       if (routeError) throw new Error('route capability lookup failed')
       return {
         provider,
@@ -82,12 +93,22 @@ function createHarness(options: HarnessOptions) {
     agent: FakeAgent,
     sections: Array<{ name: string; order: number; text: string }>,
     contexts: Array<{ name: string; order: number; text: string }> = [],
+    hooks?: {
+      onNext?: (agent: FakeAgent) => void
+      modelSelection?: { provider: string; model: string }
+    },
   ) {
     const base = { sections, contexts, variables: {} }
     const handlers = listeners.get('system-prompt/assemble') ?? []
     let current = base
+    const handlerContext = hooks?.modelSelection === undefined
+      ? { agent }
+      : { agent, modelSelection: hooks.modelSelection }
     for (const fn of handlers) {
-      current = (await fn(current, { agent }, async () => current)) as typeof base
+      current = (await fn(current, handlerContext, async () => {
+        hooks?.onNext?.(agent)
+        return current
+      })) as typeof base
     }
     return current
   }
@@ -146,6 +167,7 @@ function createHarness(options: HarnessOptions) {
       events?: SessionEvent[]
       readEvents?: () => Promise<readonly SessionEvent[]>
       source?: 'new' | 'resume'
+      onCreated?: (agent: FakeAgent) => void
     },
   ): Promise<FakeAgent> {
     const denied = new Set<string>()
@@ -157,7 +179,7 @@ function createHarness(options: HarnessOptions) {
         events: opts?.events,
         readEvents: opts?.readEvents ?? (async () => opts?.events ?? []),
       },
-      model: { current: () => routeSelection },
+      model: { current: () => modelSelection },
       ctx: {
         tools: {
           get: (name: string, scope?: FakeAgent) => {
@@ -194,6 +216,7 @@ function createHarness(options: HarnessOptions) {
     }
     deniedByAgent.set(agent, denied)
     liveAgents.set(id, agent)
+    opts?.onCreated?.(agent)
     for (const fn of listeners.get('agent/created') ?? []) {
       await fn({ agent, source: opts?.source ?? 'new' })
     }
@@ -230,6 +253,11 @@ function createHarness(options: HarnessOptions) {
       if (next.model !== undefined) routeSelection.model = next.model
       if (next.toolUpdate !== undefined) routeToolUpdate = next.toolUpdate
       if (next.error !== undefined) routeError = next.error
+    },
+    setModelSelection: (next: { provider?: string; model?: string }) => {
+      if (next.provider !== undefined) routeSelection.provider = next.provider
+      if (next.model !== undefined) routeSelection.model = next.model
+      modelSelection = routeSelection
     },
     activator: registeredTools.get(ACTIVATOR_TOOL_NAME)!,
     dispose: () => {
@@ -880,6 +908,115 @@ describe('dsh-lazy-tools', () => {
     const stillUnmasked = await h.assemblePrompt(agent, sections)
     expect(h.deniedOf(agent)).toEqual([])
     expect(stillUnmasked.sections).toEqual(initial.sections)
+    h.dispose()
+  })
+
+  it('single-flights concurrent route resolution before freezing the first prompt', async () => {
+    let releaseRoute!: () => void
+    const routeGate = new Promise<void>(resolve => { releaseRoute = resolve })
+    let resolveCalls = 0
+    let createdAgent: FakeAgent | undefined
+    const seenDenied: string[][] = []
+    const h = createHarness({
+      installedInheritedTools: ['schedule_create', 'pwsh'],
+      resolveModelInfo: async (provider, model) => {
+        resolveCalls += 1
+        await routeGate
+        return { provider, id: model, name: model, toolUpdate: 'addition-only' }
+      },
+    })
+    const createPromise = h.createAgent('s-concurrent-route', {
+      onCreated: agent => { createdAgent = agent },
+    })
+    let assemblePromise: Promise<{ sections: Array<{ name: string; order: number; text: string }> }> | undefined
+    try {
+      expect(createdAgent).toBeDefined()
+      expect(resolveCalls).toBe(1)
+      const sections = [
+        { name: 'tool:schedule', order: 2500, text: 'Schedule policy docs' },
+      ]
+      let assembleSettled = false
+      assemblePromise = h.assemblePrompt(createdAgent!, sections, [], {
+        onNext: agent => seenDenied.push(h.deniedOf(agent)),
+      }).then(result => {
+        assembleSettled = true
+        return result
+      })
+      await Promise.resolve()
+      expect(assembleSettled).toBe(false)
+      expect(resolveCalls).toBe(1)
+      releaseRoute()
+      await createPromise
+      await assemblePromise
+      expect(resolveCalls).toBe(1)
+      expect(seenDenied).toHaveLength(1)
+      expect(seenDenied[0]).toContain('schedule_create')
+      expect(h.deniedOf(createdAgent!)).toContain('schedule_create')
+    } finally {
+      releaseRoute()
+      await Promise.allSettled([createPromise, ...(assemblePromise ? [assemblePromise] : [])])
+      h.dispose()
+    }
+  })
+
+  it('keeps pre-freeze route policy open for missing and changed selections', async () => {
+    const hDeferred = createHarness({
+      installedInheritedTools: ['schedule_create', 'pwsh'],
+      deferModelSelection: true,
+    })
+    const deferred = await hDeferred.createAgent('s-deferred-selection')
+    expect(hDeferred.deniedOf(deferred)).toEqual([])
+    expect(hDeferred.visibleToolsOf(deferred)).toContain('schedule_create')
+    hDeferred.setModelSelection({ provider: 'test', model: 'model' })
+    const seenDeferred: string[][] = []
+    await hDeferred.assemblePrompt(deferred, [
+      { name: 'tool:schedule', order: 2500, text: 'Schedule policy docs' },
+    ], [], {
+      onNext: agent => seenDeferred.push(hDeferred.deniedOf(agent)),
+    })
+    expect(seenDeferred).toHaveLength(1)
+    expect(seenDeferred[0]).toContain('schedule_create')
+    hDeferred.dispose()
+
+    const hChanged = createHarness({
+      installedInheritedTools: ['schedule_create', 'pwsh'],
+      routeToolUpdate: null,
+    })
+    const changed = await hChanged.createAgent('s-pre-freeze-route-change')
+    expect(hChanged.deniedOf(changed)).toEqual([])
+    hChanged.setRoute({ model: 'model-2', toolUpdate: 'addition-only' })
+    const seenChanged: string[][] = []
+    await hChanged.assemblePrompt(changed, [
+      { name: 'tool:schedule', order: 2500, text: 'Schedule policy docs' },
+    ], [], {
+      onNext: agent => seenChanged.push(hChanged.deniedOf(agent)),
+    })
+    expect(seenChanged).toHaveLength(1)
+    expect(seenChanged[0]).toContain('schedule_create')
+    hChanged.dispose()
+  })
+
+  it('lifts native masks before next() when switching to an unsupported route mid-session', async () => {
+    const h = createHarness({
+      installedInheritedTools: ['schedule_create', 'webpage_touch', 'pwsh'],
+    })
+    const agent = await h.createAgent('s-route-switch-before-next')
+    expect(h.deniedOf(agent)).toContain('schedule_create')
+    const sections = [
+      { name: 'tool:schedule', order: 2500, text: 'Schedule policy docs' },
+      { name: 'tool:browser', order: 2050, text: 'Browser docs' },
+    ]
+    await h.assemblePrompt(agent, sections)
+    expect(h.deniedOf(agent)).toContain('schedule_create')
+    h.setRoute({ model: 'unsupported-model', toolUpdate: null })
+    const seenDenied: string[][] = []
+    const assembled = await h.assemblePrompt(agent, sections, [], {
+      modelSelection: { provider: 'test', model: 'unsupported-model' },
+      onNext: () => seenDenied.push(h.deniedOf(agent)),
+    })
+    expect(seenDenied).toEqual([[]])
+    expect(h.deniedOf(agent)).toEqual([])
+    expect(assembled.sections.some(s => s.name === 'tool:schedule')).toBe(false)
     h.dispose()
   })
 
