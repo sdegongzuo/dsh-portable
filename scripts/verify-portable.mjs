@@ -346,7 +346,7 @@ if (existsSync(profileDir)) {
   const lazyTools = readLazyToolsMeta()
   check(activePlugins.includes('dsh-webops-plugin'), `本插件在 activePlugins 里：${JSON.stringify(activePlugins)}`)
   check(activePlugins.includes(lazyTools.name), `内置按需加载插件在 activePlugins 里：${lazyTools.name}`)
-  const lazyReg = checkPluginRegistration({ root: PORTABLE_ROOT, pluginName: lazyTools.name, version: lazyTools.version, profileManifest: manifest, profileDir })
+  const lazyReg = checkPluginRegistration({ root: packageRoot, pluginName: lazyTools.name, version: lazyTools.version, profileManifest: manifest, profileDir })
   for (const problem of lazyReg.problems) check(false, problem)
   for (const name of vendoredNames) {
     check(activePlugins.includes(name), `随包第三方插件在 activePlugins 里：${name}`)

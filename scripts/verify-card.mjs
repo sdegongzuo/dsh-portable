@@ -81,7 +81,8 @@ async function main() {
   while (Date.now() < deadline) {
     try {
       const pages = await listPages()
-      if (pages.length > 0) { page = pages[0]; break }
+      const appPage = pages.find(item => item.url.startsWith('dsh-app://app/'))
+      if (appPage !== undefined) { page = appPage; break }
     } catch { /* 还没起 */ }
     await delay(2_000)
   }
@@ -147,7 +148,7 @@ async function main() {
     console.log(`verify-card: 消息已发送（${sent}）`)
 
     // 4) 轮询工具卡片：打开谷歌 → 点 AI 模式 → fill 提问 → Enter。
-    const EXPECTED_ROWS = ['webpage_open', 'webpage_snapshot', 'webpage_find', 'webpage_click', 'webpage_fill', 'webpage_press', 'webpage_wait']
+    const EXPECTED_ROWS = ['webpage_navigate', 'webpage_snapshot', 'webpage_find', 'webpage_mouse', 'webpage_wait', 'webpage_input']
     /** row → { state, url, text }，出现即记录。 */
     const cards = new Map()
     while (Date.now() < deadline && cards.size < EXPECTED_ROWS.length) {
@@ -211,11 +212,11 @@ async function main() {
     if (bad.length > 0) {
       throw new Error(`工具卡片执行失败 → ${bad.map(name => `${name}: ${cards.get(name).state}`).join(', ')}`)
     }
-    const openText = `${cards.get('webpage_open').url ?? ''} ${cards.get('webpage_open').text}`
+    const openText = `${cards.get('webpage_navigate').url ?? ''} ${cards.get('webpage_navigate').text}`
     if (!/google\./i.test(openText)) {
-      throw new Error(`没打开谷歌：webpage_open 结果里没有 google. → ${openText.slice(0, 300)}`)
+      throw new Error(`没打开谷歌：webpage_navigate 结果里没有 google. → ${openText.slice(0, 300)}`)
     }
-    console.log('verify-card: webpage_open 落到了 google')
+    console.log('verify-card: webpage_navigate 落到了 google')
 
     const findText = cards.get('webpage_find').text === '(from trajectory)'
       ? (await evaluate(call, 'document.body.innerText'))
@@ -225,7 +226,7 @@ async function main() {
     }
     console.log('verify-card: find 命中「AI 模式」')
 
-    console.log('verify-card: fill / press 卡片已渲染（提问走 webpage_fill + Enter）')
+    console.log('verify-card: webpage_input 卡片已渲染（提问走 fill / press）')
 
     // 5) 整页截图（锦上添花）：截图失败不影响验证结论 —— 功能证据在上面几步已齐。
     await delay(1_500)
