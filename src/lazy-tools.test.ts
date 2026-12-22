@@ -22,9 +22,11 @@ interface FakeAgent {
     events?: SessionEvent[] | undefined
     readEvents?: (() => Promise<readonly SessionEvent[]>) | undefined
   }
+  model: { current: () => { provider: string; model: string } }
   ctx: {
     tools: {
       get: (name: string, scope?: FakeAgent) => { name: string; description?: string } | undefined
+      getAll?: (scope?: FakeAgent) => Array<{ name: string }>
       restrict: (filter: { allow?: string[]; deny?: string[] }) => () => void
     }
   }
@@ -34,6 +36,8 @@ interface HarnessOptions {
   installedInheritedTools: string[]
   mode?: 'native' | 'ptc'
   presetAllow?: string[]
+  routeToolUpdate?: 'in-history' | 'addition-only' | null
+  routeError?: boolean
   sectionsProvider?: (visibleTools: string[]) => Array<{ name: string; order: number; text: string }>
 }
 
@@ -41,6 +45,20 @@ function createHarness(options: HarnessOptions) {
   const mode = options.mode ?? 'native'
   const inherited = new Set(options.installedInheritedTools)
   const presetAllow = options.presetAllow ? new Set(options.presetAllow) : undefined
+  const routeSelection = { provider: 'test', model: 'model' }
+  let routeToolUpdate: 'in-history' | 'addition-only' | null = options.routeToolUpdate === undefined ? 'addition-only' : options.routeToolUpdate
+  let routeError = options.routeError ?? false
+  const llm = {
+    resolveModelInfo: async (provider: string, model: string) => {
+      if (routeError) throw new Error('route capability lookup failed')
+      return {
+        provider,
+        id: model,
+        name: model,
+        toolUpdate: routeToolUpdate ?? undefined,
+      }
+    },
+  }
   const deniedByAgent = new Map<FakeAgent, Set<string>>()
   const listeners = new Map<string, Array<(...args: unknown[]) => unknown>>()
   const registeredTools = new Map<string, {
@@ -75,6 +93,8 @@ function createHarness(options: HarnessOptions) {
   }
 
   const ctx = {
+    get: (name: string) => (name === 'llm' ? llm : undefined),
+    llm,
     agents: {
       list: () => [...liveAgents.values()],
       get: (id: string) => liveAgents.get(id),
@@ -137,6 +157,7 @@ function createHarness(options: HarnessOptions) {
         events: opts?.events,
         readEvents: opts?.readEvents ?? (async () => opts?.events ?? []),
       },
+      model: { current: () => routeSelection },
       ctx: {
         tools: {
           get: (name: string, scope?: FakeAgent) => {
@@ -148,6 +169,14 @@ function createHarness(options: HarnessOptions) {
               return inherited.has(name) ? { name } : undefined
             }
             return visibleInheritedFor(scope).includes(name) ? { name } : undefined
+          },
+          getAll: (scope?: FakeAgent) => {
+            if (mode === 'ptc') {
+              if (scope === undefined) return [...inherited].sort().map(name => ({ name }))
+              return [{ name: 'run_code' }]
+            }
+            if (scope === undefined) return [...inherited].sort().map(name => ({ name }))
+            return visibleInheritedFor(scope).map(name => ({ name }))
           },
           restrict: ({ allow, deny }) => {
             if (allow !== undefined) {
@@ -196,6 +225,12 @@ function createHarness(options: HarnessOptions) {
     preExecute,
     visibleToolsOf: (agent: FakeAgent) => visibleInheritedFor(agent),
     deniedOf: (agent: FakeAgent) => [...(deniedByAgent.get(agent) ?? [])].sort(),
+    setRoute: (next: { provider?: string; model?: string; toolUpdate?: 'in-history' | 'addition-only' | null; error?: boolean }) => {
+      if (next.provider !== undefined) routeSelection.provider = next.provider
+      if (next.model !== undefined) routeSelection.model = next.model
+      if (next.toolUpdate !== undefined) routeToolUpdate = next.toolUpdate
+      if (next.error !== undefined) routeError = next.error
+    },
     activator: registeredTools.get(ACTIVATOR_TOOL_NAME)!,
     dispose: () => {
       for (const fn of effects) fn()
@@ -361,19 +396,17 @@ describe('dsh-lazy-tools', () => {
       source: 'resume',
       readEvents: async () => [
         {
-          type: 'system/message',
-          data: {
-            message: {
-              source: {
-                kind: 'system-prompt',
-                sections: [{ name: 'computer-use:dsh-cua', state: 'active' }],
-              },
-            },
-          },
+          type: 'tool/call',
+          data: { callId: 'call-1', name: ACTIVATOR_TOOL_NAME, arguments: JSON.stringify({ capabilities: ['timeline_goal'] }) },
         },
         {
-          type: 'tool/call',
-          data: { name: ACTIVATOR_TOOL_NAME, arguments: { capabilities: ['timeline_goal'] } },
+          type: 'tool/result',
+          data: {
+            message: {
+              toolCallId: 'call-1',
+              content: [{ type: 'text', text: 'Activated: timeline_goal.' }],
+            },
+          },
         },
       ],
     })
@@ -651,6 +684,7 @@ describe('dsh-lazy-tools', () => {
   it('folds all browser tools and tool:browser with zero system mutation or external delta in PTC mode, and restores after compaction', async () => {
     const browserTools = [
       'webpage_navigate', 'webpage_tabs', 'webpage_snapshot', 'webpage_mouse',
+      'webpage_touch', 'webpage_future_gesture',
       'webpage_input', 'webpage_wait', 'webpage_execute', 'webpage_find',
       'webpage_element', 'webpage_screenshot', 'webpage_debug', 'webpage_dialog',
       'webpage_upload', 'webpage_download', 'webpage_tools',
@@ -688,6 +722,8 @@ describe('dsh-lazy-tools', () => {
     expect(actRes.message).toContain('Full browser instructions including webpage_snapshot and webpage_debug')
     expect(actRes.message).toContain('webpage_navigate:')
     expect(actRes.message).toContain('webpage_debug:')
+    expect(actRes.message).toContain('webpage_touch:')
+    expect(actRes.message).toContain('webpage_future_gesture:')
     expect(actRes.message).not.toContain('pwsh:')
     expect(h.visibleToolsOf(agent)).toEqual(['activate_capability', 'pwsh', ...browserTools].sort())
 
@@ -704,6 +740,891 @@ describe('dsh-lazy-tools', () => {
     expect(recoveredText).toContain('Full browser instructions including webpage_snapshot and webpage_debug')
     expect(recoveredText).toContain('webpage_navigate:')
     expect(recoveredText).toContain('webpage_debug:')
+    expect(recoveredText).toContain('webpage_touch:')
+    expect(recoveredText).toContain('webpage_future_gesture:')
+    h.dispose()
+  })
+
+  it('folds newly added family tools by prefix in native mode without editing capability lists', async () => {
+    const familyTools = [
+      'schedule_archive', 'timeline_fork', 'memory_export',
+      'terminal_focus', 'user_terminal_write', 'elevated_shell',
+      'webpage_touch', 'webpage_future_gesture',
+    ]
+    const h = createHarness({
+      installedInheritedTools: [...familyTools, 'pwsh'],
+      mode: 'native',
+    })
+    const agent = await h.createAgent('s-prefix-native')
+    expect(h.visibleToolsOf(agent)).toEqual(['activate_capability', 'pwsh'])
+    expect(h.deniedOf(agent)).toEqual(expect.arrayContaining(familyTools))
+
+    const initial = await h.assemblePrompt(agent, [
+      { name: 'tool:schedule', order: 2500, text: 'Schedule policy docs' },
+      { name: 'tool:browser', order: 2050, text: 'Browser docs' },
+    ])
+    expect(initial.sections.some(s => s.name === 'tool:schedule')).toBe(false)
+    expect(initial.sections.some(s => s.name === 'tool:browser')).toBe(false)
+    const catalog = initial.sections.find(s => s.name === CATALOG_SECTION_NAME)?.text ?? ''
+    expect(catalog).toContain('`schedule` (Scheduled Tasks):')
+    expect(catalog).toContain('`browser` (Browser Automation):')
+
+    const activated = await h.activator.execute({ capabilities: ['schedule', 'browser'] }, { agent }) as { message: string }
+    expect(activated.message).toContain('Schedule policy docs')
+    expect(activated.message).toContain('Browser docs')
+    expect(h.visibleToolsOf(agent)).toEqual(
+      ['activate_capability', 'webpage_future_gesture', 'webpage_touch', 'schedule_archive', 'pwsh'].sort(),
+    )
+
+    const next = await h.assemblePrompt(agent, [
+      { name: 'tool:schedule', order: 2500, text: 'Schedule policy docs' },
+      { name: 'tool:browser', order: 2050, text: 'Browser docs' },
+    ])
+    expect(next.sections).toEqual(initial.sections)
+    h.dispose()
+  })
+
+  it('degrades to section-only folding on native routes without toolUpdate and fails closed when lookup fails', async () => {
+    const h = createHarness({
+      installedInheritedTools: [
+        'schedule_create', 'webpage_touch', 'memory_read', 'plugin_manager', 'elevated_run', 'pwsh',
+      ],
+      routeToolUpdate: null,
+    })
+    const agent = await h.createAgent('s-route-fallback')
+    expect(h.deniedOf(agent)).toEqual([])
+    expect(h.visibleToolsOf(agent)).toEqual([
+      'activate_capability', 'elevated_run', 'memory_read', 'plugin_manager', 'pwsh', 'schedule_create', 'webpage_touch',
+    ].sort())
+    const sections = [
+      { name: 'tool:schedule', order: 2500, text: 'Schedule policy docs' },
+      { name: 'tool:browser', order: 2050, text: 'Browser docs' },
+      { name: 'memory:index', order: 2400, text: 'Memory index' },
+    ]
+    const initial = await h.assemblePrompt(agent, sections)
+    expect(initial.sections.some(s => s.name === 'tool:schedule')).toBe(false)
+    expect(initial.sections.some(s => s.name === 'tool:browser')).toBe(false)
+    expect(initial.sections.some(s => s.name === 'memory:index')).toBe(true)
+    const catalog = initial.sections.find(s => s.name === CATALOG_SECTION_NAME)?.text ?? ''
+    const catalogIds = [...catalog.matchAll(/^- `([^`]+)`/gm)].map(match => match[1]).sort()
+    expect(catalogIds).toEqual(['browser', 'schedule'])
+    const toolsBeforeActivation = h.visibleToolsOf(agent)
+    const activated = await h.activator.execute({ capabilities: ['schedule', 'browser'] }, { agent }) as { message: string }
+    expect(activated.message).toContain('Schedule policy docs')
+    expect(activated.message).toContain('Browser docs')
+    expect(h.visibleToolsOf(agent)).toEqual(toolsBeforeActivation)
+    expect(h.deniedOf(agent)).toEqual([])
+    const next = await h.assemblePrompt(agent, sections)
+    expect(next.sections).toEqual(initial.sections)
+
+    const hError = createHarness({
+      installedInheritedTools: ['schedule_create', 'pwsh'],
+      routeError: true,
+    })
+    const errorAgent = await hError.createAgent('s-route-error')
+    expect(hError.deniedOf(errorAgent)).toEqual([])
+    expect(hError.visibleToolsOf(errorAgent)).toContain('schedule_create')
+    const errorAssembled = await hError.assemblePrompt(errorAgent, [
+      { name: 'tool:schedule', order: 2500, text: 'Schedule policy docs' },
+    ])
+    expect(errorAssembled.sections.some(s => s.name === 'tool:schedule')).toBe(false)
+    expect(errorAssembled.sections.find(s => s.name === CATALOG_SECTION_NAME)?.text).toContain('`schedule`')
+    h.dispose()
+    hError.dispose()
+  })
+
+  it('keeps PTC tool folding when the native route lacks toolUpdate', async () => {
+    const buildSections = (visible: string[]) => {
+      const sdkLines = [
+        'interface ToolArgsMap {',
+        ...visible.map(name => `  ${name}: { /* ${name} args */ };`),
+        '}',
+      ].join('\n')
+      return [
+        { name: 'core:identity', order: -1000, text: 'identity' },
+        { name: 'tools:sdk', order: 5000, text: sdkLines },
+      ]
+    }
+    const h = createHarness({
+      installedInheritedTools: ['schedule_create', 'bash'],
+      mode: 'ptc',
+      routeToolUpdate: null,
+      sectionsProvider: buildSections,
+    })
+    const agent = await h.createAgent('s-ptc-no-toolupdate')
+    expect(h.deniedOf(agent)).toEqual(expect.arrayContaining(['schedule_create']))
+    expect(h.visibleToolsOf(agent)).toEqual(['activate_capability', 'bash'])
+    const turn = await h.assemblePrompt(agent, buildSections(h.visibleToolsOf(agent)))
+    expect(turn.sections.find(s => s.name === 'tools:sdk')!.text).not.toContain('schedule_create')
+    h.dispose()
+  })
+
+  it('lifts remaining native masks once when switching to a route without toolUpdate', async () => {
+    const h = createHarness({
+      installedInheritedTools: ['schedule_create', 'webpage_touch', 'pwsh'],
+    })
+    const agent = await h.createAgent('s-route-switch')
+    expect(h.deniedOf(agent)).toEqual(expect.arrayContaining(['schedule_create', 'webpage_touch']))
+    const sections = [
+      { name: 'tool:schedule', order: 2500, text: 'Schedule policy docs' },
+      { name: 'tool:browser', order: 2050, text: 'Browser docs' },
+    ]
+    const initial = await h.assemblePrompt(agent, sections)
+    h.setRoute({ model: 'legacy-model', toolUpdate: null })
+    const fallback = await h.assemblePrompt(agent, sections)
+    expect(h.deniedOf(agent)).toEqual([])
+    expect(h.visibleToolsOf(agent)).toContain('schedule_create')
+    expect(h.visibleToolsOf(agent)).toContain('webpage_touch')
+    expect(fallback.sections).toEqual(initial.sections)
+    h.setRoute({ model: 'tool-capable-model', toolUpdate: 'addition-only' })
+    const stillUnmasked = await h.assemblePrompt(agent, sections)
+    expect(h.deniedOf(agent)).toEqual([])
+    expect(stillUnmasked.sections).toEqual(initial.sections)
+    h.dispose()
+  })
+
+  it('restores frozen PTC layout, delivered docs, and compaction recovery on resume', async () => {
+    const frozenSdk = [
+      'interface ToolArgsMap {',
+      '  activate_capability: { capabilities: string[] };',
+      '  pwsh: { command: string };',
+      '}',
+    ].join('\n')
+    const catalogText = [
+      '## On-Demand Capabilities',
+      '',
+      '- `schedule` (Scheduled Tasks): Schedule policy docs',
+      '- `browser` (Browser Automation): Browser docs',
+    ].join('\n')
+    const scheduleDoc = [
+      '### Scheduled Tasks (`schedule`)',
+      '',
+      'Schedule policy docs',
+      '',
+      '#### Newly Unlocked Tool Signatures (available in `run_code` via `tools.*`)',
+      '',
+      '```ts',
+      '  schedule_create: { title: string };',
+      '```',
+    ].join('\n')
+    const events: SessionEvent[] = [
+      {
+        type: 'system/message',
+        data: {
+          message: {
+            content: [
+              { type: 'text', text: frozenSdk },
+              { type: 'text', text: catalogText },
+            ],
+            source: {
+              kind: 'system-prompt',
+              sections: [
+                { name: 'tools:sdk', order: 5000, state: 'active', contentIndex: 0 },
+                { name: CATALOG_SECTION_NAME, order: 2600, state: 'active', contentIndex: 1 },
+              ],
+            },
+          },
+        },
+      },
+      {
+        type: 'tool/call',
+        data: { callId: 'call-1', name: ACTIVATOR_TOOL_NAME, arguments: JSON.stringify({ capabilities: ['schedule'] }) },
+      },
+      {
+        type: 'tool/result',
+        data: {
+          message: {
+            toolCallId: 'call-1',
+            content: [{ type: 'text', text: `Activated: schedule.\n\n${scheduleDoc}` }],
+          },
+        },
+      },
+    ]
+    const buildSections = (visible: string[]) => {
+      const sdkLines = [
+        'interface ToolArgsMap {',
+        ...visible.map(name => `  ${name}: { /* ${name} args */ };`),
+        '}',
+      ].join('\n')
+      return [
+        { name: 'core:identity', order: -1000, text: 'identity' },
+        { name: 'tool:schedule', order: 2500, text: 'Schedule policy docs' },
+        { name: 'tool:browser', order: 2050, text: 'Full browser instructions' },
+        { name: 'tools:sdk', order: 5000, text: sdkLines },
+      ]
+    }
+    const h = createHarness({
+      installedInheritedTools: ['schedule_create', 'schedule_list', 'webpage_touch', 'webpage_navigate', 'pwsh'],
+      mode: 'ptc',
+      sectionsProvider: buildSections,
+    })
+    const resumed = await h.createAgent('s-resume-ptc', {
+      source: 'resume',
+      readEvents: async () => events,
+    })
+    expect(h.visibleToolsOf(resumed)).toContain('schedule_create')
+    expect(h.visibleToolsOf(resumed)).not.toContain('webpage_touch')
+    const sections = buildSections(h.visibleToolsOf(resumed))
+    const initial = await h.assemblePrompt(resumed, sections)
+    expect(initial.sections.find(s => s.name === 'tools:sdk')!.text).toBe(frozenSdk)
+    expect(initial.sections.find(s => s.name === CATALOG_SECTION_NAME)!.text).toBe(catalogText)
+    expect(initial.sections.some(s => s.name === 'tool:schedule')).toBe(false)
+    expect(initial.sections.some(s => s.name === 'tool:browser')).toBe(false)
+    expect(initial.sections.some(s => s.name === 'lazy-tools:activated-capabilities')).toBe(false)
+
+    const repeated = await h.activator.execute({ capabilities: ['schedule'] }, { agent: resumed }) as {
+      alreadyActive: string[]
+      message: string
+    }
+    expect(repeated.alreadyActive).toEqual(['schedule'])
+    expect(repeated.message).toContain('Schedule policy docs')
+    expect(repeated.message).toContain('schedule_create: { title: string };')
+    expect(repeated.message).not.toContain('Activated: schedule.')
+
+    resumed.session.readEvents = async () => [...events, { type: 'compaction/summary', data: {} }]
+    const afterCompaction = await h.assemblePrompt(resumed, sections)
+    const recovery = afterCompaction.sections.find(s => s.name === 'lazy-tools:activated-capabilities')
+    expect(recovery?.text).toContain('Schedule policy docs')
+    expect(recovery?.text).toContain('schedule_create: { title: string };')
+    expect(afterCompaction.sections.find(s => s.name === 'tools:sdk')!.text).toBe(frozenSdk)
+    expect(afterCompaction.sections.find(s => s.name === CATALOG_SECTION_NAME)!.text).toBe(catalogText)
+    h.dispose()
+  })
+
+  it('restores PTC internal dispatches from tool/ptc-dispatch events on resume', async () => {
+    const frozenSdk = [
+      'interface ToolArgsMap {',
+      '  activate_capability: { capabilities: string[] };',
+      '  pwsh: { command: string };',
+      '}',
+    ].join('\n')
+    const catalogText = [
+      '## On-Demand Capabilities',
+      '',
+      '- `schedule` (Scheduled Tasks): Schedule policy docs',
+      '- `browser` (Browser Automation): Browser docs',
+      '- `timeline_goal` (Goal Tracking): Goal docs',
+    ].join('\n')
+    const scheduleDoc = [
+      '### Scheduled Tasks (`schedule`)',
+      '',
+      'Schedule policy docs',
+      '',
+      '#### Newly Unlocked Tool Signatures (available in `run_code` via `tools.*`)',
+      '',
+      '```ts',
+      '  schedule_create: { title: string };',
+      '```',
+    ].join('\n')
+    const cuaDoc = '### Desktop Control (CUA) (`cua`)\n\nCUA docs'
+    const dispatch = (subCallId: string, name: string, args: unknown, extra: Record<string, unknown>) => ({
+      type: 'tool/ptc-dispatch',
+      data: {
+        rootCallId: 'call-run',
+        parentCallId: 'call-run',
+        subCallId,
+        name,
+        arguments: args,
+        ...extra,
+      },
+    })
+    const events: SessionEvent[] = [
+      {
+        type: 'system/message',
+        data: {
+          message: {
+            content: [
+              { type: 'text', text: frozenSdk },
+              { type: 'text', text: catalogText },
+            ],
+            source: {
+              kind: 'system-prompt',
+              sections: [
+                { name: 'tools:sdk', order: 5000, state: 'active', contentIndex: 0 },
+                { name: CATALOG_SECTION_NAME, order: 2600, state: 'active', contentIndex: 1 },
+              ],
+            },
+          },
+        },
+      },
+      {
+        type: 'tool/ptc-dispatch-start',
+        data: {
+          rootCallId: 'call-run',
+          parentCallId: 'call-run',
+          subCallId: 'call-run:ptc:1',
+          name: ACTIVATOR_TOOL_NAME,
+          arguments: { capabilities: ['schedule'] },
+        },
+      },
+      dispatch('call-run:ptc:1', ACTIVATOR_TOOL_NAME, { capabilities: ['schedule'] }, {
+        isError: false,
+        content: [{ type: 'text', text: `Activated: schedule.\n\n${scheduleDoc}` }],
+      }),
+      dispatch('call-run:ptc:2', ACTIVATOR_TOOL_NAME, { capabilities: ['timeline_goal'] }, {
+        isError: true,
+        error: { name: 'Error', code: 'E', reason: 'failed activation' },
+        content: [{ type: 'text', text: 'Error: failed activation' }],
+      }),
+      {
+        type: 'tool/ptc-dispatch-start',
+        data: {
+          rootCallId: 'call-run',
+          parentCallId: 'call-run',
+          subCallId: 'call-run:ptc:3',
+          name: ACTIVATOR_TOOL_NAME,
+          arguments: { capabilities: ['browser'] },
+        },
+      },
+      dispatch('call-run:ptc:4', 'cua', {}, {
+        isError: true,
+        error: { name: 'Denied', code: 'DENIED' },
+        content: [{
+          type: 'text',
+          text: `Capability "cua" (Desktop Control (CUA)) has now been activated for this session. Read the instructions below and retry cua:\n\n${cuaDoc}`,
+        }],
+      }),
+    ]
+    const buildSections = (visible: string[]) => {
+      const sdkLines = [
+        'interface ToolArgsMap {',
+        ...visible.map(name => `  ${name}: { /* ${name} args */ };`),
+        '}',
+      ].join('\n')
+      return [
+        { name: 'core:identity', order: -1000, text: 'identity' },
+        { name: 'tool:schedule', order: 2500, text: 'Schedule policy docs' },
+        { name: 'tool:browser', order: 2050, text: 'Full browser instructions' },
+        { name: 'tools:sdk', order: 5000, text: sdkLines },
+      ]
+    }
+    const h = createHarness({
+      installedInheritedTools: [
+        'schedule_create', 'schedule_list', 'webpage_touch', 'webpage_navigate', 'timeline_tree', 'pwsh',
+      ],
+      mode: 'ptc',
+      sectionsProvider: buildSections,
+    })
+    const resumed = await h.createAgent('s-resume-ptc-dispatch', {
+      source: 'resume',
+      readEvents: async () => events,
+    })
+    expect(h.visibleToolsOf(resumed)).toContain('schedule_create')
+    expect(h.visibleToolsOf(resumed)).not.toContain('webpage_touch')
+    expect(h.visibleToolsOf(resumed)).not.toContain('timeline_tree')
+    const sections = buildSections(h.visibleToolsOf(resumed))
+    const initial = await h.assemblePrompt(resumed, sections)
+    expect(initial.sections.find(s => s.name === 'tools:sdk')!.text).toBe(frozenSdk)
+    expect(initial.sections.find(s => s.name === CATALOG_SECTION_NAME)!.text).toBe(catalogText)
+    expect(initial.sections.some(s => s.name === 'tool:schedule')).toBe(false)
+    expect(initial.sections.some(s => s.name === 'tool:browser')).toBe(false)
+    const repeated = await h.activator.execute({ capabilities: ['schedule'] }, { agent: resumed }) as {
+      alreadyActive: string[]
+      message: string
+    }
+    expect(repeated.alreadyActive).toEqual(['schedule'])
+    expect(repeated.message).toContain('Schedule policy docs')
+    expect(repeated.message).toContain('schedule_create: { title: string };')
+    expect(repeated.message).not.toContain('Activated: schedule.')
+    const cua = await h.activator.execute({ capabilities: ['cua'] }, { agent: resumed }) as {
+      alreadyActive: string[]
+      message: string
+    }
+    expect(cua.alreadyActive).toEqual(['cua'])
+    expect(cua.message).toContain('CUA docs')
+    expect(cua.message).not.toContain('has now been activated for this session')
+    h.dispose()
+  })
+
+  it('restores a section-only native resume without introducing tool masks', async () => {
+    const catalogText = [
+      '## On-Demand Capabilities',
+      '',
+      '- `schedule` (Scheduled Tasks): Schedule policy docs',
+      '- `browser` (Browser Automation): Browser docs',
+    ].join('\n')
+    const scheduleDoc = '### Scheduled Tasks (`schedule`)\n\nSchedule policy docs'
+    const events: SessionEvent[] = [
+      {
+        type: 'system/message',
+        data: {
+          message: {
+            content: [{ type: 'text', text: catalogText }],
+            source: {
+              kind: 'system-prompt',
+              sections: [{ name: CATALOG_SECTION_NAME, order: 2600, state: 'active', contentIndex: 0 }],
+            },
+          },
+        },
+      },
+      {
+        type: 'tool/call',
+        data: { callId: 'call-1', name: ACTIVATOR_TOOL_NAME, arguments: JSON.stringify({ capabilities: ['schedule'] }) },
+      },
+      {
+        type: 'tool/result',
+        data: { message: { toolCallId: 'call-1', content: [{ type: 'text', text: `Activated: schedule.\n\n${scheduleDoc}` }] } },
+      },
+    ]
+    const h = createHarness({
+      installedInheritedTools: [
+        'schedule_create', 'webpage_touch', 'memory_read', 'plugin_manager', 'pwsh',
+      ],
+      routeToolUpdate: null,
+    })
+    const resumed = await h.createAgent('s-resume-native-section-only', {
+      source: 'resume',
+      readEvents: async () => events,
+    })
+    expect(h.deniedOf(resumed)).toEqual([])
+    expect(h.visibleToolsOf(resumed)).toEqual([
+      'activate_capability', 'memory_read', 'plugin_manager', 'pwsh', 'schedule_create', 'webpage_touch',
+    ].sort())
+    const sections = [
+      { name: 'tool:schedule', order: 2500, text: 'Schedule policy docs' },
+      { name: 'tool:browser', order: 2050, text: 'Browser docs' },
+      { name: 'memory:index', order: 2400, text: 'Memory index' },
+    ]
+    const assembled = await h.assemblePrompt(resumed, sections)
+    expect(assembled.sections.find(s => s.name === CATALOG_SECTION_NAME)!.text).toBe(catalogText)
+    expect(assembled.sections.some(s => s.name === 'tool:schedule')).toBe(false)
+    expect(assembled.sections.some(s => s.name === 'tool:browser')).toBe(false)
+    expect(assembled.sections.some(s => s.name === 'memory:index')).toBe(true)
+    expect(h.visibleToolsOf(resumed)).toContain('memory_read')
+    const repeated = await h.activator.execute({ capabilities: ['schedule'] }, { agent: resumed }) as {
+      message: string
+    }
+    expect(repeated.message).toContain('Schedule policy docs')
+    h.dispose()
+  })
+
+  it('restores only successful callId-paired activations and ignores failed, interrupted, and invalid calls', async () => {
+    const events: SessionEvent[] = [
+      {
+        type: 'tool/call',
+        data: { callId: 'failed-1', name: ACTIVATOR_TOOL_NAME, arguments: JSON.stringify({ capabilities: ['timeline_goal'] }) },
+      },
+      {
+        type: 'tool/result',
+        data: {
+          error: { name: 'Error', code: 'E' },
+          message: { toolCallId: 'failed-1', isError: true, content: [{ type: 'text', text: 'Error: bad activation' }] },
+        },
+      },
+      {
+        type: 'tool/call',
+        data: { callId: 'interrupted-1', name: ACTIVATOR_TOOL_NAME, arguments: JSON.stringify({ capabilities: ['schedule'] }) },
+      },
+      {
+        type: 'tool/call',
+        data: { callId: 'invalid-1', name: ACTIVATOR_TOOL_NAME, arguments: '{not-json' },
+      },
+      {
+        type: 'tool/result',
+        data: {
+          message: {
+            toolCallId: 'invalid-1',
+            content: [{ type: 'text', text: '### Browser Automation (`browser`)\n\nBrowser docs' }],
+          },
+        },
+      },
+      {
+        type: 'tool/call',
+        data: { callId: 'cua-no-notice', name: 'cua', arguments: '{}' },
+      },
+      {
+        type: 'tool/result',
+        data: {
+          message: { toolCallId: 'cua-no-notice', content: [{ type: 'text', text: 'Desktop screenshot taken' }] },
+        },
+      },
+      {
+        type: 'tool/call',
+        data: { callId: 'success-1', name: ACTIVATOR_TOOL_NAME, arguments: { capabilities: ['schedule'] } },
+      },
+      {
+        type: 'tool/result',
+        data: {
+          message: {
+            toolCallId: 'success-1',
+            content: [{ type: 'text', text: 'Activated: schedule.\n\n### Scheduled Tasks (`schedule`)\n\nSchedule policy docs' }],
+          },
+        },
+      },
+    ]
+    const h = createHarness({
+      installedInheritedTools: ['schedule_create', 'timeline_tree', 'webpage_touch', 'pwsh'],
+    })
+    const resumed = await h.createAgent('s-resume-paired', {
+      source: 'resume',
+      readEvents: async () => events,
+    })
+    expect(h.visibleToolsOf(resumed)).toEqual(['activate_capability', 'pwsh', 'schedule_create'].sort())
+    const cua = await h.activator.execute({ capabilities: ['cua'] }, { agent: resumed }) as {
+      activated: string[]
+      alreadyActive: string[]
+    }
+    expect(cua.alreadyActive).toEqual([])
+    expect(cua.activated).toEqual(['cua'])
+    h.dispose()
+  })
+
+  it('restores multi-capability docs and cua intercept activation without leaking result headers', async () => {
+    const scheduleDoc = '### Scheduled Tasks (`schedule`)\n\nSchedule policy docs'
+    const browserDoc = '### Browser Automation (`browser`)\n\nBrowser docs'
+    const cuaDoc = '### Desktop Control (CUA) (`cua`)\n\nCUA docs'
+    const events: SessionEvent[] = [
+      {
+        type: 'tool/call',
+        data: { callId: 'multi-1', name: ACTIVATOR_TOOL_NAME, arguments: JSON.stringify({ capabilities: ['schedule', 'browser'] }) },
+      },
+      {
+        type: 'tool/result',
+        data: {
+          message: {
+            toolCallId: 'multi-1',
+            content: [{
+              type: 'text',
+              text: `Activated: schedule, browser. The unlocked tools are now callable immediately.\n\n${scheduleDoc}\n\n${browserDoc}`,
+            }],
+          },
+        },
+      },
+      {
+        type: 'tool/call',
+        data: { callId: 'cua-1', name: 'cua', arguments: '{}' },
+      },
+      {
+        type: 'tool/result',
+        data: {
+          error: { name: 'Denied', code: 'DENIED' },
+          message: {
+            toolCallId: 'cua-1',
+            isError: true,
+            content: [{
+              type: 'text',
+              text: `Capability "cua" (Desktop Control (CUA)) has now been activated for this session. Read the instructions below and retry cua:\n\n${cuaDoc}`,
+            }],
+          },
+        },
+      },
+    ]
+    const h = createHarness({
+      installedInheritedTools: ['schedule_create', 'webpage_touch', 'pwsh'],
+    })
+    const resumed = await h.createAgent('s-resume-multi', {
+      source: 'resume',
+      readEvents: async () => events,
+    })
+    expect(h.visibleToolsOf(resumed)).toEqual(
+      ['activate_capability', 'pwsh', 'schedule_create', 'webpage_touch'].sort(),
+    )
+    const cua = await h.activator.execute({ capabilities: ['cua'] }, { agent: resumed }) as {
+      alreadyActive: string[]
+      message: string
+    }
+    expect(cua.alreadyActive).toEqual(['cua'])
+    expect(cua.message).toContain('CUA docs')
+    expect(cua.message).not.toContain('has now been activated for this session')
+    const repeated = await h.activator.execute({ capabilities: ['schedule', 'browser'] }, { agent: resumed }) as {
+      alreadyActive: string[]
+      message: string
+    }
+    expect(repeated.alreadyActive).toEqual(['schedule', 'browser'])
+    expect(repeated.message).toContain('Schedule policy docs')
+    expect(repeated.message).toContain('Browser docs')
+    expect(repeated.message).not.toContain('Activated: schedule, browser.')
+    expect(repeated.message).not.toContain('The unlocked tools are now callable immediately.')
+    h.dispose()
+  })
+
+  it('rebuilds a missing delivered doc by probing when the historical result has no doc body', async () => {
+    const h = createHarness({
+      installedInheritedTools: ['schedule_create', 'pwsh'],
+      sectionsProvider: visible => (visible.includes('schedule_create')
+        ? [{ name: 'tool:schedule', order: 2500, text: 'Fresh schedule docs' }]
+        : []),
+    })
+    const resumed = await h.createAgent('s-resume-missing-doc', {
+      source: 'resume',
+      readEvents: async () => [
+        {
+          type: 'tool/call',
+          data: { callId: 'c1', name: ACTIVATOR_TOOL_NAME, arguments: JSON.stringify({ capabilities: ['schedule'] }) },
+        },
+        {
+          type: 'tool/result',
+          data: { message: { toolCallId: 'c1', content: [{ type: 'text', text: 'Activated: schedule.' }] } },
+        },
+      ],
+    })
+    expect(h.visibleToolsOf(resumed)).toContain('schedule_create')
+    const repeated = await h.activator.execute({ capabilities: ['schedule'] }, { agent: resumed }) as {
+      alreadyActive: string[]
+      message: string
+    }
+    expect(repeated.alreadyActive).toEqual(['schedule'])
+    expect(repeated.message).toContain('Fresh schedule docs')
+    h.dispose()
+  })
+
+  it('restores native masks for frozen-but-unactivated capabilities only', async () => {
+    const catalogText = [
+      '## On-Demand Capabilities',
+      '',
+      '- `schedule` (Scheduled Tasks): Schedule policy docs',
+      '- `browser` (Browser Automation): Browser docs',
+    ].join('\n')
+    const events: SessionEvent[] = [
+      {
+        type: 'system/message',
+        data: {
+          message: {
+            content: [{ type: 'text', text: catalogText }],
+            source: {
+              kind: 'system-prompt',
+              sections: [{ name: CATALOG_SECTION_NAME, order: 2600, state: 'active', contentIndex: 0 }],
+            },
+          },
+        },
+      },
+      {
+        type: 'tool/call',
+        data: { callId: 'c1', name: ACTIVATOR_TOOL_NAME, arguments: JSON.stringify({ capabilities: ['schedule'] }) },
+      },
+      {
+        type: 'tool/result',
+        data: {
+          message: {
+            toolCallId: 'c1',
+            content: [{ type: 'text', text: 'Activated: schedule.\n\n### Scheduled Tasks (`schedule`)\n\nSchedule policy docs' }],
+          },
+        },
+      },
+    ]
+    const h = createHarness({
+      installedInheritedTools: [
+        'schedule_create', 'webpage_touch', 'memory_read', 'plugin_manager', 'pwsh',
+      ],
+    })
+    const resumed = await h.createAgent('s-resume-native-masked', {
+      source: 'resume',
+      readEvents: async () => events,
+    })
+    expect(h.visibleToolsOf(resumed)).toEqual(
+      ['activate_capability', 'memory_read', 'plugin_manager', 'pwsh', 'schedule_create'].sort(),
+    )
+    expect(h.deniedOf(resumed)).toContain('webpage_touch')
+    expect(h.deniedOf(resumed)).not.toContain('schedule_create')
+    expect(h.deniedOf(resumed)).not.toContain('memory_read')
+    expect(h.deniedOf(resumed)).not.toContain('plugin_manager')
+    const sections = [
+      { name: 'tool:schedule', order: 2500, text: 'Schedule policy docs' },
+      { name: 'tool:browser', order: 2050, text: 'Browser docs' },
+      { name: 'memory:index', order: 2400, text: 'Memory index' },
+    ]
+    const assembled = await h.assemblePrompt(resumed, sections)
+    expect(assembled.sections.find(s => s.name === CATALOG_SECTION_NAME)!.text).toBe(catalogText)
+    expect(assembled.sections.some(s => s.name === 'tool:schedule')).toBe(false)
+    expect(assembled.sections.some(s => s.name === 'tool:browser')).toBe(false)
+    expect(assembled.sections.some(s => s.name === 'memory:index')).toBe(true)
+    h.dispose()
+  })
+
+  it('restores the latest committed system sections across updates, reset, and retirements', async () => {
+    const sdk1 = [
+      'interface ToolArgsMap {',
+      '  activate_capability: { capabilities: string[] };',
+      '  pwsh: { command: string };',
+      '  thirdparty_navigate: { url: string };',
+      '}',
+    ].join('\n')
+    const sdk2 = [
+      'interface ToolArgsMap {',
+      '  activate_capability: { capabilities: string[] };',
+      '  thirdparty_reset: { id: string };',
+      '}',
+    ].join('\n')
+    const catalog1 = [
+      '## On-Demand Capabilities',
+      '',
+      '- `schedule` (Scheduled Tasks): Schedule policy docs',
+    ].join('\n')
+    const catalog2 = [
+      '## On-Demand Capabilities',
+      '',
+      '- `schedule` (Scheduled Tasks): Schedule policy docs',
+      '- `browser` (Browser Automation): Browser docs',
+    ].join('\n')
+    const buildSections = (visible: string[]) => {
+      const sdkLines = [
+        'interface ToolArgsMap {',
+        ...visible.map(name => `  ${name}: { /* ${name} args */ };`),
+        '}',
+      ].join('\n')
+      return [
+        { name: 'core:identity', order: -1000, text: 'identity' },
+        { name: 'tool:schedule', order: 2500, text: 'Schedule policy docs' },
+        { name: 'tool:browser', order: 2050, text: 'Browser docs' },
+        { name: 'tools:sdk', order: 5000, text: sdkLines },
+      ]
+    }
+    const h = createHarness({
+      installedInheritedTools: ['schedule_create', 'webpage_touch', 'pwsh', 'thirdparty_navigate'],
+      mode: 'ptc',
+      sectionsProvider: buildSections,
+    })
+    const updateEvents: SessionEvent[] = [
+      {
+        type: 'system/message',
+        data: {
+          message: {
+            content: [
+              { type: 'text', text: sdk1 },
+              { type: 'text', text: catalog1 },
+              { type: 'text', text: 'OLD DELTA' },
+              { type: 'text', text: 'OLD RECOVERY' },
+            ],
+            source: {
+              kind: 'system-prompt',
+              sections: [
+                { name: 'tools:sdk', order: 5000, state: 'active', contentIndex: 0 },
+                { name: CATALOG_SECTION_NAME, order: 2600, state: 'active', contentIndex: 1 },
+                { name: `${EXTERNAL_SDK_DELTA_SECTION_NAME}:1`, order: 2601, state: 'active', contentIndex: 2 },
+                { name: 'lazy-tools:activated-capabilities', order: 2650, state: 'active', contentIndex: 3 },
+              ],
+            },
+          },
+        },
+      },
+      {
+        type: 'system/message',
+        data: {
+          message: {
+            content: [
+              { type: 'text', text: catalog2 },
+              { type: 'text', text: 'NEW DELTA' },
+            ],
+            source: {
+              kind: 'system-prompt',
+              sections: [
+                { name: CATALOG_SECTION_NAME, order: 2600, state: 'active', contentIndex: 0 },
+                { name: `${EXTERNAL_SDK_DELTA_SECTION_NAME}:1`, order: 2601, state: 'retired' },
+                { name: `${EXTERNAL_SDK_DELTA_SECTION_NAME}:2`, order: 2602, state: 'active', contentIndex: 1 },
+                { name: 'lazy-tools:activated-capabilities', order: 2650, state: 'retired' },
+              ],
+            },
+          },
+        },
+      },
+    ]
+    const updated = await h.createAgent('s-resume-system-updates', {
+      source: 'resume',
+      readEvents: async () => updateEvents,
+    })
+    const updatedSections = buildSections(h.visibleToolsOf(updated))
+    const updatedFirst = await h.assemblePrompt(updated, updatedSections)
+    expect(updatedFirst.sections.find(s => s.name === 'tools:sdk')!.text).toBe(sdk1)
+    expect(updatedFirst.sections.find(s => s.name === CATALOG_SECTION_NAME)!.text).toBe(catalog2)
+    expect(updatedFirst.sections.find(s => s.name === `${EXTERNAL_SDK_DELTA_SECTION_NAME}:2`)?.text).toBe('NEW DELTA')
+    expect(updatedFirst.sections.some(s => s.name === `${EXTERNAL_SDK_DELTA_SECTION_NAME}:1`)).toBe(false)
+    expect(updatedFirst.sections.some(s => s.name === 'lazy-tools:activated-capabilities')).toBe(false)
+    expect(updatedFirst.sections.some(s => s.name === 'tool:browser')).toBe(false)
+    const updatedSecond = await h.assemblePrompt(updated, updatedSections)
+    expect(updatedSecond.sections).toEqual(updatedFirst.sections)
+    expect(updatedSecond.sections.some(s => s.name === `${EXTERNAL_SDK_DELTA_SECTION_NAME}:3`)).toBe(false)
+
+    const resetEvents: SessionEvent[] = [
+      ...updateEvents.slice(0, 1),
+      {
+        type: 'system/message',
+        data: {
+          message: {
+            content: [
+              { type: 'text', text: sdk2 },
+              { type: 'text', text: catalog2 },
+              { type: 'text', text: 'RESET RECOVERY' },
+            ],
+            source: {
+              kind: 'system-prompt',
+              reset: true,
+              sections: [
+                { name: 'tools:sdk', order: 5000, state: 'active', contentIndex: 0 },
+                { name: CATALOG_SECTION_NAME, order: 2600, state: 'active', contentIndex: 1 },
+                { name: 'lazy-tools:activated-capabilities', order: 2650, state: 'active', contentIndex: 2 },
+              ],
+            },
+          },
+        },
+      },
+    ]
+    const reset = await h.createAgent('s-resume-system-reset', {
+      source: 'resume',
+      readEvents: async () => resetEvents,
+    })
+    const resetFirst = await h.assemblePrompt(reset, buildSections(h.visibleToolsOf(reset)))
+    expect(resetFirst.sections.find(s => s.name === 'tools:sdk')!.text).toBe(sdk2)
+    expect(resetFirst.sections.find(s => s.name === CATALOG_SECTION_NAME)!.text).toBe(catalog2)
+    expect(resetFirst.sections.find(s => s.name === 'lazy-tools:activated-capabilities')?.text).toBe('RESET RECOVERY')
+    expect(resetFirst.sections.some(s => s.name.startsWith(`${EXTERNAL_SDK_DELTA_SECTION_NAME}:`))).toBe(false)
+    h.dispose()
+  })
+
+  it('keeps the historical compaction baseline and updates recovery only after a new compaction', async () => {
+    const catalogText = [
+      '## On-Demand Capabilities',
+      '',
+      '- `schedule` (Scheduled Tasks): Schedule policy docs',
+    ].join('\n')
+    const baseEvents: SessionEvent[] = [
+      {
+        type: 'tool/call',
+        data: { callId: 'c1', name: ACTIVATOR_TOOL_NAME, arguments: JSON.stringify({ capabilities: ['schedule'] }) },
+      },
+      {
+        type: 'tool/result',
+        data: {
+          message: {
+            toolCallId: 'c1',
+            content: [{ type: 'text', text: 'Activated: schedule.\n\n### Scheduled Tasks (`schedule`)\n\nSchedule policy docs' }],
+          },
+        },
+      },
+      { type: 'compaction/summary', data: {} },
+      {
+        type: 'system/message',
+        data: {
+          message: {
+            content: [
+              { type: 'text', text: catalogText },
+              { type: 'text', text: 'COMMITTED RECOVERY' },
+            ],
+            source: {
+              kind: 'system-prompt',
+              reset: true,
+              sections: [
+                { name: CATALOG_SECTION_NAME, order: 2600, state: 'active', contentIndex: 0 },
+                { name: 'lazy-tools:activated-capabilities', order: 2650, state: 'active', contentIndex: 1 },
+              ],
+            },
+          },
+        },
+      },
+    ]
+    const h = createHarness({ installedInheritedTools: ['schedule_create', 'pwsh'] })
+    const resumed = await h.createAgent('s-resume-compaction-baseline', {
+      source: 'resume',
+      readEvents: async () => baseEvents,
+    })
+    const sections = [{ name: 'tool:schedule', order: 2500, text: 'Schedule policy docs' }]
+    const before = await h.assemblePrompt(resumed, sections)
+    expect(before.sections.find(s => s.name === 'lazy-tools:activated-capabilities')?.text).toBe('COMMITTED RECOVERY')
+    resumed.session.readEvents = async () => [...baseEvents, { type: 'compaction/summary', data: {} }]
+    const after = await h.assemblePrompt(resumed, sections)
+    const recovery = after.sections.find(s => s.name === 'lazy-tools:activated-capabilities')?.text ?? ''
+    expect(recovery).toContain('## Activated Capabilities (restored after compaction)')
+    expect(recovery).toContain('Schedule policy docs')
+    expect(recovery).not.toContain('COMMITTED RECOVERY')
     h.dispose()
   })
 })

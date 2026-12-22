@@ -35,6 +35,7 @@ export const CAPABILITIES = Object.freeze([
       'schedule_view',
       'schedule_edit',
     ]),
+    toolPrefixes: Object.freeze(['schedule_']),
     sections: Object.freeze(['tool:schedule']),
     contexts: Object.freeze([]),
     interceptTools: Object.freeze([]),
@@ -54,6 +55,7 @@ export const CAPABILITIES = Object.freeze([
       'create_goal',
       'update_goal',
     ]),
+    toolPrefixes: Object.freeze(['timeline_']),
     sections: Object.freeze(['timeline:planning', 'tool:goal']),
     contexts: Object.freeze(['timeline:state']),
     interceptTools: Object.freeze([]),
@@ -66,6 +68,7 @@ export const CAPABILITIES = Object.freeze([
     // `cua_run_code` (program mode) and `cua` (raw/PTC mode) are registered on
     // each agent's own scope; the ~16.9k overhead lives in `computer-use:dsh-cua`.
     tools: Object.freeze([]),
+    toolPrefixes: Object.freeze([]),
     sections: Object.freeze([
       'computer-use:dsh-cua',
       'computer-use:cua-driver-native',
@@ -85,6 +88,7 @@ export const CAPABILITIES = Object.freeze([
       'session_event_trace',
       'session_event_read',
     ]),
+    toolPrefixes: Object.freeze([]),
     sections: Object.freeze(['tool:session-query']),
     contexts: Object.freeze([]),
     interceptTools: Object.freeze([]),
@@ -95,6 +99,7 @@ export const CAPABILITIES = Object.freeze([
     summary:
       'List, install, uninstall, enable, disable, or inspect DSH plugins and bundles (`plugin_manager`).',
     tools: Object.freeze(['plugin_manager']),
+    toolPrefixes: Object.freeze([]),
     sections: Object.freeze([]),
     detectSections: Object.freeze([]),
     contexts: Object.freeze([]),
@@ -114,6 +119,7 @@ export const CAPABILITIES = Object.freeze([
       'memory_delete',
       'memory_delete_all',
     ]),
+    toolPrefixes: Object.freeze(['memory_']),
     // Keep `memory:index` always visible in system prompt; only fold the 7 heavy tool schemas.
     sections: Object.freeze([]),
     detectSections: Object.freeze(['memory:index']),
@@ -135,6 +141,7 @@ export const CAPABILITIES = Object.freeze([
       'user_terminal_list',
       'user_terminal_read',
     ]),
+    toolPrefixes: Object.freeze(['terminal_', 'user_terminal_']),
     sections: Object.freeze(['tool:pty', 'tool:pty-panel']),
     contexts: Object.freeze([]),
     interceptTools: Object.freeze([]),
@@ -154,6 +161,7 @@ export const CAPABILITIES = Object.freeze([
       'enter_worktree',
       'exit_worktree',
     ]),
+    toolPrefixes: Object.freeze([]),
     sections: Object.freeze(['tool:subagent']),
     contexts: Object.freeze([]),
     interceptTools: Object.freeze([]),
@@ -169,6 +177,7 @@ export const CAPABILITIES = Object.freeze([
       'elevate_setup',
       'elevated_cancel',
     ]),
+    toolPrefixes: Object.freeze(['elevated_']),
     sections: Object.freeze([]),
     detectSections: Object.freeze([]),
     contexts: Object.freeze([]),
@@ -184,6 +193,7 @@ export const CAPABILITIES = Object.freeze([
       'webpage_tabs',
       'webpage_snapshot',
       'webpage_mouse',
+      'webpage_touch',
       'webpage_input',
       'webpage_wait',
       'webpage_execute',
@@ -196,6 +206,9 @@ export const CAPABILITIES = Object.freeze([
       'webpage_download',
       'webpage_tools',
     ]),
+    // `webpage_*` is the webops tool family prefix: newly added webpage tools are
+    // folded automatically without editing this capability list.
+    toolPrefixes: Object.freeze(['webpage_']),
     sections: Object.freeze(['tool:browser']),
     contexts: Object.freeze([]),
     interceptTools: Object.freeze([]),
@@ -206,6 +219,42 @@ const CAPABILITY_BY_ID = new Map(CAPABILITIES.map(cap => [cap.id, cap]))
 const CAPABILITY_IDS = CAPABILITIES.map(cap => cap.id)
 const INTERCEPT_TO_CAP = new Map()
 const SECTION_TO_CAP = new Map()
+function capabilityMatchesTool(cap, toolName) {
+  if (typeof toolName !== 'string') return false
+  if (cap.tools.includes(toolName)) return true
+  return (cap.toolPrefixes ?? []).some(prefix => toolName.startsWith(prefix))
+}
+
+function toolNamesFromGetAll(toolsSvc, scope) {
+  if (typeof toolsSvc?.getAll !== 'function') return undefined
+  try {
+    const definitions = toolsSvc.getAll(scope)
+    if (!Array.isArray(definitions)) return undefined
+    return definitions
+      .map(definition => definition?.name)
+      .filter(name => typeof name === 'string')
+  } catch {
+    return undefined
+  }
+}
+
+function discoverCandidateToolNames(toolsSvc, agent) {
+  const names = new Set()
+  // Unscoped root lists globally registered tools; in PTC attachments the agent
+  // root exposes only run_code, while the base native root still knows them all.
+  for (const name of toolNamesFromGetAll(toolsSvc, undefined) ?? []) names.add(name)
+  for (const name of toolNamesFromGetAll(toolsSvc, agent) ?? []) names.add(name)
+  return names
+}
+
+function resolveCapabilityToolNames(cap, candidateNames) {
+  const names = new Set(cap.tools)
+  for (const name of candidateNames) {
+    if (capabilityMatchesTool(cap, name)) names.add(name)
+  }
+  return [...names]
+}
+
 for (const cap of CAPABILITIES) {
   for (const toolName of cap.interceptTools) {
     INTERCEPT_TO_CAP.set(toolName, cap)
@@ -218,6 +267,8 @@ for (const cap of CAPABILITIES) {
 export const CATALOG_SECTION_NAME = 'lazy-tools:catalog'
 export const EXTERNAL_SDK_DELTA_SECTION_NAME = 'lazy-tools:external-sdk-delta'
 export const ACTIVATOR_TOOL_NAME = 'activate_capability'
+const ACTIVATED_RECOVERY_SECTION_NAME = 'lazy-tools:activated-capabilities'
+const AUTO_ACTIVATION_NOTICE = 'has now been activated for this session'
 
 /**
  * Extract only the newly inserted TypeScript declaration chunks between a base
@@ -377,7 +428,7 @@ export function stripManagedToolsFromSdk(sdkText, managedToolNames) {
  * visible in this scope) or a PTC root (`run_code` visible in this scope).
  * Must be called BEFORE applying our own `restrict({ deny })` masks.
  */
-function detectAgentMode(agent, toolNames) {
+function detectAgentMode(agent) {
   const toolsSvc = agent?.ctx?.tools
   if (!toolsSvc || typeof toolsSvc.get !== 'function') {
     return { mode: 'none', visibleSet: new Set() }
@@ -385,9 +436,14 @@ function detectAgentMode(agent, toolNames) {
 
   if (toolsSvc.get(ACTIVATOR_TOOL_NAME, agent) !== undefined) {
     const visibleSet = new Set()
-    for (const toolName of toolNames) {
-      if (toolsSvc.get(toolName, agent) !== undefined) {
-        visibleSet.add(toolName)
+    const enumerated = toolNamesFromGetAll(toolsSvc, agent)
+    if (enumerated !== undefined) {
+      for (const name of enumerated) visibleSet.add(name)
+    } else {
+      for (const cap of CAPABILITIES) {
+        for (const toolName of cap.tools) {
+          if (toolsSvc.get(toolName, agent) !== undefined) visibleSet.add(toolName)
+        }
       }
     }
     return { mode: 'native', visibleSet }
@@ -411,36 +467,246 @@ function restrictCapabilityTools(agent, toolNames) {
   }
 }
 
-function seedActivatedFromEvents(events, activated) {
+function contentText(content) {
+  if (!Array.isArray(content)) return ''
+  return content
+    .filter(block => block?.type === 'text' && typeof block.text === 'string')
+    .map(block => block.text)
+    .join('\n')
+}
+
+function eventMessageText(message) {
+  return contentText(message?.content)
+}
+
+function parseActivationArguments(rawArgs) {
+  let args = rawArgs
+  if (typeof args === 'string') {
+    try { args = JSON.parse(args) } catch { return undefined }
+  }
+  if (!args || typeof args !== 'object') return undefined
+  const caps = args.capabilities
+  if (!Array.isArray(caps)) return undefined
+  const ids = []
+  for (const id of caps) {
+    if (typeof id === 'string' && CAPABILITY_BY_ID.has(id) && !ids.includes(id)) ids.push(id)
+  }
+  return ids
+}
+
+function capabilityDocMarker(cap) {
+  return `### ${cap.label} (\`${cap.id}\`)`
+}
+
+function markerStartIndex(text, marker) {
+  let from = 0
+  while (from <= text.length) {
+    const index = text.indexOf(marker, from)
+    if (index === -1) return -1
+    if (index === 0 || text[index - 1] === '\n') return index
+    from = index + 1
+  }
+  return -1
+}
+
+function extractCapabilityDocsFromText(text, capabilityIds, docs) {
+  if (typeof text !== 'string' || text.length === 0) return
+  const markers = []
+  for (const id of capabilityIds) {
+    const cap = CAPABILITY_BY_ID.get(id)
+    if (!cap) continue
+    const marker = capabilityDocMarker(cap)
+    const index = markerStartIndex(text, marker)
+    if (index !== -1) markers.push({ index, id, marker })
+  }
+  markers.sort((left, right) => left.index - right.index)
+  for (let index = 0; index < markers.length; index += 1) {
+    const current = markers[index]
+    const end = index + 1 < markers.length ? markers[index + 1].index : text.length
+    const doc = text.slice(current.index, end).trimEnd()
+    if (doc.startsWith(current.marker)) docs.set(current.id, doc)
+  }
+}
+
+function recordToolOutcome({ name, args, isError, error, text, activated, deliveredDocs }) {
+  if (name === ACTIVATOR_TOOL_NAME) {
+    const capabilityIds = parseActivationArguments(args)
+    if (capabilityIds === undefined || capabilityIds.length === 0) return
+    if (isError === true || error !== undefined) return
+    for (const id of capabilityIds) activated.add(id)
+    extractCapabilityDocsFromText(text, capabilityIds, deliveredDocs)
+    return
+  }
+  const interceptCap = INTERCEPT_TO_CAP.get(name)
+  if (interceptCap === undefined) return
+  const marker = capabilityDocMarker(interceptCap)
+  if (!text.includes(AUTO_ACTIVATION_NOTICE) && !text.includes(marker)) return
+  activated.add(interceptCap.id)
+  extractCapabilityDocsFromText(text, [interceptCap.id], deliveredDocs)
+}
+
+function deriveHistoryFromEvents(events, activated, deliveredDocs) {
   if (!events || typeof events[Symbol.iterator] !== 'function') return
+  const pendingCalls = new Map()
   for (const event of events) {
     if (!event || typeof event !== 'object') continue
-    if (event.type === 'system/message') {
-      const sections = event.data?.message?.source?.sections
-      if (Array.isArray(sections)) {
-        for (const section of sections) {
-          if (section?.state === 'retired') continue
-          const capId = SECTION_TO_CAP.get(section?.name)
-          if (capId !== undefined) activated.add(capId)
-        }
+    if (event.type === 'tool/call') {
+      const callId = event.data?.callId
+      const name = event.data?.name
+      if (typeof callId !== 'string' || typeof name !== 'string') continue
+      if (name === ACTIVATOR_TOOL_NAME || INTERCEPT_TO_CAP.has(name)) {
+        pendingCalls.set(callId, { name, args: event.data?.arguments })
       }
-    } else if (event.type === 'tool/call' && event.data?.name === ACTIVATOR_TOOL_NAME) {
-      const caps = event.data?.arguments?.capabilities
-      if (Array.isArray(caps)) {
-        for (const id of caps) {
-          if (CAPABILITY_BY_ID.has(id)) activated.add(id)
-        }
-      }
+      continue
+    }
+    if (event.type === 'tool/result') {
+      const message = event.data?.message
+      const callId = message?.toolCallId ?? message?.source?.callId
+      if (typeof callId !== 'string') continue
+      const call = pendingCalls.get(callId)
+      if (!call) continue
+      pendingCalls.delete(callId)
+      recordToolOutcome({
+        name: call.name,
+        args: call.args,
+        isError: message?.isError,
+        error: event.data?.error,
+        text: eventMessageText(message),
+        activated,
+        deliveredDocs,
+      })
+      continue
+    }
+    if (event.type === 'tool/ptc-dispatch') {
+      // PTC sub-dispatches settle with a self-contained event (name, arguments,
+      // isError, content, error) keyed by subCallId; they never produce
+      // top-level tool/call + tool/result events.
+      const data = event.data
+      if (typeof data?.name !== 'string') continue
+      recordToolOutcome({
+        name: data.name,
+        args: data.arguments,
+        isError: data.isError,
+        error: data.error,
+        text: contentText(data.content),
+        activated,
+        deliveredDocs,
+      })
     }
   }
 }
 
-function seedActivatedFromSessionSync(agent, activated) {
+function seedHistoryFromSessionSync(agent, activated, deliveredDocs) {
   const session = agent?.session
   if (!session) return
   if (Array.isArray(session.events)) {
-    seedActivatedFromEvents(session.events, activated)
+    deriveHistoryFromEvents(session.events, activated, deliveredDocs)
   }
+}
+
+function countCompactions(events) {
+  let count = 0
+  if (!events || typeof events[Symbol.iterator] !== 'function') return count
+  for (const event of events) {
+    if (event?.type === 'compaction/summary') count += 1
+  }
+  return count
+}
+
+async function readSessionEvents(session) {
+  if (!session) return undefined
+  if (Array.isArray(session.events)) return session.events
+  if (typeof session.readEvents === 'function') {
+    try {
+      const events = await session.readEvents()
+      if (Array.isArray(events)) return events
+    } catch {
+      // Session event reads must never block agent creation or prompt assembly.
+    }
+  }
+  return undefined
+}
+
+function committedSectionsFromEvents(events) {
+  const committed = new Map()
+  if (!events || typeof events[Symbol.iterator] !== 'function') return committed
+  for (const event of events) {
+    if (event?.type !== 'system/message') continue
+    const message = event.data?.message
+    const source = message?.source
+    const sourceSections = source?.sections
+    if (!Array.isArray(sourceSections)) {
+      // Whole-prompt or legacy system messages invalidate prior section folds.
+      committed.clear()
+      continue
+    }
+    if (source.reset) committed.clear()
+    if (!source.reset && sourceSections.length === 0) continue
+    const content = Array.isArray(message?.content) ? message.content : []
+    for (const section of sourceSections) {
+      if (!section || typeof section.name !== 'string') continue
+      if (section.state === 'retired') {
+        committed.delete(section.name)
+        continue
+      }
+      const block = typeof section.contentIndex === 'number' ? content[section.contentIndex] : undefined
+      if (typeof block?.text !== 'string') continue
+      committed.set(section.name, {
+        text: block.text,
+        order: typeof section.order === 'number' ? section.order : undefined,
+      })
+    }
+  }
+  return committed
+}
+
+function capabilityIdsFromCatalog(catalogText) {
+  const ids = new Set()
+  if (typeof catalogText !== 'string') return ids
+  const pattern = /^-\s+`([A-Za-z0-9_]+)`/gm
+  let match
+  while ((match = pattern.exec(catalogText)) !== null) {
+    if (CAPABILITY_BY_ID.has(match[1])) ids.add(match[1])
+  }
+  return ids
+}
+
+function restoreResumedState(agent, state, events) {
+  deriveHistoryFromEvents(events, state.activated, state.deliveredDocs)
+  state.compactionCount = countCompactions(events)
+  const committed = committedSectionsFromEvents(events)
+  const catalog = committed.get(CATALOG_SECTION_NAME)
+  if (catalog?.text !== undefined) {
+    state.initializedPrompt = true
+    state.frozenCatalog = catalog.text
+    state.frozenCapabilities = capabilityIdsFromCatalog(catalog.text)
+    const externalDeltas = []
+    for (const [name, entry] of committed) {
+      if (!name.startsWith(`${EXTERNAL_SDK_DELTA_SECTION_NAME}:`)) continue
+      externalDeltas.push({
+        name,
+        order: entry.order ?? 2600 + externalDeltas.length + 1,
+        text: entry.text,
+      })
+    }
+    externalDeltas.sort((left, right) => left.order - right.order)
+    state.externalDeltas = externalDeltas
+    if (state.mode === 'ptc') {
+      const sdk = committed.get('tools:sdk')
+      if (sdk?.text !== undefined) {
+        state.frozenSdk = sdk.text
+        state.rawFrozenSdk = sdk.text
+      }
+    }
+  }
+  const recovery = committed.get(ACTIVATED_RECOVERY_SECTION_NAME)
+  if (recovery?.text !== undefined) {
+    state.compactedActivatedDocsText = recovery.text
+  }
+  // The first post-resume assembly establishes the external baseline from the
+  // already-committed external delta sections instead of re-emitting them.
+  state.lastExternalSdk = undefined
+  state.lastSdk = undefined
 }
 
 function renderCatalog(foldedCapabilities, visibleTools = new Set()) {
@@ -452,7 +718,7 @@ function renderCatalog(foldedCapabilities, visibleTools = new Set()) {
     '',
   ]
   for (const cap of foldedCapabilities) {
-    if (cap.id === 'timeline_goal' && !cap.tools.some(t => t.startsWith('timeline_') && visibleTools.has(t))) {
+    if (cap.id === 'timeline_goal' && ![...visibleTools].some(t => t.startsWith('timeline_') && capabilityMatchesTool(cap, t))) {
       lines.push(`- \`${cap.id}\` (Goal Tracking): Long-running multi-step goal tracking (\`get_goal\`, \`create_goal\`, \`update_goal\`).`)
       continue
     }
@@ -461,9 +727,7 @@ function renderCatalog(foldedCapabilities, visibleTools = new Set()) {
   return lines.join('\n')
 }
 
-export function apply(ctx) {
-  const allManagedToolNames = CAPABILITIES.flatMap(cap => cap.tools)
-
+export async function apply(ctx) {
   /**
    * Per-agent live state.
    * @type {Map<object, {
@@ -472,6 +736,7 @@ export function apply(ctx) {
    *   mode: 'native' | 'ptc' | 'none',
    *   canActivate: boolean,
    *   visibleCapabilities: Set<string>,
+   *   capabilityTools: Map<string, string[]>,
    *   initializedPrompt: boolean,
    *   frozenCapabilities: Set<string>,
    *   frozenSdk: string | undefined,
@@ -516,12 +781,19 @@ export function apply(ctx) {
     if (state !== undefined) return state
 
     const activated = new Set(resolveParentActivations(agent) ?? [])
-    seedActivatedFromSessionSync(agent, activated)
+    const deliveredDocs = new Map()
+    seedHistoryFromSessionSync(agent, activated, deliveredDocs)
 
-    const { mode, visibleSet } = detectAgentMode(agent, allManagedToolNames)
+    const { mode, visibleSet } = detectAgentMode(agent)
+    const candidateToolNames = discoverCandidateToolNames(agent?.ctx?.tools, agent)
+    const capabilityTools = new Map()
+    for (const cap of CAPABILITIES) {
+      capabilityTools.set(cap.id, resolveCapabilityToolNames(cap, candidateToolNames))
+    }
     const visibleCapabilities = new Set()
     for (const cap of CAPABILITIES) {
-      if (cap.tools.some(t => visibleSet.has(t))) {
+      const names = capabilityTools.get(cap.id) ?? []
+      if (names.some(t => visibleSet.has(t))) {
         visibleCapabilities.add(cap.id)
       }
     }
@@ -533,6 +805,7 @@ export function apply(ctx) {
       mode,
       canActivate: mode !== 'none',
       visibleCapabilities,
+      capabilityTools,
       visibleTools: visibleSet,
       initializedPrompt: false,
       frozenCapabilities: new Set(),
@@ -546,8 +819,12 @@ export function apply(ctx) {
       frozenCatalog: '',
       capturedSections: new Map(),
       capturedContexts: new Map(),
-      deliveredDocs: new Map(),
+      deliveredDocs,
       ToolStepClass: undefined,
+      routeReady: false,
+      routeKey: '',
+      toolUpdate: undefined,
+      maskPolicy: 'unset',
     }
     states.set(agent, state)
 
@@ -556,17 +833,123 @@ export function apply(ctx) {
       sessionActivations.set(sessionId, activated)
     }
 
-    if (mode !== 'none') {
-      for (const cap of CAPABILITIES) {
-        if (activated.has(cap.id)) continue
-        if (mode === 'native' && !visibleCapabilities.has(cap.id)) continue
-        const dispose = restrictCapabilityTools(agent, cap.tools)
-        if (dispose !== undefined) {
-          masks.set(cap.id, dispose)
-        }
+    return state
+  }
+
+  function getAgentSelection(agent) {
+    try {
+      const current = agent?.model?.current?.()
+      if (current && typeof current.provider === 'string' && typeof current.model === 'string') {
+        return { provider: current.provider, model: current.model }
+      }
+    } catch {
+      // Fall through to the last request header.
+    }
+    try {
+      const config = agent?.session?.requestHeader?.()?.config
+      if (config && typeof config.provider === 'string' && typeof config.model === 'string') {
+        return { provider: config.provider, model: config.model }
+      }
+    } catch {
+      // A session without a request header has no route to resolve.
+    }
+    return undefined
+  }
+
+  function getLlmService() {
+    if (typeof ctx.get === 'function') {
+      try {
+        const llm = ctx.get('llm')
+        if (llm) return llm
+      } catch {
+        // Fall back to the direct context property below.
       }
     }
+    return ctx.llm
+  }
 
+  async function resolveToolUpdate(selection, signal) {
+    if (!selection) return undefined
+    const llm = getLlmService()
+    if (!llm || typeof llm.resolveModelInfo !== 'function') return undefined
+    try {
+      const info = await llm.resolveModelInfo(selection.provider, selection.model, signal)
+      const toolUpdate = info?.toolUpdate
+      return toolUpdate === 'in-history' || toolUpdate === 'addition-only' ? toolUpdate : undefined
+    } catch {
+      // Fail closed: an unresolved route is treated as unable to update tools.
+      return undefined
+    }
+  }
+
+  function disposeAllMasks(state) {
+    for (const dispose of state.masks.values()) {
+      try { dispose() } catch { /* ignore already-disposed scope */ }
+    }
+    state.masks.clear()
+  }
+
+  function syncToolMasks(agent, state) {
+    if (state.mode === 'none' || state.maskPolicy !== 'enabled') return
+    for (const cap of CAPABILITIES) {
+      const existing = state.masks.get(cap.id)
+      if (state.activated.has(cap.id)) {
+        if (existing !== undefined) {
+          try { existing() } catch { /* ignore already-disposed scope */ }
+          state.masks.delete(cap.id)
+        }
+        continue
+      }
+      // Once a layout is frozen, only capabilities folded at turn 1 may
+      // hold tool masks; resumed section-only and legacy layouts stay exact.
+      if (state.initializedPrompt && !state.frozenCapabilities.has(cap.id)) continue
+      if (state.mode === 'native' && !state.visibleCapabilities.has(cap.id)) continue
+      if (existing !== undefined) continue
+      const dispose = restrictCapabilityTools(agent, state.capabilityTools.get(cap.id) ?? [])
+      if (dispose !== undefined) state.masks.set(cap.id, dispose)
+    }
+  }
+
+  async function ensureRoutePolicy(agent, state, selection, signal) {
+    if (!state || state.mode === 'none') return state
+    const chosen = selection && typeof selection.provider === 'string' && typeof selection.model === 'string'
+      ? selection
+      : getAgentSelection(agent)
+    const routeKey = chosen ? `${chosen.provider}\u0000${chosen.model}` : ''
+    if (state.routeReady && state.routeKey === routeKey) {
+      syncToolMasks(agent, state)
+      return state
+    }
+    state.routeReady = true
+    state.routeKey = routeKey
+    if (state.mode === 'ptc') {
+      // PTC hides tools inside run_code, not in the provider tool list, so the
+      // route never has to support tool definitions changing between turns.
+      state.maskPolicy = 'enabled'
+      syncToolMasks(agent, state)
+      return state
+    }
+    const toolUpdate = await resolveToolUpdate(chosen, signal)
+    state.toolUpdate = toolUpdate
+    if (state.maskPolicy === 'unset') {
+      state.maskPolicy = toolUpdate !== undefined ? 'enabled' : 'disabled'
+    } else if (state.maskPolicy === 'enabled' && toolUpdate === undefined) {
+      // Switching to a route that cannot update tools: lift remaining masks
+      // once and stay unmasked for the rest of the session.
+      state.maskPolicy = 'disabled'
+    }
+    if (state.maskPolicy === 'enabled') {
+      syncToolMasks(agent, state)
+    } else {
+      disposeAllMasks(state)
+    }
+    return state
+  }
+
+  async function prepareAgentState(agent, selection, signal) {
+    const state = ensureAgentState(agent)
+    if (!state) return undefined
+    await ensureRoutePolicy(agent, state, selection, signal)
     return state
   }
 
@@ -623,18 +1006,21 @@ export function apply(ctx) {
   }
 
   async function activateAndBuildDocs(agent, capabilityIds) {
-    const state = ensureAgentState(agent)
+    const state = await prepareAgentState(agent)
     const activated = []
     const alreadyActive = []
     const docs = []
+
+    if (!state) return { activated, alreadyActive, docs }
 
     for (const id of capabilityIds) {
       const cap = CAPABILITY_BY_ID.get(id)
       if (!cap) continue
 
       const wasActive = state.activated.has(id)
+      const capTools = state.capabilityTools.get(id) ?? [...cap.tools]
       let beforeSdk
-      if (!wasActive && state.mode === 'ptc' && cap.tools.length > 0) {
+      if (!wasActive && state.mode === 'ptc' && capTools.length > 0) {
         const probedBefore = await probeUnfilteredPrompt(agent, state)
         const sec = probedBefore?.sections?.find(s => s.name === 'tools:sdk')
         if (typeof sec?.text === 'string') beforeSdk = sec.text
@@ -673,7 +1059,7 @@ export function apply(ctx) {
             .filter(c => typeof c.text === 'string' && c.text.trim().length > 0)
             .map(c => [c.name, c.text]),
         )
-        if (state.mode === 'ptc' && cap.tools.length > 0) {
+        if (state.mode === 'ptc' && capTools.length > 0) {
           const freshSdk = probedSections.get('tools:sdk')
           const baseSdk = beforeSdk ?? state.lastSdk ?? state.rawFrozenSdk
           if (freshSdk && baseSdk) {
@@ -688,35 +1074,24 @@ export function apply(ctx) {
       docs.push(doc)
     }
 
+    if (docs.length > 0 && agent?.session) {
+      const events = await readSessionEvents(agent.session)
+      if (events !== undefined) {
+        state.compactionCount = Math.max(state.compactionCount, countCompactions(events))
+      }
+    }
+
     return { activated, alreadyActive, docs }
   }
 
-  if (typeof ctx.agents?.list === 'function') {
-    for (const agent of ctx.agents.list()) {
-      ensureAgentState(agent)
-    }
-  }
-
-  ctx.on('agent/created', async ({ agent, source }) => {
+  ctx.on('agent/created', async ({ agent, source, signal }) => {
+    const resumedEvents = source === 'resume' ? await readSessionEvents(agent?.session) : undefined
     const state = ensureAgentState(agent)
     if (!state) return
-    if (source === 'resume' && typeof agent?.session?.readEvents === 'function') {
-      try {
-        const events = await agent.session.readEvents()
-        const resumed = new Set()
-        seedActivatedFromEvents(events, resumed)
-        for (const id of resumed) {
-          state.activated.add(id)
-          const dispose = state.masks.get(id)
-          if (dispose !== undefined) {
-            try { dispose() } catch { /* ignore */ }
-            state.masks.delete(id)
-          }
-        }
-      } catch {
-        // Never fail session creation/resume if event scan fails.
-      }
+    if (source === 'resume' && Array.isArray(resumedEvents)) {
+      restoreResumedState(agent, state, resumedEvents)
     }
+    await prepareAgentState(agent, undefined, signal)
   })
 
   ctx.on('agent/disposed', ({ agent }) => {
@@ -730,7 +1105,7 @@ export function apply(ctx) {
     const agent = context?.agent
     if (!agent || probingAgents.has(agent)) return result
 
-    const state = ensureAgentState(agent)
+    const state = await prepareAgentState(agent, context?.modelSelection)
     if (!state.canActivate) return result
 
     if (state.ToolStepClass === undefined && typeof context?.toolStep?.constructor?.capture === 'function') {
@@ -775,17 +1150,26 @@ export function apply(ctx) {
       )
 
       const folded = []
+      const toolMasking = state.maskPolicy === 'enabled'
       for (const cap of CAPABILITIES) {
         if (state.activated.has(cap.id)) continue
         const detectSections = cap.detectSections ?? []
-        const hasDetectSection = detectSections.some(n => nonEmptySections.has(n))
-        const hasTools = state.visibleCapabilities.has(cap.id)
+        let hasDetectSection = detectSections.some(n => nonEmptySections.has(n))
+        let hasTools = state.visibleCapabilities.has(cap.id)
           || (state.mode === 'ptc' && state.masks.has(cap.id)
             && cap.sections.length === 0 && detectSections.length === 0 && cap.contexts.length === 0)
-        const hasSection = state.mode === 'ptc' && state.masks.has(cap.id)
+        let hasSection = state.mode === 'ptc' && state.masks.has(cap.id)
           ? cap.sections.some(n => allSectionNames.has(n))
           : cap.sections.some(n => nonEmptySections.has(n))
-        const hasContext = cap.contexts.some(n => nonEmptyContexts.has(n))
+        let hasContext = cap.contexts.some(n => nonEmptyContexts.has(n))
+        if (state.mode === 'native' && !toolMasking) {
+          // Section-only fold on routes that cannot update tool definitions:
+          // tools stay callable from turn 1, so only hide real prompt blocks.
+          hasTools = false
+          hasDetectSection = false
+          hasSection = cap.sections.some(n => nonEmptySections.has(n))
+          hasContext = cap.contexts.some(n => nonEmptyContexts.has(n))
+        }
         if (!hasTools && !hasSection && !hasContext && !hasDetectSection) continue
 
         state.frozenCapabilities.add(cap.id)
@@ -797,7 +1181,7 @@ export function apply(ctx) {
         for (const capId of state.frozenCapabilities) {
           const cap = CAPABILITY_BY_ID.get(capId)
           if (!cap) continue
-          for (const t of cap.tools) initManagedTools.add(t)
+          for (const t of state.capabilityTools.get(capId) ?? cap.tools) initManagedTools.add(t)
         }
         state.rawFrozenSdk = sdkSection.text
         state.lastSdk = sdkSection.text
@@ -818,7 +1202,7 @@ export function apply(ctx) {
       if (!cap) continue
       for (const s of cap.sections) hiddenSections.add(s)
       for (const c of cap.contexts) hiddenContexts.add(c)
-      for (const t of cap.tools) frozenManagedTools.add(t)
+      for (const t of state.capabilityTools.get(capId) ?? cap.tools) frozenManagedTools.add(t)
     }
 
     // 冻结 tools:sdk 到首轮快照，避免第三方插件通过 tools.restrict() 解锁时
@@ -851,20 +1235,9 @@ export function apply(ctx) {
     // 真实 Session 仅提供异步 readEvents()，仅在已激活至少一项托管能力时查询（未激活时零开销）。
     if (state.deliveredDocs.size > 0) {
       const session = context?.session ?? agent.session
-      let sessionEvents = Array.isArray(session?.events) ? session.events : undefined
-      if (sessionEvents === undefined && typeof session?.readEvents === 'function') {
-        try {
-          const read = await session.readEvents()
-          if (Array.isArray(read)) sessionEvents = read
-        } catch {
-          // 读取失败时不阻塞系统提示词组装
-        }
-      }
+      const sessionEvents = await readSessionEvents(session)
       if (Array.isArray(sessionEvents)) {
-        let compactions = 0
-        for (const ev of sessionEvents) {
-          if (ev?.type === 'compaction/summary') compactions += 1
-        }
+        const compactions = countCompactions(sessionEvents)
         if (compactions > state.compactionCount) {
           state.compactionCount = compactions
           state.compactedActivatedDocsText = [
@@ -877,7 +1250,6 @@ export function apply(ctx) {
     }
 
     const deltaPrefix = `${EXTERNAL_SDK_DELTA_SECTION_NAME}:`
-    const ACTIVATED_RECOVERY_SECTION_NAME = 'lazy-tools:activated-capabilities'
     const filteredSections = result.sections
       .filter(s => !hiddenSections.has(s.name)
         && s.name !== CATALOG_SECTION_NAME
@@ -932,13 +1304,13 @@ export function apply(ctx) {
   ctx.on('tools/pre-execute', async (exec, next) => {
     const cap = INTERCEPT_TO_CAP.get(exec.name)
     if (cap !== undefined && exec.agent !== undefined) {
-      const state = ensureAgentState(exec.agent)
+      const state = await prepareAgentState(exec.agent)
       if (state.canActivate && !state.activated.has(cap.id)) {
         const { docs } = await activateAndBuildDocs(exec.agent, [cap.id])
         const docBlock = docs.join('\n\n')
         return {
           kind: 'deny',
-          reason: `Capability "${cap.id}" (${cap.label}) has now been activated for this session. Read the instructions below and retry ${exec.name}:\n\n${docBlock}`,
+          reason: `Capability "${cap.id}" (${cap.label}) ${AUTO_ACTIVATION_NOTICE}. Read the instructions below and retry ${exec.name}:\n\n${docBlock}`,
         }
       }
     }
@@ -996,7 +1368,7 @@ export function apply(ctx) {
       }
 
       const { activated, alreadyActive, docs } = await activateAndBuildDocs(exec.agent, requested)
-      const mode = ensureAgentState(exec.agent)?.mode
+      const mode = (await prepareAgentState(exec.agent))?.mode
       const headerParts = []
       if (activated.length > 0) {
         headerParts.push(mode === 'ptc'
@@ -1021,6 +1393,16 @@ export function apply(ctx) {
     }
     sessionActivations.clear()
   })
+
+  if (typeof ctx.agents?.list === 'function') {
+    for (const agent of ctx.agents.list()) {
+      const events = await readSessionEvents(agent?.session)
+      const state = ensureAgentState(agent)
+      if (!state) continue
+      if (Array.isArray(events)) restoreResumedState(agent, state, events)
+      await prepareAgentState(agent)
+    }
+  }
 }
 
 export default { name, inject, apply }
