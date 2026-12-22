@@ -75,7 +75,11 @@ function createHarness(options: HarnessOptions) {
   const registeredTools = new Map<string, {
     name: string
     parameters: Record<string, unknown>
-    output: { schema: Record<string, unknown>; render: (args: unknown, value: unknown) => Array<{ type: string; text: string }> }
+    output: {
+      schema: Record<string, unknown>
+      render: (args: unknown, value: unknown) => Array<{ type: string; text: string }>
+      presentationMeta?: (args: unknown, value: unknown) => unknown
+    }
     execute: (args: unknown, exec: { agent?: FakeAgent }) => Promise<unknown>
   }>()
   const liveAgents = new Map<string, FakeAgent>()
@@ -132,7 +136,11 @@ function createHarness(options: HarnessOptions) {
       register: (def: {
         name: string
         parameters: Record<string, unknown>
-        output: { schema: Record<string, unknown>; render: (args: unknown, value: unknown) => Array<{ type: string; text: string }> }
+        output: {
+          schema: Record<string, unknown>
+          render: (args: unknown, value: unknown) => Array<{ type: string; text: string }>
+          presentationMeta?: (args: unknown, value: unknown) => unknown
+        }
         execute: (args: unknown, exec: { agent?: FakeAgent }) => Promise<unknown>
       }) => {
         registeredTools.set(def.name, def)
@@ -391,6 +399,82 @@ describe('dsh-lazy-tools', () => {
     const turn3 = await h.assemblePrompt(agent, buildSections(h.visibleToolsOf(agent)))
     expect(turn3.sections).toEqual(turn1.sections)
     h.dispose()
+  })
+
+  it('delivers structured activation docs meta and prefers it over rendered text on restore', async () => {
+    const h = createHarness({ installedInheritedTools: ['schedule_create', 'pwsh'] })
+    const agent = await h.createAgent('s-meta-source')
+    const activation = await h.activator.execute({ capabilities: ['schedule'] }, { agent }) as {
+      docs: Array<{ id: string; text: string }>
+    }
+    expect(activation.docs).toHaveLength(1)
+    expect(activation.docs[0]!.id).toBe('schedule')
+    expect(activation.docs[0]!.text.startsWith('### Scheduled Tasks (`schedule`)')).toBe(true)
+    const meta = h.activator.output.presentationMeta!({ capabilities: ['schedule'] }, activation)
+    expect(meta).toEqual({ version: 1, docs: activation.docs })
+
+    const structuredDoc = '### Scheduled Tasks (`schedule`)\n\nFROM STRUCTURED META'
+    const hResume = createHarness({
+      installedInheritedTools: ['schedule_create', 'pwsh'],
+      sectionsProvider: visible => (visible.includes('schedule_create')
+        ? [{ name: 'tool:schedule', order: 2500, text: 'PROBE FALLBACK SHOULD NOT BE USED' }]
+        : []),
+    })
+    const resumed = await hResume.createAgent('s-meta-resume-native', {
+      source: 'resume',
+      readEvents: async () => [
+        {
+          type: 'tool/call',
+          data: { callId: 'c1', name: ACTIVATOR_TOOL_NAME, arguments: JSON.stringify({ capabilities: ['schedule'] }) },
+        },
+        {
+          type: 'tool/result',
+          data: {
+            meta: { version: 1, docs: [{ id: 'schedule', text: structuredDoc }] },
+            message: { toolCallId: 'c1', content: [{ type: 'text', text: 'Activated: schedule.' }] },
+          },
+        },
+      ],
+    })
+    const repeated = await hResume.activator.execute({ capabilities: ['schedule'] }, { agent: resumed }) as {
+      alreadyActive: string[]
+      message: string
+    }
+    expect(repeated.alreadyActive).toEqual(['schedule'])
+    expect(repeated.message).toContain('FROM STRUCTURED META')
+    expect(repeated.message).not.toContain('PROBE FALLBACK SHOULD NOT BE USED')
+
+    const hPtc = createHarness({
+      installedInheritedTools: ['schedule_create', 'pwsh'],
+      mode: 'ptc',
+    })
+    const ptcResumed = await hPtc.createAgent('s-meta-resume-ptc', {
+      source: 'resume',
+      readEvents: async () => [
+        {
+          type: 'tool/ptc-dispatch',
+          data: {
+            rootCallId: 'run',
+            parentCallId: 'run',
+            subCallId: 'run:ptc:1',
+            name: ACTIVATOR_TOOL_NAME,
+            arguments: { capabilities: ['schedule'] },
+            isError: false,
+            content: [{ type: 'text', text: 'Activated: schedule.' }],
+            meta: { version: 1, docs: [{ id: 'schedule', text: structuredDoc }] },
+          },
+        },
+      ],
+    })
+    const ptcRepeated = await hPtc.activator.execute({ capabilities: ['schedule'] }, { agent: ptcResumed }) as {
+      alreadyActive: string[]
+      message: string
+    }
+    expect(ptcRepeated.alreadyActive).toEqual(['schedule'])
+    expect(ptcRepeated.message).toContain('FROM STRUCTURED META')
+    h.dispose()
+    hResume.dispose()
+    hPtc.dispose()
   })
 
   it('does not inject catalog or restrict tools under locked-down presets like chat', async () => {
@@ -1018,6 +1102,61 @@ describe('dsh-lazy-tools', () => {
     expect(h.deniedOf(agent)).toEqual([])
     expect(assembled.sections.some(s => s.name === 'tool:schedule')).toBe(false)
     h.dispose()
+  })
+
+  it('writes a structured frozen-catalog manifest and prefers it over legacy markdown on resume', async () => {
+    const h = createHarness({
+      installedInheritedTools: ['schedule_create', 'webpage_touch', 'pwsh'],
+    })
+    const agent = await h.createAgent('s-catalog-manifest')
+    const initial = await h.assemblePrompt(agent, [
+      { name: 'tool:schedule', order: 2500, text: 'Schedule policy docs' },
+      { name: 'tool:browser', order: 2050, text: 'Browser docs' },
+    ])
+    const catalog = initial.sections.find(s => s.name === CATALOG_SECTION_NAME)!.text
+    expect(catalog).toContain('<!-- lazy-tools:catalog-manifest ')
+    expect(catalog).toContain('"capabilities":["schedule","browser"]')
+    h.dispose()
+
+    const manifestCatalog = [
+      '## On-Demand Capabilities',
+      '',
+      '- `schedule` (Scheduled Tasks): Schedule policy docs',
+      '<!-- lazy-tools:catalog-manifest {"version":1,"capabilities":["browser"]} -->',
+    ].join('\n')
+    const hResume = createHarness({
+      installedInheritedTools: ['schedule_create', 'webpage_touch', 'pwsh'],
+    })
+    const resumed = await hResume.createAgent('s-catalog-manifest-resume', {
+      source: 'resume',
+      readEvents: async () => [
+        {
+          type: 'system/message',
+          data: {
+            message: {
+              content: [{ type: 'text', text: manifestCatalog }],
+              source: {
+                kind: 'system-prompt',
+                sections: [
+                  { name: CATALOG_SECTION_NAME, order: 2600, state: 'active', contentIndex: 0 },
+                ],
+              },
+            },
+          },
+        },
+      ],
+    })
+    expect(hResume.deniedOf(resumed)).toContain('webpage_touch')
+    expect(hResume.deniedOf(resumed)).not.toContain('schedule_create')
+    expect(hResume.visibleToolsOf(resumed)).toContain('schedule_create')
+    const assembled = await hResume.assemblePrompt(resumed, [
+      { name: 'tool:schedule', order: 2500, text: 'Schedule policy docs' },
+      { name: 'tool:browser', order: 2050, text: 'Browser docs' },
+    ])
+    expect(assembled.sections.find(s => s.name === CATALOG_SECTION_NAME)!.text).toBe(manifestCatalog)
+    expect(assembled.sections.some(s => s.name === 'tool:schedule')).toBe(true)
+    expect(assembled.sections.some(s => s.name === 'tool:browser')).toBe(false)
+    hResume.dispose()
   })
 
   it('restores frozen PTC layout, delivered docs, and compaction recovery on resume', async () => {

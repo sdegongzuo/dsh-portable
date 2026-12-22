@@ -269,6 +269,9 @@ export const EXTERNAL_SDK_DELTA_SECTION_NAME = 'lazy-tools:external-sdk-delta'
 export const ACTIVATOR_TOOL_NAME = 'activate_capability'
 const ACTIVATED_RECOVERY_SECTION_NAME = 'lazy-tools:activated-capabilities'
 const AUTO_ACTIVATION_NOTICE = 'has now been activated for this session'
+const ACTIVATION_META_VERSION = 1
+const CATALOG_MANIFEST_PREFIX = '<!-- lazy-tools:catalog-manifest '
+const CATALOG_MANIFEST_SUFFIX = ' -->'
 
 /**
  * Extract only the newly inserted TypeScript declaration chunks between a base
@@ -528,13 +531,32 @@ function extractCapabilityDocsFromText(text, capabilityIds, docs) {
   }
 }
 
-function recordToolOutcome({ name, args, isError, error, text, activated, deliveredDocs }) {
+function activationDocsFromMeta(meta, capabilityIds, docs) {
+  const recorded = new Set()
+  if (!meta || typeof meta !== 'object' || meta.version !== ACTIVATION_META_VERSION || !Array.isArray(meta.docs)) {
+    return recorded
+  }
+  const allowed = new Set(capabilityIds)
+  for (const entry of meta.docs) {
+    if (!entry || typeof entry !== 'object') continue
+    const { id, text } = entry
+    if (typeof id !== 'string' || typeof text !== 'string' || text.length === 0) continue
+    if (!allowed.has(id) || !CAPABILITY_BY_ID.has(id)) continue
+    docs.set(id, text)
+    recorded.add(id)
+  }
+  return recorded
+}
+
+function recordToolOutcome({ name, args, isError, error, meta, text, activated, deliveredDocs }) {
   if (name === ACTIVATOR_TOOL_NAME) {
     const capabilityIds = parseActivationArguments(args)
     if (capabilityIds === undefined || capabilityIds.length === 0) return
     if (isError === true || error !== undefined) return
     for (const id of capabilityIds) activated.add(id)
-    extractCapabilityDocsFromText(text, capabilityIds, deliveredDocs)
+    const recorded = activationDocsFromMeta(meta, capabilityIds, deliveredDocs)
+    const remaining = capabilityIds.filter(id => !recorded.has(id))
+    if (remaining.length > 0) extractCapabilityDocsFromText(text, remaining, deliveredDocs)
     return
   }
   const interceptCap = INTERCEPT_TO_CAP.get(name)
@@ -542,7 +564,10 @@ function recordToolOutcome({ name, args, isError, error, text, activated, delive
   const marker = capabilityDocMarker(interceptCap)
   if (!text.includes(AUTO_ACTIVATION_NOTICE) && !text.includes(marker)) return
   activated.add(interceptCap.id)
-  extractCapabilityDocsFromText(text, [interceptCap.id], deliveredDocs)
+  const recorded = activationDocsFromMeta(meta, [interceptCap.id], deliveredDocs)
+  if (!recorded.has(interceptCap.id)) {
+    extractCapabilityDocsFromText(text, [interceptCap.id], deliveredDocs)
+  }
 }
 
 function deriveHistoryFromEvents(events, activated, deliveredDocs) {
@@ -571,6 +596,7 @@ function deriveHistoryFromEvents(events, activated, deliveredDocs) {
         args: call.args,
         isError: message?.isError,
         error: event.data?.error,
+        meta: event.data?.meta,
         text: eventMessageText(message),
         activated,
         deliveredDocs,
@@ -588,6 +614,7 @@ function deriveHistoryFromEvents(events, activated, deliveredDocs) {
         args: data.arguments,
         isError: data.isError,
         error: data.error,
+        meta: data.meta,
         text: contentText(data.content),
         activated,
         deliveredDocs,
@@ -663,6 +690,22 @@ function committedSectionsFromEvents(events) {
 function capabilityIdsFromCatalog(catalogText) {
   const ids = new Set()
   if (typeof catalogText !== 'string') return ids
+  for (const line of catalogText.split('\n')) {
+    if (!line.startsWith(CATALOG_MANIFEST_PREFIX) || !line.endsWith(CATALOG_MANIFEST_SUFFIX)) continue
+    const payload = line.slice(CATALOG_MANIFEST_PREFIX.length, -CATALOG_MANIFEST_SUFFIX.length)
+    try {
+      const parsed = JSON.parse(payload)
+      if (!parsed || typeof parsed !== 'object' || parsed.version !== ACTIVATION_META_VERSION || !Array.isArray(parsed.capabilities)) {
+        continue
+      }
+      for (const id of parsed.capabilities) {
+        if (typeof id === 'string' && CAPABILITY_BY_ID.has(id)) ids.add(id)
+      }
+      return ids
+    } catch {
+      // Malformed manifest falls back to the legacy Markdown bullet scan below.
+    }
+  }
   const pattern = /^-\s+`([A-Za-z0-9_]+)`/gm
   let match
   while ((match = pattern.exec(catalogText)) !== null) {
@@ -724,6 +767,13 @@ function renderCatalog(foldedCapabilities, visibleTools = new Set()) {
     }
     lines.push(`- \`${cap.id}\` (${cap.label}): ${cap.summary}`)
   }
+  lines.push(
+    '',
+    `${CATALOG_MANIFEST_PREFIX}${JSON.stringify({
+      version: ACTIVATION_META_VERSION,
+      capabilities: foldedCapabilities.map(cap => cap.id),
+    })}${CATALOG_MANIFEST_SUFFIX}`,
+  )
   return lines.join('\n')
 }
 
@@ -1063,7 +1113,7 @@ export async function apply(ctx) {
         alreadyActive.push(id)
         const cached = state.deliveredDocs.get(id)
         if (cached) {
-          docs.push(cached)
+          docs.push({ id, text: cached })
           continue
         }
       } else {
@@ -1104,7 +1154,7 @@ export async function apply(ctx) {
 
       const doc = buildCapabilityDoc(cap, state, probedSections, probedContexts, sdkDelta)
       state.deliveredDocs.set(id, doc)
-      docs.push(doc)
+      docs.push({ id, text: doc })
     }
 
     if (docs.length > 0 && agent?.session) {
@@ -1350,9 +1400,9 @@ export async function apply(ctx) {
     if (cap !== undefined && exec.agent !== undefined) {
       const state = await prepareAgentState(exec.agent)
       if (state.canActivate && !state.activated.has(cap.id)) {
-        const { docs } = await activateAndBuildDocs(exec.agent, [cap.id])
-        const docBlock = docs.join('\n\n')
-        return {
+      const { docs } = await activateAndBuildDocs(exec.agent, [cap.id])
+      const docBlock = docs.map(entry => entry.text).join('\n\n')
+      return {
           kind: 'deny',
           reason: `Capability "${cap.id}" (${cap.label}) ${AUTO_ACTIVATION_NOTICE}. Read the instructions below and retry ${exec.name}:\n\n${docBlock}`,
         }
@@ -1389,11 +1439,32 @@ export async function apply(ctx) {
           activated: { type: 'array', items: { type: 'string' } },
           alreadyActive: { type: 'array', items: { type: 'string' } },
           message: { type: 'string' },
+          docs: {
+            type: 'array',
+            items: {
+              type: 'object',
+              additionalProperties: false,
+              properties: {
+                id: { type: 'string' },
+                text: { type: 'string' },
+              },
+              required: ['id', 'text'],
+            },
+          },
         },
-        required: ['activated', 'alreadyActive', 'message'],
+        required: ['activated', 'alreadyActive', 'message', 'docs'],
       },
       render(_args, value) {
         return [{ type: 'text', text: value.message }]
+      },
+      presentationMeta(_args, value) {
+        const docs = Array.isArray(value?.docs)
+          ? value.docs
+            .filter(entry => entry !== null && typeof entry === 'object'
+              && typeof entry.id === 'string' && typeof entry.text === 'string')
+            .map(entry => ({ id: entry.id, text: entry.text }))
+          : []
+        return { version: ACTIVATION_META_VERSION, docs }
       },
     },
     async execute(args, exec) {
@@ -1422,11 +1493,12 @@ export async function apply(ctx) {
       if (alreadyActive.length > 0) {
         headerParts.push(`Already active (re-sending docs): ${alreadyActive.join(', ')}.`)
       }
-      const message = [headerParts.join(' '), ...docs].filter(Boolean).join('\n\n')
+      const message = [headerParts.join(' '), ...docs.map(entry => entry.text)].filter(Boolean).join('\n\n')
       return {
         activated,
         alreadyActive,
         message,
+        docs,
       }
     },
   })
