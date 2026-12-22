@@ -5,7 +5,7 @@ import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { pluginRoot } from './local-env.mjs'
 import { readRuntimeDescriptor } from './desktop-runtime.mjs'
-import { pluginFileSpec, pluginTarballName } from './plugin-registration.mjs'
+import { pluginFileSpec, pluginTarballName, stageLocalVendoredPluginTarballs, vendoredPluginDependencySpec } from './plugin-registration.mjs'
 import { planSlimAppCopy } from './slim-portable-app.mjs'
 import { verifyDesktopBuildIdentity } from './desktop-build-identity.mjs'
 import { writeProfileExemptions } from './vendor-compatibility.mjs'
@@ -87,14 +87,21 @@ try {
   // 理由（2026-11-19 实测）：本插件是本地包、从未发布到 registry；宿主 install_bundle 就是
   // profile 里的 `pnpm add <spec>`，会全量解析 dependencies —— 精确版本登记会让任何一次
   // install_bundle 对 registry 404。file: 相对路径（相对 profile 目录）让解析永远有本地
-  // 事实来源，且整个便携目录搬走后仍有效。 vendored 第三方插件都在 npm 上，保持精确版本。
+  // 事实来源，且整个便携目录搬走后仍有效。随包第三方插件里未发布 npm 的（manifest 无 source）
+  // 同样复制 tarball 并登记 file:；npm 官方包保持精确版本。
   const pluginSpec = pluginFileSpec(pkg.name, version)
   mkdirSync(join(stage, 'vendor'), { recursive: true })
   cpSync(pluginTgz, join(stage, 'vendor', tarballName))
+  const stagedVendoredTarballs = stageLocalVendoredPluginTarballs({
+    plugins: vendor.plugins, stageDir: stage, sourceDir: join(ROOT, 'vendor', 'plugins'),
+  })
+  for (const staged of stagedVendoredTarballs) {
+    console.log(`+ vendor/${staged.tarball}（${staged.name} file: 登记的事实来源）`)
+  }
   const lazyTools = stageLazyToolsPlugin({ stageDir: stage, profileDir: profile })
   writeFileSync(join(profile, 'package.json'), JSON.stringify({
     name: '@deepseek-ai/dsh-desktop-runtime', private: true, version: '0.0.0',
-    dependencies: { [pkg.name]: pluginSpec, [lazyTools.name]: lazyTools.spec, ...Object.fromEntries(vendor.plugins.map(p => [p.name, p.version])) },
+    dependencies: { [pkg.name]: pluginSpec, [lazyTools.name]: lazyTools.spec, ...Object.fromEntries(vendor.plugins.map(p => [p.name, vendoredPluginDependencySpec(p)])) },
     dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', pkg.name, ...vendor.plugins.map(p => p.name), ...FACTORY_EXPERIMENTAL_BUNDLES, lazyTools.name] } },
   }, null, 2) + '\n')
   writeFileSync(join(profile, 'pnpm-workspace.yaml'), 'nodeLinker: hoisted\nautoInstallPeers: false\nstrictDepBuilds: true\n')

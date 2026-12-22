@@ -33,6 +33,7 @@ const localPaths = await import(new URL('../scripts/local-env.mjs', import.meta.
 }
 const registration = await import(new URL('../scripts/plugin-registration.mjs', import.meta.url).href) as {
   pluginFileSpec(pluginName: string, version: string): string
+  pluginFileSpecForTarball(tarballName: string): string
   pluginTarballName(pluginName: string, version: string): string
 }
 const testRoot = join(localPaths.buildRoot(), 'desktop-package-test-evidence')
@@ -48,6 +49,7 @@ function fixture(skipAsset?: string) {
   mkdirSync(join(lib, 'fake-llm'), { recursive: true })
   for (const name of ['index.js', 'client.js']) writeFileSync(join(lib, name), `// ${name}\n`)
   for (const name of ['host.cjs', 'child-environment.cjs', 'action-overlay.cjs', 'action-overlay.html', 'tabbar.html', 'tabbar-preload.cjs',
+    'browser-history.cjs', 'history-controller.cjs', 'history-panel.html', 'url-suggest.html',
     'video-download-config.cjs', 'video-download-history.cjs', 'video-download-manager.cjs', 'video-download-panel.html', 'video-download-runner.cjs', 'video-download-target.cjs']) {
     if (name === skipAsset) continue
     writeFileSync(join(lib, 'browser-electron', name), `测试资产 ${name}`)
@@ -226,6 +228,14 @@ describe('每次发布的完整便携包', () => {
     const lazySpec = registration.pluginFileSpec('dsh-lazy-tools', '0.1.0')
     expect(zip.profile.dependencies['dsh-lazy-tools']).toBe(lazySpec)
     expect(zip.names).toContain('vendor/dsh-lazy-tools-0.1.0.tgz')
+    // 未发布 npm 的随包第三方插件同样走 file: 指向包根 tarball，否则更新其它插件时 pnpm 全量解析会 404。
+    for (const name of ['@sdegongzuo/dsh-rtk', 'dsh-elevate-plugin']) {
+      const plugin = vendorManifest.plugins.find((item: { name: string }) => item.name === name)
+      const localSpec = registration.pluginFileSpecForTarball(plugin.tarball)
+      expect(zip.profile.dependencies[name]).toBe(localSpec)
+      expect(zip.names).toContain(`vendor/${plugin.tarball}`)
+      expect(posix.normalize(posix.join('home/profiles/desktop', localSpec.slice('file:'.length)))).toBe(`vendor/${plugin.tarball}`)
+    }
     expect(zip.names).toContain('home/profiles/desktop/node_modules/dsh-lazy-tools/lib/index.js')
     expect(zip.names).toContain('home/profiles/desktop/node_modules/dsh-lazy-tools/cordis.patch.yml')
     const shipped = spawnSync('python', ['-c',

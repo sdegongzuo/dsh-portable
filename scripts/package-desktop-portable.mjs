@@ -57,7 +57,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, r
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { buildRoot, pluginRoot } from './local-env.mjs'
-import { pluginFileSpec, pluginTarballName } from './plugin-registration.mjs'
+import { pluginFileSpec, pluginTarballName, stageLocalVendoredPluginTarballs, vendoredPluginDependencySpec } from './plugin-registration.mjs'
 import { readRuntimeDescriptor } from './desktop-runtime.mjs'
 import { desktopReleaseVersion } from './desktop-release-version.mjs'
 import { verifyDesktopBuildIdentity } from './desktop-build-identity.mjs'
@@ -142,7 +142,7 @@ function readVendoredPlugins() {
     process.exit(1)
   }
   const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'))
-  return manifest.plugins.map((plugin) => ({ name: plugin.name, version: plugin.version }))
+  return manifest.plugins
 }
 
 const args = process.argv.slice(2)
@@ -646,10 +646,17 @@ console.log(`  + vendor/${tarballName}（出厂 file: 登记的事实来源）`)
 //    `pnpm add <spec>`，会全量解析 dependencies —— 精确版本登记让任何一次 install_bundle
 //    都对 registry.npmjs.org/dsh-webops-plugin 404。file: 相对路径（相对 profile 目录）
 //    让解析永远有本地事实来源，整个便携目录搬走后也不失配。
-//    vendored 第三方插件都在 npm 上，保持精确版本登记。
+//    随包第三方插件里，本地源码打包、未发布 npm 的（manifest 无 source、带 sourceCommit）同样
+//    用 file: 指向包根 tarball，否则更新任一其它插件时全量解析会 404；npm 官方包保持精确版本。
 const profileDir = join(STAGE, 'home', 'profiles', 'desktop')
 mkdirSync(profileDir, { recursive: true })
 const vendoredPlugins = readVendoredPlugins()
+const stagedVendoredTarballs = stageLocalVendoredPluginTarballs({
+  plugins: vendoredPlugins, stageDir: STAGE, sourceDir: join(ROOT, 'vendor', 'plugins'),
+})
+for (const staged of stagedVendoredTarballs) {
+  console.log(`  + vendor/${staged.tarball}（${staged.name} file: 登记的事实来源）`)
+}
 const lazyTools = readLazyToolsMeta()
 writeFileSync(
   join(profileDir, 'package.json'),
@@ -658,13 +665,12 @@ writeFileSync(
       name: PROJECT_NAME,
       private: true,
       version: '0.0.0',
-      // 本插件与内置 dsh-lazy-tools：file: 相对路径指向包内 tarball（理由见上方第 2 节注释）；
-      // vendored 第三方插件：精确版本（vendor manifest 里的 version 就是精确版本，
-      // 直接派生，不在这里手写第二份）。
+      // 本插件、内置 dsh-lazy-tools 与未发布 npm 的随包插件：file: 相对路径指向包内 tarball；
+      // npm 官方随包插件：精确版本（由 manifest 登记派生，不在这里手写第二份）。
       dependencies: {
         [pluginName]: pluginFileSpec(pluginName, pluginVersion),
         [lazyTools.name]: lazyTools.spec,
-        ...Object.fromEntries(vendoredPlugins.map((plugin) => [plugin.name, plugin.version])),
+        ...Object.fromEntries(vendoredPlugins.map((plugin) => [plugin.name, vendoredPluginDependencySpec(plugin)])),
       },
       // bundles 必须以前两个内置 bundle 开头（project-manager.ts:169），本插件与
       // vendored 插件按登记顺序追加在后（better-sidebar 的防双挂载守卫只看得见

@@ -98,7 +98,7 @@ import { materializeRuntimeDir } from './desktop-runtime.mjs'
 import { harnessRoot } from './local-env.mjs'
 import { fetchHostPath, startPackagedDesktopHost } from './run-packaged-host.mjs'
 import { verifyMaterializedRuntime } from './vendored-runtime-lock.mjs'
-import { checkPluginRegistration } from './plugin-registration.mjs'
+import { checkPluginRegistration, checkVendoredPluginRegistrations } from './plugin-registration.mjs'
 import { readLazyToolsMeta } from './lazy-tools-bundle.mjs'
 import { verifyPortableLauncher } from './portable-launcher.mjs'
 import { assertRuntimeInventory, compareRuntimeInventory, CUA_WINDOWS_RUNTIME_LOG } from './portable-runtime-integrity.mjs'
@@ -348,6 +348,9 @@ if (existsSync(profileDir)) {
   check(activePlugins.includes(lazyTools.name), `内置按需加载插件在 activePlugins 里：${lazyTools.name}`)
   const lazyReg = checkPluginRegistration({ root: packageRoot, pluginName: lazyTools.name, version: lazyTools.version, profileManifest: manifest, profileDir })
   for (const problem of lazyReg.problems) check(false, problem)
+  for (const problem of checkVendoredPluginRegistrations({ root: packageRoot, plugins: vendoredPlugins, profileManifest: manifest, profileDir })) {
+    check(false, problem)
+  }
   for (const name of vendoredNames) {
     check(activePlugins.includes(name), `随包第三方插件在 activePlugins 里：${name}`)
   }
@@ -398,6 +401,9 @@ if (existsSync(profileDir)) {
     for (const name of vendoredNames) {
       check(after.dependencies?.[name] !== undefined, `applyRelease 之后随包第三方插件仍在 dependencies 里：${name}`)
       check((after.dsh?.profile?.bundles ?? []).includes(name), `applyRelease 之后随包第三方插件仍在 bundles 里：${name}`)
+    }
+    for (const problem of checkVendoredPluginRegistrations({ root: packageRoot, plugins: vendoredPlugins, profileManifest: after, profileDir })) {
+      check(false, `applyRelease 之后：${problem}`)
     }
 
     const pluginDirInCopy = join(workProfileDir, 'node_modules', 'dsh-webops-plugin')

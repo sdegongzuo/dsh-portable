@@ -12,7 +12,7 @@
  */
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, readFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
 /** profile 目录（`<包根>/home/profiles/desktop`）上三级回到包根，所以相对路径固定是这一段。 */
@@ -22,13 +22,92 @@ export function pluginTarballName(pluginName, version) {
   return `${pluginName}-${version}.tgz`
 }
 
+/** 指向包根 `vendor/<tarballName>` 的 file: 登记。tarball 名必须不带目录分隔符。 */
+export function pluginFileSpecForTarball(tarballName) {
+  if (typeof tarballName !== 'string' || tarballName === '' || /[\\/]/u.test(tarballName)) {
+    throw Error(`插件 tarball 名必须是单个文件名：${String(tarballName)}`)
+  }
+  return `${SPEC_PREFIX}${tarballName}`
+}
+
 export function pluginFileSpec(pluginName, version) {
-  return `${SPEC_PREFIX}${pluginTarballName(pluginName, version)}`
+  return pluginFileSpecForTarball(pluginTarballName(pluginName, version))
 }
 
 /** 登记值是否是「本插件指向包内 tarball」的 file: 写法（不校验文件是否真的存在）。 */
 export function isPluginFileSpec(spec, pluginName, version) {
   return spec === pluginFileSpec(pluginName, version)
+}
+
+/**
+ * 随包第三方插件是否本地源码打包、未发布到 npm：manifest 里只有 sourceCommit、没有 source。
+ * 这类插件必须以 file: 指向包内 tarball；精确版本会让 profile 的任意一次 pnpm 解析 404。
+ */
+export function isLocalVendoredPlugin(plugin) {
+  return plugin?.source === undefined
+}
+
+/** 随包第三方插件在出厂 profile 里的 dependencies 登记值。 */
+export function vendoredPluginDependencySpec(plugin) {
+  if (isLocalVendoredPlugin(plugin)) {
+    if (typeof plugin?.tarball !== 'string' || plugin.tarball === '') {
+      throw Error(`本地随包插件缺 manifest.tarball：${String(plugin?.name)}`)
+    }
+    return pluginFileSpecForTarball(plugin.tarball)
+  }
+  return plugin.version
+}
+
+/**
+ * 把本地随包插件（未发布 npm）的不可变 tarball 复制到 `<stage>/vendor/`，
+ * 供出厂 profile 的 file: 登记解析；npm 官方包不复制。
+ */
+export function stageLocalVendoredPluginTarballs({ plugins, stageDir, sourceDir }) {
+  const staged = []
+  for (const plugin of plugins) {
+    if (!isLocalVendoredPlugin(plugin)) continue
+    const src = join(sourceDir, plugin.tarball)
+    if (!existsSync(src)) {
+      throw Error(`vendor 缺本地随包插件 tarball：${plugin.tarball}（${plugin.name}）`)
+    }
+    const vendorDir = join(stageDir, 'vendor')
+    mkdirSync(vendorDir, { recursive: true })
+    copyFileSync(src, join(vendorDir, plugin.tarball))
+    staged.push({ name: plugin.name, tarball: plugin.tarball, spec: vendoredPluginDependencySpec(plugin) })
+  }
+  return staged
+}
+
+/**
+ * 校验随包第三方插件的 profile 登记与包内 tarball 自洽。
+ * 返回 problems 数组，由调用方决定 fail-fast 或累计报告。
+ */
+export function checkVendoredPluginRegistrations({ root, plugins, profileManifest, profileDir: explicitProfileDir }) {
+  const problems = []
+  const profileDir = explicitProfileDir ?? join(root, 'home', 'profiles', 'desktop')
+  for (const plugin of plugins) {
+    const registered = profileManifest?.dependencies?.[plugin.name]
+    const expected = vendoredPluginDependencySpec(plugin)
+    if (registered !== expected) {
+      problems.push(`随包第三方插件 ${plugin.name} 登记必须是 ${expected}（实际：${String(registered)}）`)
+      continue
+    }
+    if (!isLocalVendoredPlugin(plugin)) continue
+    const tarballPath = join(root, 'vendor', plugin.tarball)
+    if (!existsSync(tarballPath)) {
+      problems.push(`出厂包缺少本地随包插件 tarball：vendor/${plugin.tarball}（${plugin.name}）`)
+      continue
+    }
+    const resolved = resolve(profileDir, registered.slice('file:'.length))
+    if (resolved !== resolve(tarballPath)) {
+      problems.push(`本地随包插件 ${plugin.name} 的登记路径没指到包内 tarball：解析为 ${resolved}，实际应为 ${resolve(tarballPath)}`)
+    }
+    const actual = 'sha512-' + createHash('sha512').update(readFileSync(tarballPath)).digest('base64')
+    if (actual !== plugin.integrity) {
+      problems.push(`本地随包插件 tarball 与 manifest.integrity 不一致：${plugin.name}（vendor/${plugin.tarball}）`)
+    }
+  }
+  return problems
 }
 
 /**

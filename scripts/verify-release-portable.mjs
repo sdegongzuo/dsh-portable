@@ -9,7 +9,7 @@ import { fetchHostPath, startPackagedDesktopHost } from './run-packaged-host.mjs
 import { assertDesktopBuildIdentity } from './desktop-build-identity.mjs'
 import { verifyMaterializedRuntime } from './vendored-runtime-lock.mjs'
 import { COMPATIBILITY_FILE, loadHostCompatibility } from './vendor-compatibility.mjs'
-import { checkPluginRegistration } from './plugin-registration.mjs'
+import { checkPluginRegistration, checkVendoredPluginRegistrations } from './plugin-registration.mjs'
 import { readLazyToolsMeta } from './lazy-tools-bundle.mjs'
 import { verifyPortableLauncher } from './portable-launcher.mjs'
 
@@ -56,6 +56,7 @@ const lazyRegistration = checkPluginRegistration({ root: dir, pluginName: lazyTo
 for (const problem of lazyRegistration.problems) assert(false, problem)
 const bundles = profileManifest.dsh.profile.bundles
 const vendor = json(join(ROOT, 'vendor/plugins/manifest.json')).plugins
+for (const problem of checkVendoredPluginRegistrations({ root: dir, plugins: vendor, profileManifest })) assert(false, problem)
 for (const plugin of [{ name: pkg.name, version: pkg.version }, { name: lazyTools.name, version: lazyTools.version }, ...vendor]) {
   const installed = join(profile, 'node_modules', plugin.name)
   assert(json(join(installed, 'package.json')).version === plugin.version, `插件版本不一致：${plugin.name}`)

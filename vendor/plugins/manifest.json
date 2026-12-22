@@ -3,13 +3,13 @@
   "plugins": [
     {
       "name": "dsh-context",
-      "version": "0.97.0",
+      "version": "0.99.0",
       "client": true,
-      "tarball": "dsh-context-0.97.0.tgz",
-      "integrity": "sha512-cCX4vHe2SFwi/TBVKYkaEs0NWjwxS4qGXV88r04jWX/xF1mQ+ecuwGaAu+RXfoKCTBvsalan+XrPeoX7kKeJ/Q==",
-      "source": "https://registry.npmjs.org/dsh-context/-/dsh-context-0.97.0.tgz",
+      "tarball": "dsh-context-0.99.0.tgz",
+      "integrity": "sha512-ktP2UOdIUiAag5juzYxt236ZsH/NQGjKtL4OpWhTQIBuzPQ0Cfm8+BCHgvaYj/f4zbNYMzQh9AjlnRacw5/uEA==",
+      "source": "https://registry.npmjs.org/dsh-context/-/dsh-context-0.99.0.tgz",
       "repo": "https://github.com/bowenliang123/dsh-context",
-      "portableNote": "Context 上下文面板与 /context 命令。0.97.0 的 dependencies 仍只有 zod ^4.6.6（随包 4.6.7 满足）；lib/index.js 的宿主包只有 @deepseek-ai/dsh-session 与 @deepseek-ai/schemastery，都是 peer。engines.dsh 含 >=0.3.0-rc.2，宿主 0.3.0-rc.4 落在该段内，免豁免。",
+      "portableNote": "Context 上下文面板与 /context 命令。0.99.0 的 dependencies 仍只有 zod ^4.6.6（随包 4.6.7 满足）；lib/index.js 的宿主包只有 @deepseek-ai/dsh-session 与 @deepseek-ai/schemastery，都是 peer。engines.dsh 含 >=0.3.0-rc.2，宿主 0.3.0-rc.4 落在该段内，免豁免。",
       "runtimeDependencies": [
         "zod"
       ]
@@ -30,25 +30,25 @@
     },
     {
       "name": "dsh-connect-workbuddy",
-      "version": "5.41.0",
+      "version": "5.43.0",
       "client": true,
-      "tarball": "dsh-connect-workbuddy-5.41.0.tgz",
-      "integrity": "sha512-FGH1j0CmCtKVBoqI29M5NcGdQAZbunwCJO942mJ6/c/CnrLHUPRjj+msyggiF1oQl22k9hny1xWn9QOI2GEkTA==",
-      "source": "https://registry.npmjs.org/dsh-connect-workbuddy/-/dsh-connect-workbuddy-5.41.0.tgz",
+      "tarball": "dsh-connect-workbuddy-5.43.0.tgz",
+      "integrity": "sha512-VHTiDLyAgtxbCcMa9GhoC3jzUNJy/w1X267VCwAYMLESR+sO5hd3kkhsKJ0YQ7mTb8PGNXUlQ7qSkvOXqVknfQ==",
+      "source": "https://registry.npmjs.org/dsh-connect-workbuddy/-/dsh-connect-workbuddy-5.43.0.tgz",
       "repo": "https://github.com/dingminhua/dsh-connect-workbuddy",
-      "portableNote": "WorkBuddy 模型连接。5.41.0 把 engines.dsh 与 @deepseek-ai/dsh-* peer 的上界从 <0.3.0-0 放宽到 <0.4.0-0，宿主 0.3.0-rc.4 直接满足，不再为这一层写 compatibility.json 豁免。pi-ai peer 仍是 >=0.85.0 <0.88.0 || >=1.0.0-0 <2.0.0，隔离锁里的 1.3.0 继续满足，锁不重建。包本身没有 dependencies。workbuddy-context-300k-v1 四处判据在 5.41.0 上仍各命中一处，物化时直接套用。",
+      "portableNote": "WorkBuddy 模型连接。5.43.0 的 engines.dsh 为 >=0.1.7-rc.1 <0.4.0-0、@deepseek-ai/dsh-* peer 上界仍为 <0.4.0-0，宿主 0.3.0-rc.4 直接满足，免 compatibility.json 豁免。pi-ai peer 仍是 >=0.85.0 <0.88.0 || >=1.0.0-0 <2.0.0，隔离锁里的 1.3.0 继续满足，锁不重建。包本身没有 dependencies。workbuddy-context-300k-v1 四处判据在 5.43.0 上仍各命中一处，物化时直接套用。",
       "uiCompatibility": "workbuddy-context-300k-v1",
       "runtimeLock": "workbuddy-runtime.lock.json"
     },
     {
       "name": "ds-harness-remote",
-      "version": "0.6.11",
+      "version": "0.6.12",
       "client": true,
-      "tarball": "ds-harness-remote-0.6.11.tgz",
-      "integrity": "sha512-WBwP+SpYZGESsQrFNYSvRJKViGHhOIuFwTWY1pVaiep0DOFncc1zW/wLqsJ4K6OW9al6vsloY6IHXD2pFFpdqA==",
-      "source": "https://registry.npmjs.org/ds-harness-remote/-/ds-harness-remote-0.6.11.tgz",
+      "tarball": "ds-harness-remote-0.6.12.tgz",
+      "integrity": "sha512-x8+pLVI8o/rP9kNGhQN5/gsqhRZOyC+dEUTzKtfX9uX/QJ8Yn8bEJm1OsYdt9PFxTat4AbTURcw2v5Eo3Lp69g==",
+      "source": "https://registry.npmjs.org/ds-harness-remote/-/ds-harness-remote-0.6.12.tgz",
       "repo": "https://github.com/liguobao/ds-harness-remote",
-      "portableNote": "P2P 远程访问。dist 已把 qrcode、zod、ws、xterm、schemastery 打进 bundle，运行时只外置 require('@roamhq/wrtc')。Windows x64 便携包同时带上 @roamhq/wrtc-win32-x64，binding.js 按平台包名解析，不跑安装脚本。没有 engines.dsh；@deepseek-ai/dsh-* peer 含 >=0.3.0-alpha.1，cordis 为 >=4.0.1 <5。",
+      "portableNote": "P2P 远程访问。0.6.12 的 dist 仍把 qrcode、zod、ws、xterm、schemastery 打进 bundle，运行时只外置 require('@roamhq/wrtc')；optionalDependencies 仍为 @roamhq/wrtc 0.10.0。Windows x64 便携包同时带上 @roamhq/wrtc-win32-x64，binding.js 按平台包名解析，不跑安装脚本。没有 engines.dsh；@deepseek-ai/dsh-* peer 含 >=0.3.0-alpha.1，cordis 为 >=4.0.1 <5。",
       "runtimeDependencies": [
         "@roamhq/wrtc",
         "@roamhq/wrtc-win32-x64"
@@ -82,13 +82,13 @@
     },
     {
       "name": "meow-memory",
-      "version": "0.35.0",
+      "version": "0.37.0",
       "client": true,
-      "tarball": "meow-memory-0.35.0.tgz",
-      "integrity": "sha512-bxeR1PAHaEzZDhnj6HIReRzGneTpBoMbcyyI5XayaWbfK/YwX4qSlEFpbIxJbBpMpBFbF7OC8I+48GRZzghnCg==",
-      "source": "https://registry.npmjs.org/meow-memory/-/meow-memory-0.35.0.tgz",
+      "tarball": "meow-memory-0.37.0.tgz",
+      "integrity": "sha512-B3pPCN3F1T0xQVspI7DphFVlRhP2gw/SrpTM701veQqMKY9g2KzRmFGJU60FUgsyyy5IeiIr2/jDU9HhvYK5fQ==",
+      "source": "https://registry.npmjs.org/meow-memory/-/meow-memory-0.37.0.tgz",
       "repo": "https://github.com/Phant0Meow/dsh-meow-memory",
-      "portableNote": "跨会话项目记忆。生产 profile 把它写在 dependencies 里，但没有放进 bundles。随包按其它预装插件同样启用。无 dependencies；peer 是 schemastery ^3.18.1 与可选的 dsh-llm *。",
+      "portableNote": "跨会话项目记忆。0.37.0 无 dependencies；peer 是 schemastery ^3.18.1 与可选的 dsh-llm *。生产 profile 把它写在 dependencies 里，但没有放进 bundles；随包按其它预装插件同样启用。",
       "runtimeDependencies": []
     },
     {
