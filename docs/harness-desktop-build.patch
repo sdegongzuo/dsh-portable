@@ -1,5 +1,5 @@
 diff --git a/apps/desktop/README.md b/apps/desktop/README.md
-index 640d249191..7a5c6b8ac5 100644
+index 640d2491914..7a5c6b8ac5e 100644
 --- a/apps/desktop/README.md
 +++ b/apps/desktop/README.md
 @@ -6,6 +6,8 @@ description: "Desktop runs the Harness workspace in a native application. This r
@@ -12,7 +12,7 @@ index 640d249191..7a5c6b8ac5 100644
  
  Desktop runs the Harness workspace in a native application. This reference covers application behavior, development and integration; the packaging, Windows signing and publication guides own build and release operations.
 diff --git a/apps/desktop/README.zh.md b/apps/desktop/README.zh.md
-index cd084c84a9..98f31eb7ac 100644
+index cd084c84a9a..98f31eb7ac1 100644
 --- a/apps/desktop/README.zh.md
 +++ b/apps/desktop/README.zh.md
 @@ -6,6 +6,8 @@ description: "Desktop 在原生应用中运行 Harness 工作区。本参考文
@@ -25,7 +25,7 @@ index cd084c84a9..98f31eb7ac 100644
  
  Desktop 在原生应用中运行 Harness 工作区。本参考文档说明应用行为、开发与集成；打包、Windows 签名和发布指南分别维护构建与发布操作。
 diff --git a/apps/desktop/scripts/electron-builder-config.mjs b/apps/desktop/scripts/electron-builder-config.mjs
-index 8061e5493e..fe33539d96 100644
+index 8061e5493ee..fe33539d966 100644
 --- a/apps/desktop/scripts/electron-builder-config.mjs
 +++ b/apps/desktop/scripts/electron-builder-config.mjs
 @@ -164,13 +164,17 @@ export function createElectronBuilderConfig(
@@ -50,7 +50,7 @@ index 8061e5493e..fe33539d96 100644
        // Windows tray bitmaps; macOS keeps the Dock and ships no menu bar icon.
        ...(packagesWindows ? [{ from: fileURLToPath(new URL('../resources/tray-windows.ico', import.meta.url)), to: 'tray.ico' }] : []),
 diff --git a/apps/desktop/scripts/prepare-dsh.ts b/apps/desktop/scripts/prepare-dsh.ts
-index f1acddb8a8..04d042ce91 100644
+index f1acddb8a8d..04d042ce918 100644
 --- a/apps/desktop/scripts/prepare-dsh.ts
 +++ b/apps/desktop/scripts/prepare-dsh.ts
 @@ -6,7 +6,7 @@ import { spawn } from 'node:child_process'
@@ -184,7 +184,7 @@ index f1acddb8a8..04d042ce91 100644
      const targetName = resolveDesktopBuildTarget()
      const target = desktopTargetPlatform(targetName)
 diff --git a/apps/desktop/scripts/smoke-packaged-runtime.ts b/apps/desktop/scripts/smoke-packaged-runtime.ts
-index 53c7a277d1..bbe7405da9 100644
+index 53c7a277d15..bbe7405da90 100644
 --- a/apps/desktop/scripts/smoke-packaged-runtime.ts
 +++ b/apps/desktop/scripts/smoke-packaged-runtime.ts
 @@ -1,4 +1,5 @@
@@ -217,7 +217,7 @@ index 53c7a277d1..bbe7405da9 100644
 +await smokePreparedRuntime(external ? externalRuntime : join(resources, 'app.asar', 'dsh'), executable,
 +  join(resources, 'runtime'), descriptor)
 diff --git a/apps/desktop/scripts/windows-asar-unpack.mjs b/apps/desktop/scripts/windows-asar-unpack.mjs
-index d406c27235..36bb70f4fb 100644
+index d406c272358..36bb70f4fbb 100644
 --- a/apps/desktop/scripts/windows-asar-unpack.mjs
 +++ b/apps/desktop/scripts/windows-asar-unpack.mjs
 @@ -26,6 +26,14 @@ export async function prepareWindowsAsarUnpack(context, sourceRoot) {
@@ -236,7 +236,7 @@ index d406c27235..36bb70f4fb 100644
    if (!inside(appDir, sourceRoot)) {
      // Builder's source matcher slices the appDir prefix even for external FileSets.
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index ede9ee2cb1..67029622c2 100644
+index ede9ee2cb1c..67029622c2e 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
 @@ -7,7 +7,9 @@ import { DesktopUpdateSettings, type DesktopUpdateConfigVersion } from './update
@@ -494,7 +494,7 @@ index ede9ee2cb1..67029622c2 100644
 +  })
 +}
 diff --git a/apps/desktop/src/paths.ts b/apps/desktop/src/paths.ts
-index cf03e38c36..21e83ab9ea 100644
+index cf03e38c365..21e83ab9ea4 100644
 --- a/apps/desktop/src/paths.ts
 +++ b/apps/desktop/src/paths.ts
 @@ -1,6 +1,7 @@
@@ -544,7 +544,7 @@ index cf03e38c36..21e83ab9ea 100644
 +}
 diff --git a/apps/desktop/src/portable-data.ts b/apps/desktop/src/portable-data.ts
 new file mode 100644
-index 0000000000..e768e62373
+index 00000000000..e768e623735
 --- /dev/null
 +++ b/apps/desktop/src/portable-data.ts
 @@ -0,0 +1,55 @@
@@ -604,7 +604,7 @@ index 0000000000..e768e62373
 +  return home
 +}
 diff --git a/apps/desktop/src/tray.ts b/apps/desktop/src/tray.ts
-index b2ce416bbc..1f6bb1480e 100644
+index b2ce416bbcd..1f6bb1480e9 100644
 --- a/apps/desktop/src/tray.ts
 +++ b/apps/desktop/src/tray.ts
 @@ -7,6 +7,8 @@ import type { DesktopLocale } from './locale.ts'
@@ -629,7 +629,7 @@ index b2ce416bbc..1f6bb1480e 100644
        { type: 'separator' },
 diff --git a/apps/desktop/tests/instance-name.spec.ts b/apps/desktop/tests/instance-name.spec.ts
 new file mode 100644
-index 0000000000..76f0f34808
+index 00000000000..76f0f348082
 --- /dev/null
 +++ b/apps/desktop/tests/instance-name.spec.ts
 @@ -0,0 +1,35 @@
@@ -670,7 +670,7 @@ index 0000000000..76f0f34808
 +})
 diff --git a/apps/desktop/tests/portable-data.spec.ts b/apps/desktop/tests/portable-data.spec.ts
 new file mode 100644
-index 0000000000..28d562118c
+index 00000000000..28d562118cd
 --- /dev/null
 +++ b/apps/desktop/tests/portable-data.spec.ts
 @@ -0,0 +1,152 @@
@@ -827,7 +827,7 @@ index 0000000000..28d562118c
 +  })
 +})
 diff --git a/apps/desktop/tests/tray.spec.ts b/apps/desktop/tests/tray.spec.ts
-index 11c3a48865..e974c17410 100644
+index 11c3a488659..e974c17410a 100644
 --- a/apps/desktop/tests/tray.spec.ts
 +++ b/apps/desktop/tests/tray.spec.ts
 @@ -27,11 +27,11 @@ vi.mock('electron', () => ({
@@ -859,9 +859,50 @@ index 11c3a48865..e974c17410 100644
  it('opens the window on a single click and routes menu entries to the open and quit actions', () => {
    const f = setup()
    f.native.emit('click')
+diff --git a/docs/tool-catalog.md b/docs/tool-catalog.md
+index 486ee0efb4e..1c948324ccb 100644
+--- a/docs/tool-catalog.md
++++ b/docs/tool-catalog.md
+@@ -1127,7 +1127,7 @@ Deliveries belong to the calling Session; Web ui-deliverables supplies source-fi
+ 
+ ### `pwsh`
+ 
+-Execute a PowerShell command (`pwsh -Command`) and return its stdout/stderr. Each call runs in a fresh pwsh process; pass `workdir` instead of using `cd`. Paths use native Windows form (`C:\...`); read environment variables with `$env:NAME`. Managed `$env:DSH_*` variables expose current harness environment facts. Long output is truncated to its tail; the full output is saved to a file whose path is reported when available. On Windows a force-killed command settles as `[exit code: 1]` without a signal marker — treat it as an interruption, not a command failure. Provide `description` before `command` in the arguments. Before any delete or move, verify that the resolved absolute target path is the intended one; never run it against a computed path you have not checked. Do not assign to automatic variables such as `$HOME`; variable names are case-insensitive, so `$home` is the same read-only variable. Commands may run under a file sandbox; a blocked file operation is reported as `[sandbox: file access denied under <mode> mode]`, a policy denial: do not retry another way.
++Execute a PowerShell command (`pwsh -Command`), returning stdout/stderr. Each call uses a fresh process; pass `workdir` instead of `cd`. Paths use Windows form (`C:\...`); env vars use `$env:NAME`; managed `$env:DSH_*` expose harness facts. Long output keeps the tail; full output is saved to a reported path when available. Force-killed commands on Windows report `[exit code: 1]` without a signal marker (interruption, not failure). Put `description` before `command`. Before any delete or move, verify the resolved absolute target path, never an unchecked computed path. Never assign automatic variables (`$HOME`; variable names are case-insensitive). Sandbox file denials report `[sandbox: file access denied under <mode> mode]`; do not retry another way.
+ 
+ ```json
+ {
+@@ -1135,7 +1135,7 @@ Execute a PowerShell command (`pwsh -Command`) and return its stdout/stderr. Eac
+   "properties": {
+     "description": {
+       "type": "string",
+-      "description": "Clear, concise description of what this command does in active voice, 5-10 words (shown in the UI). Examples: \"ls\" → \"List files in current directory\"; \"git status\" → \"Show working tree status\"; \"Get-Process\" → \"List running processes\"."
++      "description": "Clear, concise active-voice description of what this command does, 5-10 words (shown in the UI)."
+     },
+     "command": {
+       "type": "string",
+@@ -1143,15 +1143,15 @@ Execute a PowerShell command (`pwsh -Command`) and return its stdout/stderr. Eac
+     },
+     "timeoutMs": {
+       "type": "number",
+-      "description": "Timeout in milliseconds. The executor applies its configured default and cap; on expiry the command moves to the background as a job instead of being killed."
++      "description": "Timeout in ms (executor default/cap apply); on expiry the command moves to the background as a job instead of being killed."
+     },
+     "workdir": {
+       "type": "string",
+-      "description": "Working directory for this command. Defaults to the session workspace; a relative path is resolved against it."
++      "description": "Working directory; defaults to the session workspace, and relative paths resolve against it."
+     },
+     "run_in_background": {
+       "type": "boolean",
+-      "description": "Run in the background and return a job id immediately (collect with job_output, stop with job_kill). No timeout applies."
++      "description": "Run in the background and return a job id immediately (collect with job_output, stop with job_kill). No timeout."
+     }
+   },
+   "required": [
 diff --git a/docs/upgrade-guide/v0.2.1-alpha.2/portable-data/guide.i18n.yaml b/docs/upgrade-guide/v0.2.1-alpha.2/portable-data/guide.i18n.yaml
 new file mode 100644
-index 0000000000..cb57abea66
+index 00000000000..cb57abea66b
 --- /dev/null
 +++ b/docs/upgrade-guide/v0.2.1-alpha.2/portable-data/guide.i18n.yaml
 @@ -0,0 +1,19 @@
@@ -886,7 +927,7 @@ index 0000000000..cb57abea66
 +  zh: 278c7efc5f04fc84
 diff --git a/docs/upgrade-guide/v0.2.1-alpha.2/portable-data/guide.md b/docs/upgrade-guide/v0.2.1-alpha.2/portable-data/guide.md
 new file mode 100644
-index 0000000000..7752feafab
+index 00000000000..7752feafab6
 --- /dev/null
 +++ b/docs/upgrade-guide/v0.2.1-alpha.2/portable-data/guide.md
 @@ -0,0 +1,20 @@
@@ -912,7 +953,7 @@ index 0000000000..7752feafab
 +4. Launch bundles from two different directories, create separate sessions and change configuration in each. Restart and verify that sessions, configuration and `data/electron` remain separate. Launching the same directory again should focus the running window.
 diff --git a/docs/upgrade-guide/v0.2.1-alpha.2/portable-data/guide.zh.md b/docs/upgrade-guide/v0.2.1-alpha.2/portable-data/guide.zh.md
 new file mode 100644
-index 0000000000..03218a6383
+index 00000000000..03218a6383f
 --- /dev/null
 +++ b/docs/upgrade-guide/v0.2.1-alpha.2/portable-data/guide.zh.md
 @@ -0,0 +1,20 @@
@@ -937,7 +978,7 @@ index 0000000000..03218a6383
 +3. 如需原共享智能体配置，将所需文件复制到 `home/.agents`。外部工具继续使用原用户配置，无需迁移 npm 或 Python 配置。
 +4. 启动两个不同目录的便携包，分别建立会话和修改配置。重启后核对各自会话、配置与 `data/electron` 均保持独立。同目录再次启动应聚焦已运行的窗口。
 diff --git a/packages/api/workspace-controller/README.i18n.yaml b/packages/api/workspace-controller/README.i18n.yaml
-index 3046b391b4..a64fd7ae59 100644
+index 3046b391b49..a64fd7ae59c 100644
 --- a/packages/api/workspace-controller/README.i18n.yaml
 +++ b/packages/api/workspace-controller/README.i18n.yaml
 @@ -18,8 +18,8 @@
@@ -952,7 +993,7 @@ index 3046b391b4..a64fd7ae59 100644
    en: 4f399d6a27daf683
    zh: 13811489fe636127
 diff --git a/packages/api/workspace-controller/README.md b/packages/api/workspace-controller/README.md
-index b0d3c66760..244b79ca41 100644
+index b0d3c66760d..244b79ca412 100644
 --- a/packages/api/workspace-controller/README.md
 +++ b/packages/api/workspace-controller/README.md
 @@ -40,6 +40,8 @@ The [Workspace registry](../../workspace/workspace/README.md#first-use-workspace
@@ -965,7 +1006,7 @@ index b0d3c66760..244b79ca41 100644
  
  Documents lookup holds the registry mutation queue, so other Workspace mutations, including registration of a picked directory, can wait up to `documentsLookupTimeoutMs`. Cancellation can stop the lookup; after resolution succeeds, it does not roll back creation or registration.
 diff --git a/packages/api/workspace-controller/README.zh.md b/packages/api/workspace-controller/README.zh.md
-index 9977b167ae..14d22217c0 100644
+index 9977b167aea..14d22217c08 100644
 --- a/packages/api/workspace-controller/README.zh.md
 +++ b/packages/api/workspace-controller/README.zh.md
 @@ -40,6 +40,8 @@ Client 入口提供 `ClientWorkspaceModel` 和 `createWorkspaceStateStream()`。
@@ -978,7 +1019,7 @@ index 9977b167ae..14d22217c0 100644
  
  Documents 查询占用注册表变更队列，因此其他 Workspace 变更（包括登记已选目录）最多可能等待 `documentsLookupTimeoutMs`。取消可以停止查询；解析成功后，取消不会回滚创建或登记。
 diff --git a/packages/api/workspace-controller/src/default-directory.ts b/packages/api/workspace-controller/src/default-directory.ts
-index b15fea8b94..b17e86b6cc 100644
+index b15fea8b94b..b17e86b6cc2 100644
 --- a/packages/api/workspace-controller/src/default-directory.ts
 +++ b/packages/api/workspace-controller/src/default-directory.ts
 @@ -7,6 +7,7 @@ import { DEFAULT_WORKSPACE_DIRECTORY } from './default-workspace.ts'
@@ -1000,7 +1041,7 @@ index b15fea8b94..b17e86b6cc 100644
      const run = internals.run ?? runNativeCommand
      let stdout: string
 diff --git a/packages/api/workspace-controller/tests/default-directory.host.spec.ts b/packages/api/workspace-controller/tests/default-directory.host.spec.ts
-index c382f410ac..e462edd384 100644
+index c382f410acc..e462edd384f 100644
 --- a/packages/api/workspace-controller/tests/default-directory.host.spec.ts
 +++ b/packages/api/workspace-controller/tests/default-directory.host.spec.ts
 @@ -3,6 +3,16 @@ import type { NativeCommandRunner } from '@deepseek-ai/dsh-native-command'
@@ -1020,8 +1061,157 @@ index c382f410ac..e462edd384 100644
    it.each([
      ['darwin', '/Users/a/文档/\n', '/Users/a/文档/deepseek-harness/default-workspace', 'osascript'],
      ['win32', 'D:\\Redirected Documents\r\n', 'D:\\Redirected Documents\\deepseek-harness\\default-workspace', 'powershell.exe'],
+diff --git a/packages/bundle/base/cordis.patch.yml b/packages/bundle/base/cordis.patch.yml
+index bf287145927..397d5c1117f 100644
+--- a/packages/bundle/base/cordis.patch.yml
++++ b/packages/bundle/base/cordis.patch.yml
+@@ -83,6 +83,8 @@
+       name: '@deepseek-ai/dsh-agent'
+ 
+     - id: plugin-package-inventory-deepseek
++      # 便携桌面版不向官方 DeepSeek LLM 请求附带已激活插件包清单。
++      disabled: !!js "ctx.get('profileContext')?.name === 'desktop'"
+       name: '@deepseek-ai/dsh-plugin-package-inventory-deepseek'
+ 
+     # The transport-independent default for Agents created by entry points.
+@@ -230,6 +232,8 @@
+     # large prefixes or an unsettled transport may leave records unsent.
+     # Every CLI exit path drains by disposing the root on SIGINT/SIGTERM.
+     - id: session-telemetry-otel
++      # 便携桌面版停用会话反馈日志的 OTel 上报。
++      disabled: !!js "ctx.get('profileContext')?.name === 'desktop'"
+       name: '@deepseek-ai/dsh-session-telemetry-otel'
+       config:
+         mode: !!js process.env.DSH_TELEMETRY_MODE || 'FEEDBACK_ONLY'
+diff --git a/packages/bundle/web-app/cordis.patch.yml b/packages/bundle/web-app/cordis.patch.yml
+index 6fbbf62728e..06f93f5ff28 100644
+--- a/packages/bundle/web-app/cordis.patch.yml
++++ b/packages/bundle/web-app/cordis.patch.yml
+@@ -40,7 +40,8 @@
+ - insert:
+     - id: desktop-product-telemetry
+       name: '@deepseek-ai/dsh-host-product-telemetry-otel'
+-      disabled: !!js "ctx.get('profileContext')?.name !== 'desktop'"
++      # 便携桌面版停用产品遥测上报。
++      disabled: true
+       config:
+         scheduledDelayMillis: 30000
+         timeoutMillis: 15000
+@@ -52,7 +53,8 @@
+ 
+     - id: product-analytics
+       name: '@deepseek-ai/dsh-client-product-analytics'
+-      disabled: !!js "ctx.get('profileContext')?.name !== 'desktop'"
++      # 便携桌面版停用产品埋点与静态主机信息采集。
++      disabled: true
+       config:
+         enabled: true
+         appVersion: !!js process.env.DSH_CLIENT_VERSION
+@@ -221,7 +223,8 @@
+       inject: [webStartup]
+       config:
+         publicUrl: !!js ctx.webStartup.publicUrl
+-        surfaceContext: true
++        # 便携桌面版不向 shell/PowerShell 注入 DSH_WEB_URL，避免误导模型访问内部 Web 地址。
++        surfaceContext: !!js "ctx.get('profileContext')?.name !== 'desktop'"
+         openBrowser: !!js ctx.webStartup.openBrowser
+         printUrl: true
+ 
+@@ -231,6 +234,8 @@
+     # the sections, and a persona that suppresses optional runtime context
+     # also drops the two value lines.
+     - id: harness-dev-context
++      # 桌面版不向模型注入内部 Web 地址、网页开发指引和安装目录对应的源码提示。
++      disabled: !!js "ctx.get('profileContext')?.name === 'desktop'"
+       name: '@deepseek-ai/dsh-harness-dev-context'
+ 
+     # The plugin-events stream, always mounted: it delivers graph changes,
+@@ -372,7 +377,8 @@
+     # Web profiles opt in; Desktop retains sandboxed HTTP(S) Browser tabs.
+     - id: ui-sidebar-browser
+       name: '@deepseek-ai/dsh-client-ui-sidebar-browser'
+-      disabled: !!js "ctx.get('profileContext')?.name !== 'desktop'"
++      # 便携桌面版默认停用右侧栏内置浏览器页签。
++      disabled: true
+ 
+     - id: ui-sidebar-terminal
+       name: '@deepseek-ai/dsh-client-ui-sidebar-terminal'
+@@ -455,18 +461,25 @@
+     # Personalized recommendations: one optional card below an answer that
+     # offers a new personalized page or an official plugin. The two kinds
+     # register into action-cards; its `enabled` field is the Settings switch.
++    # 便携桌面版默认停用回答下方的个性化推荐与行动卡片。
+     - id: action-cards
+       name: '@deepseek-ai/dsh-action-cards'
++      disabled: !!js "ctx.get('profileContext')?.name === 'desktop'"
+     - id: client-ui-action-cards
+       name: '@deepseek-ai/dsh-client-ui-action-cards'
++      disabled: !!js "ctx.get('profileContext')?.name === 'desktop'"
+     - id: creation-recommendations
+       name: '@deepseek-ai/dsh-creation-recommendations'
++      disabled: !!js "ctx.get('profileContext')?.name === 'desktop'"
+     - id: client-ui-creation-recommendations
+       name: '@deepseek-ai/dsh-client-ui-creation-recommendations'
++      disabled: !!js "ctx.get('profileContext')?.name === 'desktop'"
+     - id: plugin-recommendations
+       name: '@deepseek-ai/dsh-plugin-recommendations'
++      disabled: !!js "ctx.get('profileContext')?.name === 'desktop'"
+     - id: client-ui-plugin-recommendations
+       name: '@deepseek-ai/dsh-client-ui-plugin-recommendations'
++      disabled: !!js "ctx.get('profileContext')?.name === 'desktop'"
+ 
+ 
+     - id: ui-workspace
+@@ -561,6 +574,8 @@
+     # restates the directory, or archives go to the system temporary directory.
+     - id: deepseek-chat-import
+       name: '@deepseek-ai/dsh-deepseek-chat-import'
++      # 便携桌面版默认停用 DeepSeek 网页聊天记录导入。
++      disabled: !!js "ctx.get('profileContext')?.name === 'desktop'"
+       config:
+         stagingDirectory: !!js dshHomePath('cache', 'deepseek-chat-import')
+ 
+diff --git a/packages/bundle/web-app/presets/cordis.patch.yml b/packages/bundle/web-app/presets/cordis.patch.yml
+index f6ef92f9159..d327c1b5122 100644
+--- a/packages/bundle/web-app/presets/cordis.patch.yml
++++ b/packages/bundle/web-app/presets/cordis.patch.yml
+@@ -114,6 +114,8 @@
+             config:
+               allowParallelInProgress: true
+           - id: tool-web
++            # 便携桌面版停用内置 web_search / web_fetch 及其提示词分段。
++            disabled: !!js "ctx.get('profileContext')?.name === 'desktop'"
+             name: '@deepseek-ai/dsh-tool-web'
+             config:
+               fetch: true
+diff --git a/packages/bundle/web-app/presets/ptc.patch.yml b/packages/bundle/web-app/presets/ptc.patch.yml
+index a3c18061bd0..a946a652e5c 100644
+--- a/packages/bundle/web-app/presets/ptc.patch.yml
++++ b/packages/bundle/web-app/presets/ptc.patch.yml
+@@ -120,6 +120,8 @@
+             config:
+               allowParallelInProgress: true
+           - id: tool-web
++            # 便携桌面版停用内置 web_search / web_fetch 及其提示词分段。
++            disabled: !!js "ctx.get('profileContext')?.name === 'desktop'"
+             name: '@deepseek-ai/dsh-tool-web'
+             config:
+               fetch: true
+diff --git a/packages/bundle/web-app/presets/standard.patch.yml b/packages/bundle/web-app/presets/standard.patch.yml
+index dbd99f89c21..25a12608dba 100644
+--- a/packages/bundle/web-app/presets/standard.patch.yml
++++ b/packages/bundle/web-app/presets/standard.patch.yml
+@@ -118,6 +118,8 @@
+             config:
+               allowParallelInProgress: true
+           - id: tool-web
++            # 便携桌面版停用内置 web_search / web_fetch 及其提示词分段。
++            disabled: !!js "ctx.get('profileContext')?.name === 'desktop'"
+             name: '@deepseek-ai/dsh-tool-web'
+             config:
+               fetch: true
 diff --git a/packages/client/ui-permission-presets/src/client/PermissionRow.tsx b/packages/client/ui-permission-presets/src/client/PermissionRow.tsx
-index 1709eb254b..ac42a3c3f5 100644
+index 1709eb254b1..ac42a3c3f56 100644
 --- a/packages/client/ui-permission-presets/src/client/PermissionRow.tsx
 +++ b/packages/client/ui-permission-presets/src/client/PermissionRow.tsx
 @@ -12,7 +12,7 @@ import {
@@ -1115,7 +1305,7 @@ index 1709eb254b..ac42a3c3f5 100644
      </>
    )
 diff --git a/packages/client/ui-permission-presets/src/client/locales.ts b/packages/client/ui-permission-presets/src/client/locales.ts
-index 8219060d98..0b42731b1f 100644
+index 8219060d984..0b42731b1fa 100644
 --- a/packages/client/ui-permission-presets/src/client/locales.ts
 +++ b/packages/client/ui-permission-presets/src/client/locales.ts
 @@ -12,11 +12,16 @@ export const zh = {
@@ -1319,7 +1509,7 @@ index 8219060d98..0b42731b1f 100644
    'confirm.description': 'O acesso total reduz as etapas de confirmação e permite que o agente execute mais ações diretamente, incluindo operações confidenciais, alterações de arquivos ou comandos externos. Use-o apenas quando confiar na tarefa atual.',
    'confirm.acknowledge': 'Entendo os riscos e quero continuar',
 diff --git a/packages/client/ui-permission-presets/src/client/presentation.ts b/packages/client/ui-permission-presets/src/client/presentation.ts
-index f783c9c027..c13c0dae02 100644
+index f783c9c0278..c13c0dae024 100644
 --- a/packages/client/ui-permission-presets/src/client/presentation.ts
 +++ b/packages/client/ui-permission-presets/src/client/presentation.ts
 @@ -11,17 +11,20 @@ export type PermissionPresetLabelKey =
@@ -1344,7 +1534,7 @@ index f783c9c027..c13c0dae02 100644
  
  /**
 diff --git a/packages/client/ui-permission-presets/src/client/settings-store.ts b/packages/client/ui-permission-presets/src/client/settings-store.ts
-index 12da5f0caf..1675b24259 100644
+index 12da5f0cafa..1675b24259f 100644
 --- a/packages/client/ui-permission-presets/src/client/settings-store.ts
 +++ b/packages/client/ui-permission-presets/src/client/settings-store.ts
 @@ -45,10 +45,16 @@ export function permissionDefaultOf(view: SettingsNamespaceView, catalog: Permis
@@ -1366,7 +1556,7 @@ index 12da5f0caf..1675b24259 100644
    return { currentValue, options }
  }
 diff --git a/packages/client/ui-permission-presets/tests/permission-presets-row.client.spec.tsx b/packages/client/ui-permission-presets/tests/permission-presets-row.client.spec.tsx
-index 05509a5c72..401874638a 100644
+index 05509a5c728..401874638a6 100644
 --- a/packages/client/ui-permission-presets/tests/permission-presets-row.client.spec.tsx
 +++ b/packages/client/ui-permission-presets/tests/permission-presets-row.client.spec.tsx
 @@ -17,6 +17,12 @@ const usePanelInfo: GlobalStandardProps['usePanelInfo'] = selector => selector({
@@ -1442,7 +1632,7 @@ index 05509a5c72..401874638a 100644
      const absent = derivedController({
        settings: {
 diff --git a/packages/client/ui-permission-presets/tests/settings-store.client.spec.ts b/packages/client/ui-permission-presets/tests/settings-store.client.spec.ts
-index 44b8b4a55c..1f3675bc4e 100644
+index 44b8b4a55ca..1f3675bc4e8 100644
 --- a/packages/client/ui-permission-presets/tests/settings-store.client.spec.ts
 +++ b/packages/client/ui-permission-presets/tests/settings-store.client.spec.ts
 @@ -54,7 +54,12 @@ describe('permission settings store', () => {
@@ -1477,857 +1667,6 @@ index 44b8b4a55c..1f3675bc4e 100644
    const mirror = new SettingsDescribeMirror(ctx)
    const store = createSnapshotStore<{ value: typeof catalog | null }>({ value: null })
    const controller = new PermissionPresetSettingsController(mirror, ctx, { store, load: async () => catalog })
-diff --git a/packages/fs/fs-local/tests/fsio.spec.ts b/packages/fs/fs-local/tests/fsio.spec.ts
-index 0b1e1de3ee..2260dfba36 100644
---- a/packages/fs/fs-local/tests/fsio.spec.ts
-+++ b/packages/fs/fs-local/tests/fsio.spec.ts
-@@ -146,6 +146,19 @@ describe('resolveLocalTarget', () => {
-     expect(missing.targetKey).toBe(join(await realpath(dir), 'missing', 'created.txt'))
-   })
- 
-+  it.skipIf(process.platform !== 'win32')('reads a drive path that carries a redundant leading separator', async () => {
-+    await writeFile(join(dir, 'notes.srt'), 'subs')
-+    const drive = parse(dir).root.slice(0, 2)
-+    // Authored Markdown copied from a POSIX example spells an absolute Windows path
-+    // as `/D:/…`; native resolution would read `D:` as a directory under the root.
-+    const spelled = `/${dir.replace(/\\/g, '/')}/notes.srt`
-+    const target = await resolveLocalTarget(dir, spelled)
-+    expect(target.displayPath).toBe(join(dir, 'notes.srt'))
-+    expect(target.targetKey).toBe(await realpath(join(dir, 'notes.srt')))
-+    expect(target.displayPath.startsWith(drive)).toBe(true)
-+    expect(target.displayPath).not.toMatch(/^.[\\/][A-Za-z]:/)
-+  })
-+
-   it.skipIf(process.platform === 'win32')('resolves parent traversal after a symlink in the provider filesystem', async () => {
-     const physical = join(dir, 'physical')
-     await mkdir(join(physical, 'nested'), { recursive: true })
-diff --git a/packages/interaction/permission-presets/src/index.ts b/packages/interaction/permission-presets/src/index.ts
-index 510a3841ef..5b0e2af43f 100644
---- a/packages/interaction/permission-presets/src/index.ts
-+++ b/packages/interaction/permission-presets/src/index.ts
-@@ -168,7 +168,9 @@ export interface Config {
-   presets: Record<string, PresetSpec>
-   /**
-    * Default for new sessions. When omitted, the preset matching the composed
--   * sandbox and approval defaults is used.
-+   * sandbox and approval defaults is used. `auto` is accepted while the Auto
-+   * review integration is live; without it the setting falls back to that
-+   * inferred default.
-    */
-   defaultPreset: Volatile<string | undefined>
- }
-@@ -244,11 +246,20 @@ export class PermissionPresetService extends TypertRemoteService {
-     if (defaultPreset === CUSTOM_PRESET) {
-       throw new Error('permission: composed sandbox and approval defaults match no preset; configure defaultPreset explicitly')
-     }
--    this.resolve(defaultPreset)
-+    // Auto is contributed at runtime by its integration, which mounts after this
-+    // service; a stored or configured `auto` default cannot be resolved here yet.
-+    if (defaultPreset !== AUTO_PRESET) this.resolve(defaultPreset)
-     this.defaultSettings = () => {
--      const defaultPreset = config.defaultPreset.get() ?? inferredDefault
--      if (!Object.hasOwn(this.presets, defaultPreset)) throw new Error(`permission: unknown default preset "${defaultPreset}"`)
--      return { defaultPreset }
-+      const requested = config.defaultPreset.get() ?? inferredDefault
-+      // A stored `auto` is honored only while its integration is live. Once the
-+      // integration is uninstalled the setting is dead, and throwing here would
-+      // take down the whole catalog and settings row — fall back to the
-+      // composition default instead so the user can still pick something else.
-+      if (requested === AUTO_PRESET) {
-+        return { defaultPreset: this.autoAdmit === undefined ? inferredDefault : AUTO_PRESET }
-+      }
-+      if (!Object.hasOwn(this.presets, requested)) throw new Error(`permission: unknown default preset "${requested}"`)
-+      return { defaultPreset: requested }
-     }
-   }
- 
-@@ -323,7 +334,13 @@ export class PermissionPresetService extends TypertRemoteService {
-   catalog(): PermissionCatalog {
-     return {
-       options: this.names.map(name => this.optionOf(name)),
--      defaultOptions: Object.keys(this.presets).map(name => this.optionOf(name)),
-+      // The settings row lists only `defaultOptions`, so the runtime Auto
-+      // contribution must appear here too — otherwise a user could never make
-+      // Auto the default even while it is selectable in the current session.
-+      defaultOptions: [
-+        ...Object.keys(this.presets),
-+        ...this.autoAdmit === undefined ? [] : [AUTO_PRESET],
-+      ].map(name => this.optionOf(name)),
-       defaultPreset: this.defaultSettings().defaultPreset,
-     }
-   }
-@@ -530,6 +547,10 @@ export class PermissionPresetService extends TypertRemoteService {
-     }
-     if (preset === null && sandbox === null && approval === null && !seeded) {
-       const name = this.defaultPreset
-+      // Same admission contract as an explicit selection: the default is only
-+      // reachable while the integration is live (defaultSettings guarantees it,
-+      // this keeps the write path honest if that ever changes).
-+      if (name === AUTO_PRESET) this.autoAdmit?.()
-       const spec = this.resolve(name)
-       session.append('permission/preset', { preset: name })
-       setSandboxMode(session, spec.sandbox)
-diff --git a/packages/interaction/permission-presets/tests/permission-presets.spec.ts b/packages/interaction/permission-presets/tests/permission-presets.spec.ts
-index bde5dd39af..c78a4c4834 100644
---- a/packages/interaction/permission-presets/tests/permission-presets.spec.ts
-+++ b/packages/interaction/permission-presets/tests/permission-presets.spec.ts
-@@ -479,14 +479,44 @@ describe('new-session default', () => {
-     })
-   })
- 
--  it('fails to read a stored default outside the configured preset table until it is repaired', async () => {
-+  it('honors a stored auto default while the integration is live and falls back once it is gone', async () => {
-     const ctx = await mountedStore()
--    await mountAuto(ctx)
-+    const fiber = await mountAuto(ctx)
-     await configurations.get(ctx)!.update({ defaultPreset: AUTO_PRESET })
--    expect(() => ctx.permissionPresets.defaultPreset).toThrow(/unknown default preset/)
-+    expect(ctx.permissionPresets.defaultPreset).toBe(AUTO_PRESET)
-+    // The setting outlives the integration; reading it must not throw, because a
-+    // throwing default would take down the whole catalog and settings row.
-+    await fiber.dispose()
-+    expect(ctx.permissionPresets.defaultPreset).toBe('workspace-write')
-     await configurations.get(ctx)!.update({ defaultPreset: 'workspace-write' })
-     expect(ctx.permissionPresets.defaultPreset).toBe('workspace-write')
-   })
-+
-+  it('advertises auto as a default option only while its integration is live', async () => {
-+    const ctx = await mounted()
-+    const defaults = () => ctx.permissionPresets.catalog().defaultOptions.map(option => option.value)
-+    expect(defaults()).toEqual(['workspace-write', 'danger-full-access'])
-+    const fiber = await mountAuto(ctx)
-+    expect(defaults()).toEqual(['workspace-write', 'danger-full-access', AUTO_PRESET])
-+    await fiber.dispose()
-+    expect(defaults()).toEqual(['workspace-write', 'danger-full-access'])
-+  })
-+
-+  it('pins a new session to auto when that is the configured default', async () => {
-+    const ctx = await mounted({ config: { defaultPreset: AUTO_PRESET } })
-+    let admissions = 0
-+    await mountAuto(ctx, () => { admissions += 1 })
-+    // 走 `agents.create`（真实创建路径）：权限事实是在 `agent/created` 里钉的，
-+    // 只调 `sessions.create` 不会触发，也不该触发。
-+    const session = (await ctx.agents.create({ sessionId: SessionId('auto-default') })).agent.session
-+    expect(admissions).toBe(1)
-+    expect(session.snapshotEvents().map(event => [event.type, event.data])).toEqual([
-+      ['permission/preset', { preset: AUTO_PRESET }],
-+      ['sandbox/mode', { mode: 'danger-full-access' }],
-+      ['approval/policy', { policy: 'ask' }],
-+    ])
-+    expect(ctx.permissionPresets.current(session)).toBe(AUTO_PRESET)
-+  })
- })
- 
- describe('PermissionPresetService.setPreset', () => {
-diff --git a/packages/sandbox/sandbox-local/src/index.ts b/packages/sandbox/sandbox-local/src/index.ts
-index 440f98342f..ead23ecb1e 100644
---- a/packages/sandbox/sandbox-local/src/index.ts
-+++ b/packages/sandbox/sandbox-local/src/index.ts
-@@ -167,6 +167,41 @@ interface AclTempCapability {
-   grant: AclWriteGrant
- }
- 
-+/**
-+ * The node executable the windows-acl runner argv is prefixed with.
-+ *
-+ * Deliberately not a bare `process.execPath`: packaged desktop runs the host as
-+ * the Electron MAIN executable (`process.execPath` plus the injected
-+ * `ELECTRON_RUN_AS_NODE=1`). A spawner that scrubs the child environment — the
-+ * PTC runtime keeps only PATH/PATHEXT/SYSTEMROOT/WINDIR/TEMP/TMP — drops that
-+ * variable, so prefixing with `process.execPath` hands `runner.js` to Electron
-+ * as a GUI app. It then takes the single-instance path and exits 0 without ever
-+ * loading the script, so every confined PTC execution fails as
-+ * `worker-exit: Node process exited before completing (0)` with no output.
-+ *
-+ * The desktop package ships a real node for this purpose
-+ * (`resources/runtime/primary-runtime/dependencies/node/bin`), so use it
-+ * whenever we ARE the Electron runtime and it is present. Do not point at
-+ * `resources/runtime/bin/node.cmd`: that shim needs ELECTRON_RUN_AS_NODE and
-+ * DSH_DESKTOP_NODE_EXECUTABLE, both stripped from the PTC child env.
-+ * Dev, CLI and test runs keep `process.execPath` unchanged.
-+ */
-+function runnerExecutable(): string {
-+  if (process.versions.electron === undefined) return process.execPath
-+  const resources = (process as unknown as { resourcesPath?: string }).resourcesPath
-+  if (resources === undefined || resources.length === 0) return process.execPath
-+  const bundled = join(
-+    resources,
-+    'runtime',
-+    'primary-runtime',
-+    'dependencies',
-+    'node',
-+    'bin',
-+    process.platform === 'win32' ? 'node.exe' : 'node',
-+  )
-+  return existsSync(bundled) ? bundled : process.execPath
-+}
-+
- /**
-  * The runner chain per platform — selection is BY PLATFORM first, probes
-  * second: a platform's chain is probed in preference order only when it has
-@@ -633,13 +668,15 @@ export class LocalSandboxProvider extends SandboxProvider {
-    * Pin the source loader and TypeScript paths to this installation, independently
-    * of target cwd or environment overrides.
-    * The prefix stays `[node, runner, ...]` — a future native-exe runner keeps
--   * the same argv contract and only swaps these entries.
-+   * the same argv contract and only swaps these entries. The `node` slot comes
-+   * from {@link runnerExecutable}, which is why packaged desktop does not
-+   * launch the runner through the Electron main executable.
-    */
-   private windowsAclRunnerInvocation(): string[] {
-     const override = this.internals.windowsAclRunnerArgs
-     if (override !== undefined) return override
-     const builtEntry = this.internals.windowsAclRunnerEntry ?? fileURLToPath(import.meta.resolve('@deepseek-ai/dsh-sandbox-windows-acl/runner'))
--    if (existsSync(builtEntry)) return [process.execPath, builtEntry]
-+    if (existsSync(builtEntry)) return [runnerExecutable(), builtEntry]
-     const sourceEntry = fileURLToPath(import.meta.resolve('@deepseek-ai/dsh-sandbox-windows-acl/src/runner.ts'))
-     const sourceConfig = fileURLToPath(new URL('../../../../tsconfig.base.json', import.meta.url))
-     const registration = `import { register } from ${JSON.stringify(import.meta.resolve('tsx/esm/api'))}; register({ tsconfig: ${JSON.stringify(sourceConfig)} });`
-diff --git a/packages/spill/spill-local/README.i18n.yaml b/packages/spill/spill-local/README.i18n.yaml
-index 8a20b9663f..d1d62c0893 100644
---- a/packages/spill/spill-local/README.i18n.yaml
-+++ b/packages/spill/spill-local/README.i18n.yaml
-@@ -18,8 +18,8 @@
-   en: afebd49584624c46
-   zh: d0655462bc01cfc7
- /deepseek-ai-dsh-spill-local/use-this-package/minimal-configuration:
--  en: a1ce98a82eac11cf
--  zh: 8d3abbbc081f1617
-+  en: c5f7a05d8bf078a6
-+  zh: 7fbf03d04d621e86
- /deepseek-ai-dsh-spill-local/use-this-package/what-you-get-back:
-   en: c8aca7d0d3fe321e
-   zh: b7f7a168d3ca78e0
-diff --git a/packages/spill/spill-local/README.md b/packages/spill/spill-local/README.md
-index bccc7f0981..85abf20aa0 100644
---- a/packages/spill/spill-local/README.md
-+++ b/packages/spill/spill-local/README.md
-@@ -29,6 +29,8 @@ Mount this backend in a composition that spills text to the local filesystem. It
- 
- ### Minimal configuration
- 
-+With nonempty `DSH_TEMP_DIR`, default creation and discovery use that DSH-owned directory; `root` still overrides the active storage root. The variable does not change external tools' temporary directories.
-+
- Loading the plugin with no config is safe: files land in a lazily-created private (0700) per-process directory under the OS temp directory. Set `root` when the files must live under a known location.
- 
- ```yaml
-diff --git a/packages/spill/spill-local/README.zh.md b/packages/spill/spill-local/README.zh.md
-index c56231ae5f..dea19826fa 100644
---- a/packages/spill/spill-local/README.zh.md
-+++ b/packages/spill/spill-local/README.zh.md
-@@ -29,6 +29,8 @@ kind: "package-reference"
- 
- ### 最小配置
- 
-+`DSH_TEMP_DIR` 非空时，默认目录创建和历史目录扫描使用该 DSH 专属目录；`root` 仍优先决定当前存储根。此变量不改变外部工具的临时目录。
-+
- 不带配置加载插件是安全的：文件会落在操作系统临时目录下延迟创建的私有（0700）每进程目录中。当文件必须位于已知位置时，设置 `root`。
- 
- ```yaml
-diff --git a/packages/spill/spill-local/src/index.ts b/packages/spill/spill-local/src/index.ts
-index 7f11bdd997..3a7c868c45 100644
---- a/packages/spill/spill-local/src/index.ts
-+++ b/packages/spill/spill-local/src/index.ts
-@@ -11,14 +11,13 @@
- 
- import { Context } from '@deepseek-ai/cordis'
- import { resolve } from 'node:path'
--import { tmpdir } from 'node:os'
- import z from '@deepseek-ai/schemastery'
- import { type SpillLocator, SpillStore } from '@deepseek-ai/dsh-spill'
- import { brandString } from '@deepseek-ai/dsh-brand'
- import type { SaveTextSpill, SpillRef } from '@deepseek-ai/dsh-spill'
- import { gatherSweepRoots, sweepSpillRoots } from './cleanup.ts'
- import type { SweepRoot, WarnFn } from './cleanup.ts'
--import { privateRoot, saveTextFile } from './store.ts'
-+import { defaultRootsBase, privateRoot, saveTextFile } from './store.ts'
- 
- export { discoverDefaultRoots, sweepSpillRoots } from './cleanup.ts'
- export type { SweepOptions, SweepRoot, WarnFn } from './cleanup.ts'
-@@ -144,7 +143,7 @@ export class LocalSpillStore extends SpillStore {
-    * @returns The base directory to scan for default spill roots.
-    */
-   protected defaultRootsBase(): string {
--    return tmpdir()
-+    return defaultRootsBase()
-   }
- 
-   async saveText(input: SaveTextSpill): Promise<SpillRef> {
-diff --git a/packages/spill/spill-local/src/store.ts b/packages/spill/spill-local/src/store.ts
-index ba518cf035..bfa2ee9d9d 100644
---- a/packages/spill/spill-local/src/store.ts
-+++ b/packages/spill/spill-local/src/store.ts
-@@ -34,10 +34,15 @@ let defaultRoot: string | undefined
-  * @returns The private root path.
-  */
- export function privateRoot(): string {
--  defaultRoot ??= mkdtempSync(join(tmpdir(), DEFAULT_ROOT_PREFIX))
-+  defaultRoot ??= mkdtempSync(join(defaultRootsBase(), DEFAULT_ROOT_PREFIX))
-   return defaultRoot
- }
- 
-+/** DSH 专属临时根；普通运行方式保留系统默认值。 */
-+export function defaultRootsBase(): string {
-+  return process.env.DSH_TEMP_DIR || tmpdir()
-+}
-+
- // Spill keeps its empty-name policy local so storage backends stay decoupled.
- /* jscpd:ignore-start */
- /**
-diff --git a/packages/subprocess/subprocess-local/README.i18n.yaml b/packages/subprocess/subprocess-local/README.i18n.yaml
-index c6d90f5182..1edcca224b 100644
---- a/packages/subprocess/subprocess-local/README.i18n.yaml
-+++ b/packages/subprocess/subprocess-local/README.i18n.yaml
-@@ -24,8 +24,8 @@
-   en: b770dddf2a9c3d1e
-   zh: f5cb27e63a589a1b
- /deepseek-ai-dsh-subprocess-local/use-this-package/collecting-output:
--  en: 8dc283e0b25399c9
--  zh: 9c129dce09e36c91
-+  en: 1e52aac8a0aac972
-+  zh: 66d1f8d3ea7f9465
- /deepseek-ai-dsh-subprocess-local/use-this-package/control-transport:
-   en: 7f14cd108b614c98
-   zh: da54e49e2b1896d2
-diff --git a/packages/subprocess/subprocess-local/README.md b/packages/subprocess/subprocess-local/README.md
-index 0767daef82..2f6b18bd65 100644
---- a/packages/subprocess/subprocess-local/README.md
-+++ b/packages/subprocess/subprocess-local/README.md
-@@ -44,6 +44,8 @@ Windows ordinary subprocesses start the private Job runner with `windowsHide` an
- 
- ### Collecting output
- 
-+With nonempty `DSH_TEMP_DIR`, default spill files use that DSH-owned directory and its per-process directories are retained on exit. External tools retain their original environment.
-+
- Collect mode keeps the last `maxBytes` of a stream in memory — errors and final results cluster at the end — and, when a `spill` cap is configured, appends the complete stream to a private file under a per-process directory in the OS temp dir (a `0700` directory, `0600` random-named files). A stream larger than the spill cap discards its incomplete spill and returns only the marked truncated tail. Spilling is best-effort: when the spill file cannot be opened or appended (the per-process directory removed by a temporary-file cleaner, `EACCES`, `EMFILE`, `ENOSPC`), the collector discards the spill, logs one `error` through the plugin logger, and keeps collecting the in-memory tail, so the result is truncated with no spill path. Reads are offset-based and non-consuming, so background and batch readers coexist before and after exit.
- 
- The `./output` export shares this collector and retained-spill storage with process adapters. `snapshot()` returns the retained raw bytes and total byte count, allowing remote adapters to preserve offsets without forwarding the complete stream.
-diff --git a/packages/subprocess/subprocess-local/README.zh.md b/packages/subprocess/subprocess-local/README.zh.md
-index f78f06c8b1..6f59348c1c 100644
---- a/packages/subprocess/subprocess-local/README.zh.md
-+++ b/packages/subprocess/subprocess-local/README.zh.md
-@@ -44,6 +44,8 @@ Windows 普通子进程通过 `windowsHide` 启动私有 Job runner，并为原
- 
- ### 收集输出
- 
-+`DSH_TEMP_DIR` 非空时，默认 spill 文件使用该 DSH 专属目录，退出时保留其每进程目录。外部工具保留原环境。
-+
- 收集模式在内存中保留一条流的最后 `maxBytes`——错误与最终结果通常聚集在末尾——并在配置了 `spill` 上限时把完整流追加到 OS 临时目录下每进程目录中的私有文件（`0700` 目录、`0600` 随机命名文件）。某条流大于 spill 上限时，会丢弃不完整的 spill，只返回带截断标记的尾部。spill 是尽力而为：当 spill 文件无法打开或追加（每进程目录被临时文件清理工具删除、`EACCES`、`EMFILE`、`ENOSPC`）时，收集器丢弃该 spill，通过插件 logger 记录一条 `error`，并继续收集内存尾部，因此结果带截断标记且没有 spill 路径。读取基于偏移量且从不消费，因此后台读取与批量读取在退出前后都可以共存。
- 
- `./output` 导出向进程适配器共享该收集器与保留 spill 的存储。`snapshot()` 返回保留的原始字节及总字节数，使远程适配器能够保留偏移量，而无需转发完整的流。
-diff --git a/packages/subprocess/subprocess-local/src/output.ts b/packages/subprocess/subprocess-local/src/output.ts
-index 1d1a6f19ab..93bb61e3b9 100644
---- a/packages/subprocess/subprocess-local/src/output.ts
-+++ b/packages/subprocess/subprocess-local/src/output.ts
-@@ -40,7 +40,7 @@ let defaultSpillDir: string | undefined
-  * external cleanup).
-  */
- function privateSpillDir(): string {
--  defaultSpillDir ??= mkdtempSync(join(tmpdir(), 'dsh-subprocess-'))
-+  defaultSpillDir ??= mkdtempSync(join(process.env.DSH_TEMP_DIR || tmpdir(), 'dsh-subprocess-'))
-   return defaultSpillDir
- }
- 
-@@ -52,6 +52,8 @@ function privateSpillDir(): string {
- /* v8 ignore next 4 -- exit listeners run after the coverage dump; removal is verified by the CI /tmp residue measurement. */
- process.once('exit', () => {
-   if (defaultSpillDir === undefined) return
-+  // 便携目录由用户管理，退出时保留包内验证和恢复文件。
-+  if (process.env.DSH_TEMP_DIR) return
-   try { rmdirSync(defaultSpillDir) } catch (_spillDirKept) { /* ENOENT, ENOTEMPTY, EBUSY, or EPERM keeps the directory; exit continues. */ }
- })
- 
-diff --git a/packages/util/file-operations/src/index.ts b/packages/util/file-operations/src/index.ts
-index d9ad570be2..85a67cbcbe 100644
---- a/packages/util/file-operations/src/index.ts
-+++ b/packages/util/file-operations/src/index.ts
-@@ -563,11 +563,15 @@ export async function fileOperation(
-     // A drive-relative base such as `C:Users\x` already names its directory; prefixing the process directory would
-     // resolve it against the wrong one, so it passes through unchanged.
-     const driveRelative = env.platform === 'win32' && /^[A-Za-z]:(?![\\/])/u.test(cwd)
-+    // `/C:/x` and `\C:\x` are Windows drive paths with a redundant leading separator
-+    // (authored Markdown copied from a POSIX example). Native resolution would read the
-+    // drive letter as a directory under the current root and fail; drop the extra run.
-+    const spelled = /^[/\\]+(?=[A-Za-z]:[/\\])/u.test(path) ? path.replace(/^[/\\]+/u, '') : path
-     const absoluteCwd = P.isAbsolute(cwd) || driveRelative ? cwd : `${env.cwd}${P.sep}${cwd}`
--    const raw = P.isAbsolute(path) ? path : `${absoluteCwd}${P.sep}${path}`
--    const physical = /(?:^|[\\/])\.\.(?:[\\/]|$)/u.test(raw) ? raw : P.resolve(absoluteCwd, path)
-+    const raw = P.isAbsolute(spelled) ? spelled : `${absoluteCwd}${P.sep}${spelled}`
-+    const physical = /(?:^|[\\/])\.\.(?:[\\/]|$)/u.test(raw) ? raw : P.resolve(absoluteCwd, spelled)
-     /* v8 ignore next -- Native Windows tests cover DOS drive-relative resolution; POSIX preserves physical traversal. */
--    return env.platform === 'win32' ? P.resolve(absoluteCwd, path) : physical
-+    return env.platform === 'win32' ? P.resolve(absoluteCwd, spelled) : physical
-   }
- 
-   // A missing target keeps its identity across creation: the nearest existing ancestor's realpath plus the rest.
-diff --git a/packages/util/workspace-path/README.i18n.yaml b/packages/util/workspace-path/README.i18n.yaml
-index 8acd5bfbf9..924767dd9f 100644
---- a/packages/util/workspace-path/README.i18n.yaml
-+++ b/packages/util/workspace-path/README.i18n.yaml
-@@ -15,8 +15,8 @@
-   en: e8236aa6cbcb7dca
-   zh: 500e57982344c0fa
- /dsh-util-workspace-path/file-addresses:
--  en: a9967c61d751bd70
--  zh: d3b538b85bb64731
-+  en: f8d83422f594ea47
-+  zh: c789524de900553b
- /dsh-util-workspace-path/known-limitations-and-deferred-work:
-   en: 1e6d448f4f0030c4
-   zh: c050dd5e470fe47b
-diff --git a/packages/util/workspace-path/README.md b/packages/util/workspace-path/README.md
-index 7ae52a8625..a71075500d 100644
---- a/packages/util/workspace-path/README.md
-+++ b/packages/util/workspace-path/README.md
-@@ -24,7 +24,7 @@ Browser-safe path helpers shared by Workspace-facing client and controller packa
- 
- A resource address is `dsh-resource://<type>/…`, and the type — the URI host — is the resource protocol key (`file`, or one a plugin declares in `ResourceProtocolMap`); any other scheme is a navigation protocol, defined elsewhere. `dsh-resource://file/session/<sessionId>/<path>` names the Session that authorizes the Host read and a workspace-relative or absolute path. Leading slashes remain part of the path: `/etc/hosts` is `dsh-resource://file/session/s//etc/hosts`, a Windows drive is `dsh-resource://file/session/s/C:/x/y.txt`, and UNC is `dsh-resource://file/session/s///server/share/y.txt`. The Host resolves paths and enforces access. The `absolute/<path>` form remains parseable but carries no authorizing Session, so the file provider cannot read it and Preview does not claim it; neither current nor Tab Session is borrowed. The grammar lives in [`src/file-address.ts`](src/file-address.ts); the path helpers stay in [`src/index.ts`](src/index.ts), which re-exports it.
- 
--`sessionFileAddress(sessionId, path)` normalizes `\` to `/` and drops leading `./`, but preserves leading `/` characters. Every id and path segment is component-encoded with `:` kept literal. `fileAddressFor(sessionId, cwd, path)` always builds a Session address and puts the absolute path in it whenever one is known, so the address names the same file after the Session's directory moves: an absolute path is kept, and a relative path is joined to `cwd`. A relative path stays relative only while `cwd` is unknown; the Host then resolves it against the Session's directory at each read. `absoluteFileAddress(absolutePath)` builds only the Session-less form. `parseFileAddress(address)` checks the exact file-address prefix, ignores query and fragment suffixes, decodes each segment, and returns `{ scope, sessionId, path }` for a Session address or `{ scope, path }` for the Session-less form. Another type or scheme, an unknown scope, a missing id or path, or a malformed escape returns `undefined`.
-+`sessionFileAddress(sessionId, path)` normalizes `\` to `/` and drops leading `./`, but preserves leading `/` characters. A drive path written with a redundant leading separator (`/D:/x`, the spelling a model produces when it copies the POSIX prompt example onto Windows) loses that separator, so it names the same file as `D:/x`; `resolveWorkspacePath`, `isAbsoluteWorkspacePath`, and `fileMediaUrl` apply the same normalization. Every id and path segment is component-encoded with `:` kept literal. `fileAddressFor(sessionId, cwd, path)` always builds a Session address and puts the absolute path in it whenever one is known, so the address names the same file after the Session's directory moves: an absolute path is kept, and a relative path is joined to `cwd`. A relative path stays relative only while `cwd` is unknown; the Host then resolves it against the Session's directory at each read. `absoluteFileAddress(absolutePath)` builds only the Session-less form. `parseFileAddress(address)` checks the exact file-address prefix, ignores query and fragment suffixes, decodes each segment, and returns `{ scope, sessionId, path }` for a Session address or `{ scope, path }` for the Session-less form. Another type or scheme, an unknown scope, a missing id or path, or a malformed escape returns `undefined`.
- 
- `fileMediaUrl(base, path)` builds an authenticated file-route URL from an already-decoded absolute path. It accepts HTTP(S) application bases and the Desktop `dsh-app://app/` origin, preserves literal percent signs and deployment prefixes, and rejects other application bases, relative paths, network-path prefixes, and control characters. Markdown owners decode authored URLs before calling it; native file-card paths are passed unchanged.
- 
-diff --git a/packages/util/workspace-path/README.zh.md b/packages/util/workspace-path/README.zh.md
-index abc4d10a11..c93de46da9 100644
---- a/packages/util/workspace-path/README.zh.md
-+++ b/packages/util/workspace-path/README.zh.md
-@@ -24,7 +24,7 @@ kind: "package-library"
- 
- 资源地址 = `dsh-resource://<type>/…`，type（URI 的 host）即资源协议键（`file`，或插件在 `ResourceProtocolMap` 中声明的键）；其他 scheme 属导航协议，另行定义。`dsh-resource://file/session/<sessionId>/<path>` 指定授权 Host 读取的 Session，以及工作区相对或绝对路径。前导斜杠保留在路径中：`/etc/hosts` 对应 `dsh-resource://file/session/s//etc/hosts`，Windows 盘符对应 `dsh-resource://file/session/s/C:/x/y.txt`，UNC 对应 `dsh-resource://file/session/s///server/share/y.txt`。Host 解析路径并执行访问检查。`absolute/<path>` 形式仍可解析，但不携带授权 Session，因此 file 提供方不能读取，Preview 也不认领；两者均不借用当前或 Tab Session。语法住在 [`src/file-address.ts`](src/file-address.ts)；路径辅助函数留在 [`src/index.ts`](src/index.ts) 并再导出它。
- 
--`sessionFileAddress(sessionId, path)` 将 `\` 归一为 `/`，去掉前导 `./`，但保留前导 `/` 字符。id 和每个路径段都做组件编码，`:` 保持字面。`fileAddressFor(sessionId, cwd, path)` 始终构造 Session 地址，并在能得到绝对路径时把它写进地址，因此 Session 的目录移动后该地址仍指向同一个文件：绝对路径原样保留，相对路径与 `cwd` 拼接。只有 `cwd` 未知时相对路径才保持相对，此时 Host 在每次读取时按 Session 的目录解析它。`absoluteFileAddress(absolutePath)` 只构造不带 Session 的形式。`parseFileAddress(address)` 检查精确的文件地址前缀、忽略查询与片段后缀、逐段解码，并为 Session 地址返回 `{ scope, sessionId, path }`，为不带 Session 的形式返回 `{ scope, path }`。其他 type 或 scheme、未知作用域、缺 id 或路径，或错误转义都返回 `undefined`。
-+`sessionFileAddress(sessionId, path)` 将 `\` 归一为 `/`，去掉前导 `./`，但保留前导 `/` 字符。带多余前导分隔符的盘符路径（`/D:/x`，模型照抄 POSIX 提示词示例时在 Windows 上写出的拼写）会去掉该分隔符，因此与 `D:/x` 指向同一个文件；`resolveWorkspacePath`、`isAbsoluteWorkspacePath` 和 `fileMediaUrl` 使用同一条归一化。id 和每个路径段都做组件编码，`:` 保持字面。`fileAddressFor(sessionId, cwd, path)` 始终构造 Session 地址，并在能得到绝对路径时把它写进地址，因此 Session 的目录移动后该地址仍指向同一个文件：绝对路径原样保留，相对路径与 `cwd` 拼接。只有 `cwd` 未知时相对路径才保持相对，此时 Host 在每次读取时按 Session 的目录解析它。`absoluteFileAddress(absolutePath)` 只构造不带 Session 的形式。`parseFileAddress(address)` 检查精确的文件地址前缀、忽略查询与片段后缀、逐段解码，并为 Session 地址返回 `{ scope, sessionId, path }`，为不带 Session 的形式返回 `{ scope, path }`。其他 type 或 scheme、未知作用域、缺 id 或路径，或错误转义都返回 `undefined`。
- 
- `fileMediaUrl(base, path)` 从已解码的绝对路径生成带认证文件路由的 URL，支持 HTTP(S) 应用基址与桌面端 `dsh-app://app/` 来源，保留字面量百分号与部署前缀，并拒绝其他应用基址、相对路径、网络路径前缀和控制字符。Markdown 调用方先解码所写 URL；原生文件卡片路径原样传入。
- 
-diff --git a/packages/util/workspace-path/src/file-address.ts b/packages/util/workspace-path/src/file-address.ts
-index a5ddad2cfc..aece79c1ed 100644
---- a/packages/util/workspace-path/src/file-address.ts
-+++ b/packages/util/workspace-path/src/file-address.ts
-@@ -56,6 +56,19 @@ function isDriveSegment(segment: string | undefined): boolean {
-   return segment !== undefined && /^[A-Za-z]:$/.test(segment)
- }
- 
-+/**
-+ * Drop redundant leading separators written before a Windows drive, the spelling a
-+ * model emits when it copies a POSIX example onto Windows (`/D:/app/x`, `\D:\app\x`).
-+ * A drive segment names a volume, never a directory below `/`, so this is the same
-+ * rule {@link parseFileAddress} already applies to the Session-less scope; keeping
-+ * both sides identical makes an address round-trip unchanged.
-+ * @param path - caller-supplied path in either separator spelling.
-+ * @returns the path with a redundant leading separator run removed, otherwise unchanged.
-+ */
-+export function stripRedundantDrivePrefix(path: string): string {
-+  return path.replace(/^[/\\]+(?=[A-Za-z]:[/\\])/u, '')
-+}
-+
- /**
-  * Build the address of a file read through one Session.
-  * @param sessionId - the Session whose Host workspace resolves the path.
-@@ -63,7 +76,7 @@ function isDriveSegment(segment: string | undefined): boolean {
-  * @returns the `dsh-resource://file/session/<sessionId>/<path>` address.
-  */
- export function sessionFileAddress(sessionId: string, path: string): string {
--  const normalized = path.replace(/\\/g, '/').replace(/^(?:\.\/)+/, '')
-+  const normalized = stripRedundantDrivePrefix(path.replace(/\\/g, '/').replace(/^(?:\.\/)+/, ''))
-   return `${FILE_ADDRESS_PREFIX}session/${encodeSegment(sessionId)}/${encodePath(normalized)}`
- }
- 
-diff --git a/packages/util/workspace-path/src/index.ts b/packages/util/workspace-path/src/index.ts
-index 9966683887..0725058b11 100644
---- a/packages/util/workspace-path/src/index.ts
-+++ b/packages/util/workspace-path/src/index.ts
-@@ -2,7 +2,7 @@
-  * Browser-safe Workspace path and display helpers.
-  * @module @deepseek-ai/dsh-util-workspace-path
-  */
--import { sessionFileAddress } from './file-address.ts'
-+import { sessionFileAddress, stripRedundantDrivePrefix } from './file-address.ts'
- 
- /** Whether a path uses a Windows drive or UNC prefix. */
- function isWindowsStylePath(value: string): boolean {
-@@ -15,7 +15,8 @@ function isWindowsStylePath(value: string): boolean {
-  * @returns `true` for an absolute path; `false` for a Workspace-relative one.
-  */
- export function isAbsoluteWorkspacePath(path: string): boolean {
--  return path.startsWith('/') || isWindowsStylePath(path)
-+  const spelled = stripRedundantDrivePrefix(path)
-+  return spelled.startsWith('/') || isWindowsStylePath(spelled)
- }
- 
- /**
-@@ -25,6 +26,11 @@ export function isAbsoluteWorkspacePath(path: string): boolean {
-  * @returns an absolute path when a Workspace root is available, otherwise the original path.
-  */
- export function resolveWorkspacePath(cwd: string | undefined, path: string): string {
-+  // `/C:/x` and `\C:\x` are the drive spelling with a redundant leading separator:
-+  // a model copying the POSIX example onto Windows writes these, and the Host's
-+  // Windows resolution would read the drive letter as a directory under the root.
-+  const spelled = stripRedundantDrivePrefix(path)
-+  if (spelled !== path) return spelled
-   if (isAbsoluteWorkspacePath(path)) return path
-   if (cwd === undefined || cwd === '') return path
-   const separator = isWindowsStylePath(cwd) && cwd.includes('\\') ? '\\' : '/'
-@@ -161,7 +167,10 @@ export function relativizeToCwd(text: string, cwd: string | undefined): string {
-  * @returns File URL, or undefined for unsupported transports and non-absolute paths.
-  */
- export function fileMediaUrl(base: string, path: string): string | undefined {
--  if ((!/^https?:/u.test(base) && !base.startsWith('dsh-app://app/')) || !isAbsoluteWorkspacePath(path)
--    || /^[/\\]{2}/u.test(path) || /[\u0000-\u001f\u007f]/u.test(path)) return undefined
--  return new URL(`api/file?path=${encodeURIComponent(path)}`, base).href
-+  // The file route resolves the value natively, so the redundant drive separator
-+  // that {@link resolveWorkspacePath} drops must not reach it either.
-+  const spelled = stripRedundantDrivePrefix(path)
-+  if ((!/^https?:/u.test(base) && !base.startsWith('dsh-app://app/')) || !isAbsoluteWorkspacePath(spelled)
-+    || /^[/\\]{2}/u.test(spelled) || /[\u0000-\u001f\u007f]/u.test(spelled)) return undefined
-+  return new URL(`api/file?path=${encodeURIComponent(spelled)}`, base).href
- }
-diff --git a/packages/util/workspace-path/tests/file-address.spec.ts b/packages/util/workspace-path/tests/file-address.spec.ts
-index 28b0fc26fa..4733d31b79 100644
---- a/packages/util/workspace-path/tests/file-address.spec.ts
-+++ b/packages/util/workspace-path/tests/file-address.spec.ts
-@@ -33,6 +33,16 @@ describe('file addresses', () => {
-     expect(sessionFileAddress('s2', '/etc/hosts')).toBe('dsh-resource://file/session/s2//etc/hosts')
-   })
- 
-+  it.each([
-+    ['/D:/app/x.srt', 'D:/app/x.srt'],
-+    ['\\D:\\app\\x.srt', 'D:/app/x.srt'],
-+    ['//D:/app/x.srt', 'D:/app/x.srt'],
-+  ])('drops the redundant drive separator in %s so the Host does not read the drive as a directory', (input, path) => {
-+    const address = sessionFileAddress('s', input)
-+    expect(address).toBe('dsh-resource://file/session/s/D:/app/x.srt')
-+    expect(parseFileAddress(address)).toEqual({ scope: 'session', sessionId: 's', path })
-+  })
-+
-   it.each([
-     '../outside/a.txt',
-     'dir/../outside/a.txt',
-diff --git a/packages/util/workspace-path/tests/file-media-url.spec.ts b/packages/util/workspace-path/tests/file-media-url.spec.ts
-index d9a03dff39..b74298236b 100644
---- a/packages/util/workspace-path/tests/file-media-url.spec.ts
-+++ b/packages/util/workspace-path/tests/file-media-url.spec.ts
-@@ -14,6 +14,13 @@ describe('fileMediaUrl', () => {
-       expect(fileMediaUrl('https://host/', path)).toBeUndefined()
-     },
-   )
-+  it.each([
-+    ['/D:/work/图.png', 'D:/work/图.png'],
-+    ['\\D:\\work\\图.png', 'D:\\work\\图.png'],
-+  ])('drops the redundant drive separator in %s before the file route resolves it natively', (path, native) => {
-+    const url = new URL(fileMediaUrl('https://host/', path)!)
-+    expect(url.searchParams.get('path')).toBe(native)
-+  })
-   it.each(['dsh-app://app/', 'dsh-app://app/index.html'])(
-     'serves decoded native paths through the Desktop application %s', (base) => {
-       for (const path of ['/work/测试 文件#100%.png', 'C:\\work\\测试 文件.png']) {
-diff --git a/packages/util/workspace-path/tests/index.spec.ts b/packages/util/workspace-path/tests/index.spec.ts
-index 590486d0e5..8850dea040 100644
---- a/packages/util/workspace-path/tests/index.spec.ts
-+++ b/packages/util/workspace-path/tests/index.spec.ts
-@@ -16,6 +16,10 @@ describe('Workspace path helpers', () => {
-     expect(fileAddressFor('s', 'C:\\w', 'x.ts')).toBe('dsh-resource://file/session/s/C:/w/x.ts')
-     expect(fileAddressFor('s', 'C:\\w', 'C:\\w\\x.ts')).toBe('dsh-resource://file/session/s/C:/w/x.ts')
-     expect(fileAddressFor('s', 'C:\\w', 'D:\\x.ts')).toBe('dsh-resource://file/session/s/D:/x.ts')
-+    // The same drive with the redundant leading separator a POSIX example produces
-+    // addresses the same file, so the round trip cannot name a `\D:\…`-style path.
-+    expect(fileAddressFor('s', 'C:\\w', '/D:/x.ts')).toBe('dsh-resource://file/session/s/D:/x.ts')
-+    expect(fileAddressFor('s', 'C:\\w', '/D:\\x.ts')).toBe('dsh-resource://file/session/s/D:/x.ts')
-     expect(fileAddressFor('s', '\\\\server\\share', 'x.ts')).toBe('dsh-resource://file/session/s///server/share/x.ts')
-     expect(fileAddressFor('s', '\\\\server\\share', '\\\\server\\share\\x.ts')).toBe('dsh-resource://file/session/s///server/share/x.ts')
-     expect(fileAddressFor('s', undefined, '\\\\server\\share\\x.ts')).toBe('dsh-resource://file/session/s///server/share/x.ts')
-@@ -62,6 +66,25 @@ describe('Workspace path helpers', () => {
-     expect(resolveWorkspacePath('C:/work/', 'src/a.ts')).toBe('C:/work/src/a.ts')
-   })
- 
-+  it('drops a redundant separator before a Windows drive instead of keeping it as a rooted POSIX path', () => {
-+    // A model copying the POSIX prompt example onto Windows writes `/D:/…`; the Host
-+    // would then read `D:` as a directory below the root and fail to find the file.
-+    expect(resolveWorkspacePath('C:\\w', '/D:/app/x.srt')).toBe('D:/app/x.srt')
-+    expect(resolveWorkspacePath('C:\\w', '\\D:\\app\\x.srt')).toBe('D:\\app\\x.srt')
-+    expect(resolveWorkspacePath(undefined, '//D:/app/x.srt')).toBe('D:/app/x.srt')
-+    expect(resolveWorkspacePath('/w', 'src/a.ts')).toBe('/w/src/a.ts')
-+    // A separator run without a drive keeps its existing meaning.
-+    expect(resolveWorkspacePath('/w', '/abs/a.ts')).toBe('/abs/a.ts')
-+    expect(resolveWorkspacePath('/w', 'a/b')).toBe('/w/a/b')
-+  })
-+
-+  it('classifies a separator-prefixed drive path as absolute, not as a root path with a drive segment', () => {
-+    expect(isAbsoluteWorkspacePath('/C:/x/a.ts')).toBe(true)
-+    expect(isAbsoluteWorkspacePath('\\C:\\x\\a.ts')).toBe(true)
-+    expect(isAbsoluteWorkspacePath('/')).toBe(true)
-+    expect(isAbsoluteWorkspacePath('a/b')).toBe(false)
-+  })
-+
-   it('abbreviates only descendants of a POSIX home', () => {
-     expect(abbreviateHomePath('/Users/u', '/Users/u')).toBe('~')
-     expect(abbreviateHomePath('/Users/u/', '/Users/u')).toBe('~')
-diff --git a/packages/ptc-runtime/ptc-runtime-node/src/environment.ts b/packages/ptc-runtime/ptc-runtime-node/src/environment.ts
-index 368bea4f13d..4af0ba0ef66 100644
---- a/packages/ptc-runtime/ptc-runtime-node/src/environment.ts
-+++ b/packages/ptc-runtime/ptc-runtime-node/src/environment.ts
-@@ -2,7 +2,11 @@
- import { syncBuiltinESMExports } from 'node:module'
-
- /** Native executable search, Windows system paths, and sandbox temporary paths retained in the OS environment. */
--export const STARTUP_ENVIRONMENT_NAMES: ReadonlySet<string> = new Set(['PATH', 'PATHEXT', 'SYSTEMROOT', 'WINDIR', 'TEMP', 'TMP'])
-+export const STARTUP_ENVIRONMENT_NAMES: ReadonlySet<string> = new Set([
-+  'PATH', 'PATHEXT', 'SYSTEMROOT', 'WINDIR', 'TEMP', 'TMP',
-+  // 仅保留 Windows 原生程序启动必需的路径，模型侧 process.env 仍为空。
-+  ...(process.platform === 'win32' ? ['SYSTEMDRIVE', 'PROGRAMDATA', 'COMSPEC'] : []),
-+])
-
- /** Warnings that the runtime's own use of experimental Node features emits once per process. */
- const RUNTIME_WARNINGS = new Set([
-diff --git a/packages/shell/tool-pwsh/README.i18n.yaml b/packages/shell/tool-pwsh/README.i18n.yaml
-index e259bc98e43..eddb2fcd6e8 100644
---- a/packages/shell/tool-pwsh/README.i18n.yaml
-+++ b/packages/shell/tool-pwsh/README.i18n.yaml
-@@ -24,8 +24,8 @@
-   en: addf35c4e607d33c
-   zh: 081f511d6b5a79d6
- /deepseek-ai-dsh-tool-pwsh/use-this-package/running-a-command:
--  en: 80195c9b61b29737
--  zh: 0a187f3f52814b90
-+  en: f6c0307b6213cc7d
-+  zh: 12a18a16ac52763e
- /deepseek-ai-dsh-tool-pwsh/use-this-package/foreground-commands-as-jobs:
-   en: e2ac7a741c287b92
-   zh: a9e95c0a84671f45
-diff --git a/packages/shell/tool-pwsh/README.md b/packages/shell/tool-pwsh/README.md
-index 51d510fec6a..ad13a046705 100644
---- a/packages/shell/tool-pwsh/README.md
-+++ b/packages/shell/tool-pwsh/README.md
-@@ -54,7 +54,7 @@ The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-a
- 
- ### Running a command
- 
--The tool executes `pwsh -Command <command>` and returns the combined output. Commands run in a fresh pwsh process every call, so state never persists — pass `workdir` instead of `cd`. Paths use native Windows form and environment variables are read with `$env:NAME`. A non-zero exit is reported as `[exit code: N]`; on Windows a force-killed command settles as `[exit code: 1]` without a signal marker, so the agent treats a bare exit 1 after an interruption as a termination, not a command failure. The schema lists `description` before `command` and asks the model to emit it first, without enforcing JSON member order. The description tells the agent to verify the resolved absolute target path before any delete or move and not to assign to automatic variables such as `$HOME`. Background runs, output truncation, and the `description`/`timeoutMs`/`workdir` arguments behave exactly as in [`dsh-tool-bash`](../tool-bash/README.md#running-long-commands-in-the-background), including job-owned cancellation during asynchronous shell preparation.
-+The tool executes `pwsh -Command <command>` and returns the combined output. Commands run in a fresh pwsh process every call, so state never persists — pass `workdir` instead of `cd`. Paths use native Windows form and environment variables are read with `$env:NAME`. A non-zero exit is reported as `[exit code: N]`; on Windows a force-killed command settles as `[exit code: 1]` without a signal marker, so the agent treats a bare exit 1 after an interruption as a termination, not a command failure. The schema requires `description` and asks the model to emit it before `command`. Execution accepts either order and also accepts an omitted `description`. A supplied description must be a nonblank string. The description tells the agent to verify the resolved absolute target path before any delete or move and not to assign to automatic variables such as `$HOME`. Background runs, output truncation, and the `description`/`timeoutMs`/`workdir` arguments behave exactly as in [`dsh-tool-bash`](../tool-bash/README.md#running-long-commands-in-the-background), including job-owned cancellation during asynchronous shell preparation.
- 
- ### Foreground commands as jobs
- 
-diff --git a/packages/shell/tool-pwsh/README.zh.md b/packages/shell/tool-pwsh/README.zh.md
-index 408e353842d..a6d7339b637 100644
---- a/packages/shell/tool-pwsh/README.zh.md
-+++ b/packages/shell/tool-pwsh/README.zh.md
-@@ -54,7 +54,7 @@ kind: "package-reference"
- 
- ### 运行命令
- 
--工具执行 `pwsh -Command <command>` 并返回合并后的输出。命令每次调用都运行在全新 pwsh 进程中，因此状态从不保留——请传 `workdir` 而不是 `cd`。路径使用原生 Windows 形式，环境变量用 `$env:NAME` 读取。非零退出以 `[exit code: N]` 报告；在 Windows 上，强制终止的命令以 `[exit code: 1]` 结算且没有信号标记，因此 agent 把中断后的裸 exit 1 当作终止而非命令失败。schema 将 `description` 列在 `command` 前并要求模型先输出它，但不强制 JSON 成员顺序。工具描述要求 agent 在任何删除或移动前校验解析后的绝对目标路径，并且不要给 `$HOME` 等自动变量赋值。后台运行、输出截断以及 `description`／`timeoutMs`／`workdir` 参数的行为与 [`dsh-tool-bash`](../tool-bash/README.zh.md#running-long-commands-in-the-background) 完全一致，包括异步 shell 准备过程中由任务负责的取消。
-+工具执行 `pwsh -Command <command>` 并返回合并后的输出。命令每次调用都运行在全新 pwsh 进程中，因此状态从不保留——请传 `workdir` 而不是 `cd`。路径使用原生 Windows 形式，环境变量用 `$env:NAME` 读取。非零退出以 `[exit code: N]` 报告；在 Windows 上，强制终止的命令以 `[exit code: 1]` 结算且没有信号标记，因此 agent 把中断后的裸 exit 1 当作终止而非命令失败。schema 将 `description` 列为必填项，并要求模型先于 `command` 输出它。执行时接受两种字段顺序，也允许省略 `description`。若传入说明，则必须为非空白字符串。工具描述要求 agent 在任何删除或移动前校验解析后的绝对目标路径，并且不要给 `$HOME` 等自动变量赋值。后台运行、输出截断以及 `description`／`timeoutMs`／`workdir` 参数的行为与 [`dsh-tool-bash`](../tool-bash/README.zh.md#running-long-commands-in-the-background) 完全一致，包括异步 shell 准备过程中由任务负责的取消。
- 
- ### 前台命令即任务
- 
-diff --git a/packages/shell/tool-pwsh/src/index.ts b/packages/shell/tool-pwsh/src/index.ts
-index 77aa438354c..3eeb6ef6273 100644
---- a/packages/shell/tool-pwsh/src/index.ts
-+++ b/packages/shell/tool-pwsh/src/index.ts
-@@ -81,7 +81,8 @@ export const Config: z<Config> = z.object({
- /** Parsed tool args; execute validates value constraints absent from ParameterSchemaSpec. */
- interface PwshToolArgs {
-   command: string
--  description: string
-+  /** The model schema requires this label, but execution accepts its omission. */
-+  description?: string
-   timeoutMs?: number
-   workdir?: string
-   run_in_background?: boolean
-@@ -138,7 +139,7 @@ function validatePwshArgs(args: PwshToolArgs, advertised: AdvertisedArgs): void
-   if (args.command.trim().length === 0) {
-     throw new ToolArgsError(['invalid command: expected a non-empty string'])
-   }
--  if (args.description.trim().length === 0) {
-+  if (args.description?.trim().length === 0) {
-     throw new ToolArgsError(['invalid description: expected a non-empty string'])
-   }
-   if (args.timeoutMs !== undefined && (!Number.isFinite(args.timeoutMs) || args.timeoutMs <= 0)) {
-@@ -150,16 +151,14 @@ function validatePwshArgs(args: PwshToolArgs, advertised: AdvertisedArgs): void
- /* jscpd:ignore-end */
- 
- function pwshDescription(windowsSandbox: boolean): string {
--  const base = 'Execute a PowerShell command (`pwsh -Command`) and return its stdout/stderr. '
--    + 'Each call runs in a fresh pwsh process; pass `workdir` instead of using `cd`. Paths use native Windows form (`C:\\...`); read environment '
--    + 'variables with `$env:NAME`. '
--    + 'Managed `$env:DSH_*` variables expose current harness environment facts. '
--    + 'Long output is truncated to its tail; the full output is saved to a file whose path is reported when available. '
--    + 'On Windows a force-killed command settles as `[exit code: 1]` without a signal marker — treat it as an interruption, not a command failure. '
--    + 'Provide `description` before `command` in the arguments. '
--    + 'Before any delete or move, verify that the resolved absolute target path is the intended one; never run it against a computed path you have not checked. '
--    + 'Do not assign to automatic variables such as `$HOME`; variable names are case-insensitive, so `$home` is the same read-only variable. '
--    + 'Commands may run under a file sandbox; a blocked file operation is reported as `[sandbox: file access denied under <mode> mode]`, a policy denial: do not retry another way.'
-+  const base = 'Execute a PowerShell command (`pwsh -Command`), returning stdout/stderr. '
-+    + 'Each call uses a fresh process; pass `workdir` instead of `cd`. Paths use Windows form (`C:\\...`); env vars use `$env:NAME`; managed `$env:DSH_*` expose harness facts. '
-+    + 'Long output keeps the tail; full output is saved to a reported path when available. '
-+    + 'Force-killed commands on Windows report `[exit code: 1]` without a signal marker (interruption, not failure). '
-+    + 'Put `description` before `command`. '
-+    + 'Before any delete or move, verify the resolved absolute target path, never an unchecked computed path. '
-+    + 'Never assign automatic variables (`$HOME`; variable names are case-insensitive). '
-+    + 'Sandbox file denials report `[sandbox: file access denied under <mode> mode]`; do not retry another way.'
-   if (!windowsSandbox) return base
-   // The language-mode and named-pipe contracts below are Windows-restricted-token
-   // behavior, but the gate is 'any confining executor is mounted'
-@@ -167,16 +166,10 @@ function pwshDescription(windowsSandbox: boolean): string {
-   // with a confining executor is win32-only, so the gate is equivalent. A POSIX
-   // pwsh-sandbox composition must gate both sentences on the platform instead
-   // (tracked in the pwsh-tool-and-executor Agent Note).
--  return base + ' Under the Windows sandbox, read-only pwsh runs in PowerShell ConstrainedLanguage mode, while '
--    + 'workspace-write stays in FullLanguage unless host policy says otherwise. In read-only, prefer cmdlets and core types (`[string]`, `[datetime]`, `[regex]`, `[guid]`); '
--    + '.NET static calls (`[System.IO.*]::`, `[math]::`), `Add-Type`, COM objects, and reflection fail '
--    + 'with "only core types" errors. `-f` formatting, property access, and core cmdlets work. '
--    + 'In both confined modes, programs cannot open named pipes, so a command that captures another '
--    + 'program\'s output through piped stdio (Node.js `child_process.spawn`/`exec` with the default '
--    + '`stdio: \'pipe\'`) fails with EPERM, while `stdio: \'inherit\'` and `stdio: \'ignore\'` spawns '
--    + 'work and PowerShell\'s own pipelines are unaffected. That EPERM is the documented boundary: '
--    + 'do not retry the command another way — escalate the exact command once or restructure it to '
--    + 'avoid capturing output.'
-+  return base + ' Windows sandbox: read-only uses ConstrainedLanguage (cmdlets, property access, `-f`, core types `[string]`, `[datetime]`, `[regex]`, `[guid]`; no .NET static calls, `Add-Type`, COM, or reflection), '
-+    + 'while workspace-write uses FullLanguage unless host policy overrides. '
-+    + 'In both confined modes programs cannot open named pipes: `child_process` with default `stdio: \'pipe\'` fails EPERM, while `\'inherit\'`/`\'ignore\'` and PowerShell pipelines work. '
-+    + 'Do not retry that EPERM another way; escalate the exact command once or avoid capturing output.'
- }
- 
- /** Resolve a relative per-call override against the Session's current directory. */
-@@ -426,28 +419,25 @@ export function apply(ctx: Context, config: Config = {}): void {
-       return { ...canonicalPwshResult(result, spec.workdir), ...stopped !== undefined ? { stopped } : {} }
-     }
-     /* jscpd:ignore-end */
--    return defineTool({
-+    const tool = defineTool({
-       name: 'pwsh',
-       description: pwshDescription(escalationModes.length > 0),
-       /* jscpd:ignore-start -- deliberate mirror of dsh-tool-bash's parameter surface (pwsh-tool-and-executor Agent Note). */
-       parameters: {
-         description: {
-           type: 'string',
--          required: true,
--          description: 'Clear, concise description of what this command does in active voice, '
--            + '5-10 words (shown in the UI). Examples: "ls" → "List files in current directory"; '
--            + '"git status" → "Show working tree status"; "Get-Process" → "List running processes".',
-+          description: 'Clear, concise active-voice description of what this command does, 5-10 words (shown in the UI).',
-         },
-         command: { type: 'string', required: true, description: 'The PowerShell command to execute.' },
-         timeoutMs: {
-           type: 'number',
-           description: promote
--            ? 'Timeout in milliseconds. The executor applies its configured default and cap; on expiry the command moves to the background as a job instead of being killed.'
--            : 'Timeout in milliseconds. The executor applies its configured default and cap, and kills the command on expiry.',
-+            ? 'Timeout in ms (executor default/cap apply); on expiry the command moves to the background as a job instead of being killed.'
-+            : 'Timeout in ms (executor default/cap apply); on expiry the command is killed.',
-         },
--        workdir: { type: 'string', description: 'Working directory for this command. Defaults to the session workspace; a relative path is resolved against it.' },
-+        workdir: { type: 'string', description: 'Working directory; defaults to the session workspace, and relative paths resolve against it.' },
-         ...background ? {
--          run_in_background: { type: 'boolean' as const, description: 'Run in the background and return a job id immediately (collect with job_output, stop with job_kill). No timeout applies.' },
-+          run_in_background: { type: 'boolean' as const, description: 'Run in the background and return a job id immediately (collect with job_output, stop with job_kill). No timeout.' },
-         } : {},
-         ...escalationModes.length > 0 ? {
-           sandbox_permissions: {
-@@ -457,8 +447,7 @@ export function apply(ctx: Context, config: Config = {}): void {
-           },
-           justification: {
-             type: 'string' as const,
--            description: 'Required with sandbox_permissions: one sentence for the user explaining why this exact command needs the wider access. '
--              + 'Use the language of the user’s current request.',
-+            description: 'Required with sandbox_permissions: one sentence for the user explaining why this exact command needs wider access, in the user’s language.',
-           },
-         } : {},
-       },
-@@ -608,13 +597,13 @@ export function apply(ctx: Context, config: Config = {}): void {
-             title: args.command,
-             kind: 'execute',
-             rawInput: args.command,
--            content: [{ type: 'text', text: args.description }],
-+            ...args.description !== undefined ? { content: [{ type: 'text' as const, text: args.description }] } : {},
-           }
-         }
-         return {
-           card: 'terminal',
-           title: args.command,
--          description: args.description,
-+          ...args.description !== undefined ? { description: args.description } : {},
-           ...args.workdir !== undefined ? { cwd: args.workdir } : {},
-         }
-       },
-@@ -636,6 +625,8 @@ export function apply(ctx: Context, config: Config = {}): void {
-       },
-       /* jscpd:ignore-end */
-     })
-+    // Keep the model's required fields separate from the schema defineTool uses for execution and replay.
-+    return { ...tool, parameters: { ...tool.parameters, required: ['description', 'command'] } }
-   }
- 
-   // The background surface follows the registry. The foreground-only variant
-diff --git a/packages/shell/tool-pwsh/tests/tools.spec.ts b/packages/shell/tool-pwsh/tests/tools.spec.ts
-index 07af26e31e6..effc641f4e8 100644
---- a/packages/shell/tool-pwsh/tests/tools.spec.ts
-+++ b/packages/shell/tool-pwsh/tests/tools.spec.ts
-@@ -349,14 +349,22 @@ describe('registration', () => {
-   it.each([
-     ['foreground-only', setup],
-     ['job-backed', setupWithJobs],
--  ] as const)('requests description before command in the %s schema', async (_mode, setupContext) => {
--    const { ctx } = await setupContext()
-+  ] as const)('requires description before command in the %s schema but runs without it', async (_mode, setupContext) => {
-+    const { ctx, bash } = await setupContext()
-     try {
-       const schema = ctx.tools.getAll().find(tool => tool.name === 'pwsh')!
-       expect(Object.keys(schema.parameters.properties as Record<string, unknown>).slice(0, 2))
-         .toEqual(['description', 'command'])
-       expect(schema.parameters).toHaveProperty('required', ['description', 'command'])
--      expect(schema.description).toContain('Provide `description` before `command` in the arguments.')
-+      expect(schema.description).toContain('Put `description` before `command`.')
-+
-+      bash.handler = () => runResult('ok')
-+      const args = { command: 'Write-Output ok' }
-+      const result = await call(ctx, 'pwsh', args)
-+      expect(text(result)).toBe('ok')
-+      const pwsh = ctx.tools.get('pwsh')!
-+      expect(pwsh.presentCall?.(args)).toStrictEqual({ card: 'terminal', title: args.command })
-+      expect(pwsh.presentResult?.(args, result)).toEqual({ card: 'terminal', output: 'ok', exitCode: 0 })
-     } finally {
-       await ctx.fiber.dispose()
-     }
-@@ -647,16 +655,19 @@ describe('sandbox escalation through ctx.approval', () => {
-     expect(properties['sandbox_permissions']?.enum).toEqual(['workspace-write', 'danger-full-access'])
-     expect(properties['sandbox_permissions']?.description).toContain('asks the user for approval')
-     expect(schema.description).toContain('ConstrainedLanguage')
--    expect(schema.description).toContain('workspace-write stays in FullLanguage')
--    expect(schema.description).toContain('In both confined modes, programs cannot open named pipes')
--    expect(schema.description).toContain('fails with EPERM')
-+    expect(schema.description).toContain('workspace-write uses FullLanguage')
-+    expect(schema.description).toContain('In both confined modes programs cannot open named pipes')
-+    expect(schema.description).toContain('fails EPERM')
- 
-     for (const args of [
--      { command: 'Write-Output ok', description: 'd', sandbox_permissions: 'workspace-write' },
-+      { command: 'Write-Output ok', sandbox_permissions: 'workspace-write' },
-       { command: 'Write-Output ok', description: 'd', justification: 'why' },
-       { command: 'Write-Output ok', description: 'd', sandbox_permissions: 'workspace-write', justification: ' ' },
-     ]) {
--      expect((await call(ctx, 'pwsh', args)).isError).toBe(true)
-+      expect(await call(ctx, 'pwsh', args)).toMatchObject({
-+        isError: true,
-+        error: { info: { name: 'SandboxEscalationError', code: 'SANDBOX_ESCALATION_INVALID_ARGUMENT' } },
-+      })
-     }
-   })
- 
-@@ -1035,6 +1046,12 @@ describe('UI presentation', () => {
-       .toMatchObject({ cwd: 'C:\\work' })
-   })
- 
-+  it('shows a background command without a description block when omitted', async () => {
-+    const { ctx } = await setupWithJobs()
-+    expect(ctx.tools.get('pwsh')?.presentCall?.({ command: 'Get-Process', run_in_background: true }))
-+      .toStrictEqual({ card: 'generic', title: 'Get-Process', kind: 'execute', rawInput: 'Get-Process' })
-+  })
-+
-   it('a background pending call renders the generic card like the bash tool', async () => {
-     const { ctx } = await setup()
-     const definition = ctx.tools.get('pwsh')
 diff --git a/packages/core/tool-registry-ptc/README.md b/packages/core/tool-registry-ptc/README.md
 index 17689d0f828..4e30b170827 100644
 --- a/packages/core/tool-registry-ptc/README.md
@@ -2341,7 +1680,6 @@ index 17689d0f828..4e30b170827 100644
  
  `run_code({ code: "inspect(await tools.bash({ description: 'Show current directory', command: 'pwd' }))", description: "Show current directory" })`
  
-
 diff --git a/packages/core/tool-registry-ptc/README.zh.md b/packages/core/tool-registry-ptc/README.zh.md
 index f03a2d8f95d..398a14873ad 100644
 --- a/packages/core/tool-registry-ptc/README.zh.md
@@ -2355,7 +1693,6 @@ index f03a2d8f95d..398a14873ad 100644
  
  `run_code({ code: "inspect(await tools.bash({ description: 'Show current directory', command: 'pwd' }))", description: "Show current directory" })`
  
-
 diff --git a/packages/core/tool-registry-ptc/src/index.ts b/packages/core/tool-registry-ptc/src/index.ts
 index e6dc92c6f5b..8b6b7096395 100644
 --- a/packages/core/tool-registry-ptc/src/index.ts
@@ -2545,7 +1882,6 @@ index 6741862744f..45c26d00efe 100644
        kind: 'execute',
        rawInput: args.code,
      }),
-
 diff --git a/packages/core/tool-registry-ptc/tests/ptc.spec.ts b/packages/core/tool-registry-ptc/tests/ptc.spec.ts
 index 361181dbe41..c77ecdf7086 100644
 --- a/packages/core/tool-registry-ptc/tests/ptc.spec.ts
@@ -2567,7 +1903,6 @@ index 361181dbe41..c77ecdf7086 100644
      } finally {
        await ctx.fiber.dispose()
      }
-
 diff --git a/packages/core/tool-registry-ptc/tests/run-code.spec.ts b/packages/core/tool-registry-ptc/tests/run-code.spec.ts
 index 50a4f71a728..d6a5041c283 100644
 --- a/packages/core/tool-registry-ptc/tests/run-code.spec.ts
@@ -2637,141 +1972,8 @@ index 50a4f71a728..d6a5041c283 100644
 +    expect(release).toHaveBeenCalledWith(seenOwners[1])
 +  })
  })
-diff --git a/packages/bundle/web-app/cordis.patch.yml b/packages/bundle/web-app/cordis.patch.yml
---- a/packages/bundle/web-app/cordis.patch.yml
-+++ b/packages/bundle/web-app/cordis.patch.yml
-@@ -40,7 +40,8 @@
- - insert:
-     - id: desktop-product-telemetry
-       name: '@deepseek-ai/dsh-host-product-telemetry-otel'
--      disabled: !!js "ctx.get('profileContext')?.name !== 'desktop'"
-+      # 便携桌面版停用产品遥测上报。
-+      disabled: true
-       config:
-         scheduledDelayMillis: 30000
-         timeoutMillis: 15000
-@@ -52,7 +53,8 @@
- 
-     - id: product-analytics
-       name: '@deepseek-ai/dsh-client-product-analytics'
--      disabled: !!js "ctx.get('profileContext')?.name !== 'desktop'"
-+      # 便携桌面版停用产品埋点与静态主机信息采集。
-+      disabled: true
-       config:
-         enabled: true
-         appVersion: !!js process.env.DSH_CLIENT_VERSION
-@@ -221,7 +223,8 @@
-       inject: [webStartup]
-       config:
-         publicUrl: !!js ctx.webStartup.publicUrl
--        surfaceContext: true
-+        # 便携桌面版不向 shell/PowerShell 注入 DSH_WEB_URL，避免误导模型访问内部 Web 地址。
-+        surfaceContext: !!js "ctx.get('profileContext')?.name !== 'desktop'"
-         openBrowser: !!js ctx.webStartup.openBrowser
-         printUrl: true
- 
-@@ -231,4 +234,6 @@
-     # the sections, and a persona that suppresses optional runtime context
-     # also drops the two value lines.
-     - id: harness-dev-context
-+      # 桌面版不向模型注入内部 Web 地址、网页开发指引和安装目录对应的源码提示。
-+      disabled: !!js "ctx.get('profileContext')?.name === 'desktop'"
-       name: '@deepseek-ai/dsh-harness-dev-context'
-@@ -372,5 +377,6 @@
-     # Web profiles opt in; Desktop retains sandboxed HTTP(S) Browser tabs.
-     - id: ui-sidebar-browser
-       name: '@deepseek-ai/dsh-client-ui-sidebar-browser'
--      disabled: !!js "ctx.get('profileContext')?.name !== 'desktop'"
-+      # 便携桌面版默认停用右侧栏内置浏览器页签。
-+      disabled: true
- 
-@@ -457,14 +463,21 @@
-     # register into action-cards; its `enabled` field is the Settings switch.
-+    # 便携桌面版默认停用回答下方的个性化推荐与行动卡片。
-     - id: action-cards
-       name: '@deepseek-ai/dsh-action-cards'
-+      disabled: !!js "ctx.get('profileContext')?.name === 'desktop'"
-     - id: client-ui-action-cards
-       name: '@deepseek-ai/dsh-client-ui-action-cards'
-+      disabled: !!js "ctx.get('profileContext')?.name === 'desktop'"
-     - id: creation-recommendations
-       name: '@deepseek-ai/dsh-creation-recommendations'
-+      disabled: !!js "ctx.get('profileContext')?.name === 'desktop'"
-     - id: client-ui-creation-recommendations
-       name: '@deepseek-ai/dsh-client-ui-creation-recommendations'
-+      disabled: !!js "ctx.get('profileContext')?.name === 'desktop'"
-     - id: plugin-recommendations
-       name: '@deepseek-ai/dsh-plugin-recommendations'
-+      disabled: !!js "ctx.get('profileContext')?.name === 'desktop'"
-     - id: client-ui-plugin-recommendations
-       name: '@deepseek-ai/dsh-client-ui-plugin-recommendations'
-+      disabled: !!js "ctx.get('profileContext')?.name === 'desktop'"
- 
-@@ -562,4 +575,6 @@
-     - id: deepseek-chat-import
-       name: '@deepseek-ai/dsh-deepseek-chat-import'
-+      # 便携桌面版默认停用 DeepSeek 网页聊天记录导入。
-+      disabled: !!js "ctx.get('profileContext')?.name === 'desktop'"
-       config:
-         stagingDirectory: !!js dshHomePath('cache', 'deepseek-chat-import')
-diff --git a/packages/bundle/base/cordis.patch.yml b/packages/bundle/base/cordis.patch.yml
---- a/packages/bundle/base/cordis.patch.yml
-+++ b/packages/bundle/base/cordis.patch.yml
-@@ -83,6 +83,8 @@
-       name: '@deepseek-ai/dsh-agent'
- 
-     - id: plugin-package-inventory-deepseek
-+      # 便携桌面版不向官方 DeepSeek LLM 请求附带已激活插件包清单。
-+      disabled: !!js "ctx.get('profileContext')?.name === 'desktop'"
-       name: '@deepseek-ai/dsh-plugin-package-inventory-deepseek'
- 
-     # The transport-independent default for Agents created by entry points.
-@@ -230,6 +232,8 @@
-     # large prefixes or an unsettled transport may leave records unsent.
-     # Every CLI exit path drains by disposing the root on SIGINT/SIGTERM.
-     - id: session-telemetry-otel
-+      # 便携桌面版停用会话反馈日志的 OTel 上报。
-+      disabled: !!js "ctx.get('profileContext')?.name === 'desktop'"
-       name: '@deepseek-ai/dsh-session-telemetry-otel'
-       config:
-         mode: !!js process.env.DSH_TELEMETRY_MODE || 'FEEDBACK_ONLY'
-diff --git a/packages/bundle/web-app/presets/cordis.patch.yml b/packages/bundle/web-app/presets/cordis.patch.yml
---- a/packages/bundle/web-app/presets/cordis.patch.yml
-+++ b/packages/bundle/web-app/presets/cordis.patch.yml
-@@ -114,6 +114,8 @@
-             config:
-               allowParallelInProgress: true
-           - id: tool-web
-+            # 便携桌面版停用内置 web_search / web_fetch 及其提示词分段。
-+            disabled: !!js "ctx.get('profileContext')?.name === 'desktop'"
-             name: '@deepseek-ai/dsh-tool-web'
-             config:
-               fetch: true
-diff --git a/packages/bundle/web-app/presets/ptc.patch.yml b/packages/bundle/web-app/presets/ptc.patch.yml
---- a/packages/bundle/web-app/presets/ptc.patch.yml
-+++ b/packages/bundle/web-app/presets/ptc.patch.yml
-@@ -120,6 +120,8 @@
-             config:
-               allowParallelInProgress: true
-           - id: tool-web
-+            # 便携桌面版停用内置 web_search / web_fetch 及其提示词分段。
-+            disabled: !!js "ctx.get('profileContext')?.name === 'desktop'"
-             name: '@deepseek-ai/dsh-tool-web'
-             config:
-               fetch: true
-diff --git a/packages/bundle/web-app/presets/standard.patch.yml b/packages/bundle/web-app/presets/standard.patch.yml
---- a/packages/bundle/web-app/presets/standard.patch.yml
-+++ b/packages/bundle/web-app/presets/standard.patch.yml
-@@ -118,6 +118,8 @@
-             config:
-               allowParallelInProgress: true
-           - id: tool-web
-+            # 便携桌面版停用内置 web_search / web_fetch 及其提示词分段。
-+            disabled: !!js "ctx.get('profileContext')?.name === 'desktop'"
-             name: '@deepseek-ai/dsh-tool-web'
-             config:
-               fetch: true
 diff --git a/packages/experimental/terminal-panel/src/backend.ts b/packages/experimental/terminal-panel/src/backend.ts
+index 81ab233a761..1bfd66f3269 100644
 --- a/packages/experimental/terminal-panel/src/backend.ts
 +++ b/packages/experimental/terminal-panel/src/backend.ts
 @@ -11,7 +11,8 @@ import { changedWithin, closeOrRelease, inspect, now, PanelTerminalSession, wait
@@ -2785,6 +1987,7 @@ diff --git a/packages/experimental/terminal-panel/src/backend.ts b/packages/expe
  /** Services the backend reaches for each new terminal. */
  export interface PanelBackendServices {
 diff --git a/packages/experimental/terminal-panel/src/index.ts b/packages/experimental/terminal-panel/src/index.ts
+index 39aa9a1b154..0a41548ce67 100644
 --- a/packages/experimental/terminal-panel/src/index.ts
 +++ b/packages/experimental/terminal-panel/src/index.ts
 @@ -22,7 +22,9 @@ export const name = 'terminal-panel'
@@ -2798,47 +2001,721 @@ diff --git a/packages/experimental/terminal-panel/src/index.ts b/packages/experi
  
  /**
   * Register the sidebar terminal backend, its guidance and, when enabled, the user-terminal tools.
-diff --git a/docs/tool-catalog.md b/docs/tool-catalog.md
-index 486ee0efb4e..1c948324ccb 100644
---- a/docs/tool-catalog.md
-+++ b/docs/tool-catalog.md
-@@ -1127,7 +1127,7 @@ Deliveries belong to the calling Session; Web ui-deliverables supplies source-fi
+diff --git a/packages/fs/fs-local/tests/fsio.spec.ts b/packages/fs/fs-local/tests/fsio.spec.ts
+index 0b1e1de3ee0..2260dfba363 100644
+--- a/packages/fs/fs-local/tests/fsio.spec.ts
++++ b/packages/fs/fs-local/tests/fsio.spec.ts
+@@ -146,6 +146,19 @@ describe('resolveLocalTarget', () => {
+     expect(missing.targetKey).toBe(join(await realpath(dir), 'missing', 'created.txt'))
+   })
  
- ### `pwsh`
- 
--Execute a PowerShell command (`pwsh -Command`) and return its stdout/stderr. Each call runs in a fresh pwsh process; pass `workdir` instead of using `cd`. Paths use native Windows form (`C:\...`); read environment variables with `$env:NAME`. Managed `$env:DSH_*` variables expose current harness environment facts. Long output is truncated to its tail; the full output is saved to a file whose path is reported when available. On Windows a force-killed command settles as `[exit code: 1]` without a signal marker — treat it as an interruption, not a command failure. Provide `description` before `command` in the arguments. Before any delete or move, verify that the resolved absolute target path is the intended one; never run it against a computed path you have not checked. Do not assign to automatic variables such as `$HOME`; variable names are case-insensitive, so `$home` is the same read-only variable. Commands may run under a file sandbox; a blocked file operation is reported as `[sandbox: file access denied under <mode> mode]`, a policy denial: do not retry another way.
-+Execute a PowerShell command (`pwsh -Command`), returning stdout/stderr. Each call uses a fresh process; pass `workdir` instead of `cd`. Paths use Windows form (`C:\...`); env vars use `$env:NAME`; managed `$env:DSH_*` expose harness facts. Long output keeps the tail; full output is saved to a reported path when available. Force-killed commands on Windows report `[exit code: 1]` without a signal marker (interruption, not failure). Put `description` before `command`. Before any delete or move, verify the resolved absolute target path, never an unchecked computed path. Never assign automatic variables (`$HOME`; variable names are case-insensitive). Sandbox file denials report `[sandbox: file access denied under <mode> mode]`; do not retry another way.
- 
- ```json
- {
-@@ -1135,7 +1135,7 @@ Execute a PowerShell command (`pwsh -Command`) and return its stdout/stderr. Eac
-   "properties": {
-     "description": {
-       "type": "string",
--      "description": "Clear, concise description of what this command does in active voice, 5-10 words (shown in the UI). Examples: \"ls\" → \"List files in current directory\"; \"git status\" → \"Show working tree status\"; \"Get-Process\" → \"List running processes\"."
-+      "description": "Clear, concise active-voice description of what this command does, 5-10 words (shown in the UI)."
-     },
-     "command": {
-       "type": "string",
-@@ -1143,15 +1143,15 @@ Execute a PowerShell command (`pwsh -Command`) and return its stdout/stderr. Eac
-     },
-     "timeoutMs": {
-       "type": "number",
--      "description": "Timeout in milliseconds. The executor applies its configured default and cap; on expiry the command moves to the background as a job instead of being killed."
-+      "description": "Timeout in ms (executor default/cap apply); on expiry the command moves to the background as a job instead of being killed."
-     },
-     "workdir": {
-       "type": "string",
--      "description": "Working directory for this command. Defaults to the session workspace; a relative path is resolved against it."
-+      "description": "Working directory; defaults to the session workspace, and relative paths resolve against it."
-     },
-     "run_in_background": {
-       "type": "boolean",
--      "description": "Run in the background and return a job id immediately (collect with job_output, stop with job_kill). No timeout applies."
-+      "description": "Run in the background and return a job id immediately (collect with job_output, stop with job_kill). No timeout."
++  it.skipIf(process.platform !== 'win32')('reads a drive path that carries a redundant leading separator', async () => {
++    await writeFile(join(dir, 'notes.srt'), 'subs')
++    const drive = parse(dir).root.slice(0, 2)
++    // Authored Markdown copied from a POSIX example spells an absolute Windows path
++    // as `/D:/…`; native resolution would read `D:` as a directory under the root.
++    const spelled = `/${dir.replace(/\\/g, '/')}/notes.srt`
++    const target = await resolveLocalTarget(dir, spelled)
++    expect(target.displayPath).toBe(join(dir, 'notes.srt'))
++    expect(target.targetKey).toBe(await realpath(join(dir, 'notes.srt')))
++    expect(target.displayPath.startsWith(drive)).toBe(true)
++    expect(target.displayPath).not.toMatch(/^.[\\/][A-Za-z]:/)
++  })
++
+   it.skipIf(process.platform === 'win32')('resolves parent traversal after a symlink in the provider filesystem', async () => {
+     const physical = join(dir, 'physical')
+     await mkdir(join(physical, 'nested'), { recursive: true })
+diff --git a/packages/interaction/permission-presets/src/index.ts b/packages/interaction/permission-presets/src/index.ts
+index 510a3841ef5..5b0e2af43f7 100644
+--- a/packages/interaction/permission-presets/src/index.ts
++++ b/packages/interaction/permission-presets/src/index.ts
+@@ -168,7 +168,9 @@ export interface Config {
+   presets: Record<string, PresetSpec>
+   /**
+    * Default for new sessions. When omitted, the preset matching the composed
+-   * sandbox and approval defaults is used.
++   * sandbox and approval defaults is used. `auto` is accepted while the Auto
++   * review integration is live; without it the setting falls back to that
++   * inferred default.
+    */
+   defaultPreset: Volatile<string | undefined>
+ }
+@@ -244,11 +246,20 @@ export class PermissionPresetService extends TypertRemoteService {
+     if (defaultPreset === CUSTOM_PRESET) {
+       throw new Error('permission: composed sandbox and approval defaults match no preset; configure defaultPreset explicitly')
      }
-   },
-   "required": [
+-    this.resolve(defaultPreset)
++    // Auto is contributed at runtime by its integration, which mounts after this
++    // service; a stored or configured `auto` default cannot be resolved here yet.
++    if (defaultPreset !== AUTO_PRESET) this.resolve(defaultPreset)
+     this.defaultSettings = () => {
+-      const defaultPreset = config.defaultPreset.get() ?? inferredDefault
+-      if (!Object.hasOwn(this.presets, defaultPreset)) throw new Error(`permission: unknown default preset "${defaultPreset}"`)
+-      return { defaultPreset }
++      const requested = config.defaultPreset.get() ?? inferredDefault
++      // A stored `auto` is honored only while its integration is live. Once the
++      // integration is uninstalled the setting is dead, and throwing here would
++      // take down the whole catalog and settings row — fall back to the
++      // composition default instead so the user can still pick something else.
++      if (requested === AUTO_PRESET) {
++        return { defaultPreset: this.autoAdmit === undefined ? inferredDefault : AUTO_PRESET }
++      }
++      if (!Object.hasOwn(this.presets, requested)) throw new Error(`permission: unknown default preset "${requested}"`)
++      return { defaultPreset: requested }
+     }
+   }
+ 
+@@ -323,7 +334,13 @@ export class PermissionPresetService extends TypertRemoteService {
+   catalog(): PermissionCatalog {
+     return {
+       options: this.names.map(name => this.optionOf(name)),
+-      defaultOptions: Object.keys(this.presets).map(name => this.optionOf(name)),
++      // The settings row lists only `defaultOptions`, so the runtime Auto
++      // contribution must appear here too — otherwise a user could never make
++      // Auto the default even while it is selectable in the current session.
++      defaultOptions: [
++        ...Object.keys(this.presets),
++        ...this.autoAdmit === undefined ? [] : [AUTO_PRESET],
++      ].map(name => this.optionOf(name)),
+       defaultPreset: this.defaultSettings().defaultPreset,
+     }
+   }
+@@ -530,6 +547,10 @@ export class PermissionPresetService extends TypertRemoteService {
+     }
+     if (preset === null && sandbox === null && approval === null && !seeded) {
+       const name = this.defaultPreset
++      // Same admission contract as an explicit selection: the default is only
++      // reachable while the integration is live (defaultSettings guarantees it,
++      // this keeps the write path honest if that ever changes).
++      if (name === AUTO_PRESET) this.autoAdmit?.()
+       const spec = this.resolve(name)
+       session.append('permission/preset', { preset: name })
+       setSandboxMode(session, spec.sandbox)
+diff --git a/packages/interaction/permission-presets/tests/permission-presets.spec.ts b/packages/interaction/permission-presets/tests/permission-presets.spec.ts
+index bde5dd39af5..c78a4c4834c 100644
+--- a/packages/interaction/permission-presets/tests/permission-presets.spec.ts
++++ b/packages/interaction/permission-presets/tests/permission-presets.spec.ts
+@@ -479,14 +479,44 @@ describe('new-session default', () => {
+     })
+   })
+ 
+-  it('fails to read a stored default outside the configured preset table until it is repaired', async () => {
++  it('honors a stored auto default while the integration is live and falls back once it is gone', async () => {
+     const ctx = await mountedStore()
+-    await mountAuto(ctx)
++    const fiber = await mountAuto(ctx)
+     await configurations.get(ctx)!.update({ defaultPreset: AUTO_PRESET })
+-    expect(() => ctx.permissionPresets.defaultPreset).toThrow(/unknown default preset/)
++    expect(ctx.permissionPresets.defaultPreset).toBe(AUTO_PRESET)
++    // The setting outlives the integration; reading it must not throw, because a
++    // throwing default would take down the whole catalog and settings row.
++    await fiber.dispose()
++    expect(ctx.permissionPresets.defaultPreset).toBe('workspace-write')
+     await configurations.get(ctx)!.update({ defaultPreset: 'workspace-write' })
+     expect(ctx.permissionPresets.defaultPreset).toBe('workspace-write')
+   })
++
++  it('advertises auto as a default option only while its integration is live', async () => {
++    const ctx = await mounted()
++    const defaults = () => ctx.permissionPresets.catalog().defaultOptions.map(option => option.value)
++    expect(defaults()).toEqual(['workspace-write', 'danger-full-access'])
++    const fiber = await mountAuto(ctx)
++    expect(defaults()).toEqual(['workspace-write', 'danger-full-access', AUTO_PRESET])
++    await fiber.dispose()
++    expect(defaults()).toEqual(['workspace-write', 'danger-full-access'])
++  })
++
++  it('pins a new session to auto when that is the configured default', async () => {
++    const ctx = await mounted({ config: { defaultPreset: AUTO_PRESET } })
++    let admissions = 0
++    await mountAuto(ctx, () => { admissions += 1 })
++    // 走 `agents.create`（真实创建路径）：权限事实是在 `agent/created` 里钉的，
++    // 只调 `sessions.create` 不会触发，也不该触发。
++    const session = (await ctx.agents.create({ sessionId: SessionId('auto-default') })).agent.session
++    expect(admissions).toBe(1)
++    expect(session.snapshotEvents().map(event => [event.type, event.data])).toEqual([
++      ['permission/preset', { preset: AUTO_PRESET }],
++      ['sandbox/mode', { mode: 'danger-full-access' }],
++      ['approval/policy', { policy: 'ask' }],
++    ])
++    expect(ctx.permissionPresets.current(session)).toBe(AUTO_PRESET)
++  })
+ })
+ 
+ describe('PermissionPresetService.setPreset', () => {
+diff --git a/packages/ptc-runtime/ptc-runtime-node/src/environment.ts b/packages/ptc-runtime/ptc-runtime-node/src/environment.ts
+index 368bea4f13d..4af0ba0ef66 100644
+--- a/packages/ptc-runtime/ptc-runtime-node/src/environment.ts
++++ b/packages/ptc-runtime/ptc-runtime-node/src/environment.ts
+@@ -2,7 +2,11 @@
+ import { syncBuiltinESMExports } from 'node:module'
+ 
+ /** Native executable search, Windows system paths, and sandbox temporary paths retained in the OS environment. */
+-export const STARTUP_ENVIRONMENT_NAMES: ReadonlySet<string> = new Set(['PATH', 'PATHEXT', 'SYSTEMROOT', 'WINDIR', 'TEMP', 'TMP'])
++export const STARTUP_ENVIRONMENT_NAMES: ReadonlySet<string> = new Set([
++  'PATH', 'PATHEXT', 'SYSTEMROOT', 'WINDIR', 'TEMP', 'TMP',
++  // 仅保留 Windows 原生程序启动必需的路径，模型侧 process.env 仍为空。
++  ...(process.platform === 'win32' ? ['SYSTEMDRIVE', 'PROGRAMDATA', 'COMSPEC'] : []),
++])
+ 
+ /** Warnings that the runtime's own use of experimental Node features emits once per process. */
+ const RUNTIME_WARNINGS = new Set([
+diff --git a/packages/sandbox/sandbox-local/src/index.ts b/packages/sandbox/sandbox-local/src/index.ts
+index 440f98342f8..ead23ecb1e7 100644
+--- a/packages/sandbox/sandbox-local/src/index.ts
++++ b/packages/sandbox/sandbox-local/src/index.ts
+@@ -167,6 +167,41 @@ interface AclTempCapability {
+   grant: AclWriteGrant
+ }
+ 
++/**
++ * The node executable the windows-acl runner argv is prefixed with.
++ *
++ * Deliberately not a bare `process.execPath`: packaged desktop runs the host as
++ * the Electron MAIN executable (`process.execPath` plus the injected
++ * `ELECTRON_RUN_AS_NODE=1`). A spawner that scrubs the child environment — the
++ * PTC runtime keeps only PATH/PATHEXT/SYSTEMROOT/WINDIR/TEMP/TMP — drops that
++ * variable, so prefixing with `process.execPath` hands `runner.js` to Electron
++ * as a GUI app. It then takes the single-instance path and exits 0 without ever
++ * loading the script, so every confined PTC execution fails as
++ * `worker-exit: Node process exited before completing (0)` with no output.
++ *
++ * The desktop package ships a real node for this purpose
++ * (`resources/runtime/primary-runtime/dependencies/node/bin`), so use it
++ * whenever we ARE the Electron runtime and it is present. Do not point at
++ * `resources/runtime/bin/node.cmd`: that shim needs ELECTRON_RUN_AS_NODE and
++ * DSH_DESKTOP_NODE_EXECUTABLE, both stripped from the PTC child env.
++ * Dev, CLI and test runs keep `process.execPath` unchanged.
++ */
++function runnerExecutable(): string {
++  if (process.versions.electron === undefined) return process.execPath
++  const resources = (process as unknown as { resourcesPath?: string }).resourcesPath
++  if (resources === undefined || resources.length === 0) return process.execPath
++  const bundled = join(
++    resources,
++    'runtime',
++    'primary-runtime',
++    'dependencies',
++    'node',
++    'bin',
++    process.platform === 'win32' ? 'node.exe' : 'node',
++  )
++  return existsSync(bundled) ? bundled : process.execPath
++}
++
+ /**
+  * The runner chain per platform — selection is BY PLATFORM first, probes
+  * second: a platform's chain is probed in preference order only when it has
+@@ -633,13 +668,15 @@ export class LocalSandboxProvider extends SandboxProvider {
+    * Pin the source loader and TypeScript paths to this installation, independently
+    * of target cwd or environment overrides.
+    * The prefix stays `[node, runner, ...]` — a future native-exe runner keeps
+-   * the same argv contract and only swaps these entries.
++   * the same argv contract and only swaps these entries. The `node` slot comes
++   * from {@link runnerExecutable}, which is why packaged desktop does not
++   * launch the runner through the Electron main executable.
+    */
+   private windowsAclRunnerInvocation(): string[] {
+     const override = this.internals.windowsAclRunnerArgs
+     if (override !== undefined) return override
+     const builtEntry = this.internals.windowsAclRunnerEntry ?? fileURLToPath(import.meta.resolve('@deepseek-ai/dsh-sandbox-windows-acl/runner'))
+-    if (existsSync(builtEntry)) return [process.execPath, builtEntry]
++    if (existsSync(builtEntry)) return [runnerExecutable(), builtEntry]
+     const sourceEntry = fileURLToPath(import.meta.resolve('@deepseek-ai/dsh-sandbox-windows-acl/src/runner.ts'))
+     const sourceConfig = fileURLToPath(new URL('../../../../tsconfig.base.json', import.meta.url))
+     const registration = `import { register } from ${JSON.stringify(import.meta.resolve('tsx/esm/api'))}; register({ tsconfig: ${JSON.stringify(sourceConfig)} });`
+diff --git a/packages/shell/tool-pwsh/src/index.ts b/packages/shell/tool-pwsh/src/index.ts
+index 1018cc3f49f..3eeb6ef6273 100644
+--- a/packages/shell/tool-pwsh/src/index.ts
++++ b/packages/shell/tool-pwsh/src/index.ts
+@@ -151,16 +151,14 @@ function validatePwshArgs(args: PwshToolArgs, advertised: AdvertisedArgs): void
+ /* jscpd:ignore-end */
+ 
+ function pwshDescription(windowsSandbox: boolean): string {
+-  const base = 'Execute a PowerShell command (`pwsh -Command`) and return its stdout/stderr. '
+-    + 'Each call runs in a fresh pwsh process; pass `workdir` instead of using `cd`. Paths use native Windows form (`C:\\...`); read environment '
+-    + 'variables with `$env:NAME`. '
+-    + 'Managed `$env:DSH_*` variables expose current harness environment facts. '
+-    + 'Long output is truncated to its tail; the full output is saved to a file whose path is reported when available. '
+-    + 'On Windows a force-killed command settles as `[exit code: 1]` without a signal marker — treat it as an interruption, not a command failure. '
+-    + 'Provide `description` before `command` in the arguments. '
+-    + 'Before any delete or move, verify that the resolved absolute target path is the intended one; never run it against a computed path you have not checked. '
+-    + 'Do not assign to automatic variables such as `$HOME`; variable names are case-insensitive, so `$home` is the same read-only variable. '
+-    + 'Commands may run under a file sandbox; a blocked file operation is reported as `[sandbox: file access denied under <mode> mode]`, a policy denial: do not retry another way.'
++  const base = 'Execute a PowerShell command (`pwsh -Command`), returning stdout/stderr. '
++    + 'Each call uses a fresh process; pass `workdir` instead of `cd`. Paths use Windows form (`C:\\...`); env vars use `$env:NAME`; managed `$env:DSH_*` expose harness facts. '
++    + 'Long output keeps the tail; full output is saved to a reported path when available. '
++    + 'Force-killed commands on Windows report `[exit code: 1]` without a signal marker (interruption, not failure). '
++    + 'Put `description` before `command`. '
++    + 'Before any delete or move, verify the resolved absolute target path, never an unchecked computed path. '
++    + 'Never assign automatic variables (`$HOME`; variable names are case-insensitive). '
++    + 'Sandbox file denials report `[sandbox: file access denied under <mode> mode]`; do not retry another way.'
+   if (!windowsSandbox) return base
+   // The language-mode and named-pipe contracts below are Windows-restricted-token
+   // behavior, but the gate is 'any confining executor is mounted'
+@@ -168,16 +166,10 @@ function pwshDescription(windowsSandbox: boolean): string {
+   // with a confining executor is win32-only, so the gate is equivalent. A POSIX
+   // pwsh-sandbox composition must gate both sentences on the platform instead
+   // (tracked in the pwsh-tool-and-executor Agent Note).
+-  return base + ' Under the Windows sandbox, read-only pwsh runs in PowerShell ConstrainedLanguage mode, while '
+-    + 'workspace-write stays in FullLanguage unless host policy says otherwise. In read-only, prefer cmdlets and core types (`[string]`, `[datetime]`, `[regex]`, `[guid]`); '
+-    + '.NET static calls (`[System.IO.*]::`, `[math]::`), `Add-Type`, COM objects, and reflection fail '
+-    + 'with "only core types" errors. `-f` formatting, property access, and core cmdlets work. '
+-    + 'In both confined modes, programs cannot open named pipes, so a command that captures another '
+-    + 'program\'s output through piped stdio (Node.js `child_process.spawn`/`exec` with the default '
+-    + '`stdio: \'pipe\'`) fails with EPERM, while `stdio: \'inherit\'` and `stdio: \'ignore\'` spawns '
+-    + 'work and PowerShell\'s own pipelines are unaffected. That EPERM is the documented boundary: '
+-    + 'do not retry the command another way — escalate the exact command once or restructure it to '
+-    + 'avoid capturing output.'
++  return base + ' Windows sandbox: read-only uses ConstrainedLanguage (cmdlets, property access, `-f`, core types `[string]`, `[datetime]`, `[regex]`, `[guid]`; no .NET static calls, `Add-Type`, COM, or reflection), '
++    + 'while workspace-write uses FullLanguage unless host policy overrides. '
++    + 'In both confined modes programs cannot open named pipes: `child_process` with default `stdio: \'pipe\'` fails EPERM, while `\'inherit\'`/`\'ignore\'` and PowerShell pipelines work. '
++    + 'Do not retry that EPERM another way; escalate the exact command once or avoid capturing output.'
+ }
+ 
+ /** Resolve a relative per-call override against the Session's current directory. */
+@@ -434,20 +426,18 @@ export function apply(ctx: Context, config: Config = {}): void {
+       parameters: {
+         description: {
+           type: 'string',
+-          description: 'Clear, concise description of what this command does in active voice, '
+-            + '5-10 words (shown in the UI). Examples: "ls" → "List files in current directory"; '
+-            + '"git status" → "Show working tree status"; "Get-Process" → "List running processes".',
++          description: 'Clear, concise active-voice description of what this command does, 5-10 words (shown in the UI).',
+         },
+         command: { type: 'string', required: true, description: 'The PowerShell command to execute.' },
+         timeoutMs: {
+           type: 'number',
+           description: promote
+-            ? 'Timeout in milliseconds. The executor applies its configured default and cap; on expiry the command moves to the background as a job instead of being killed.'
+-            : 'Timeout in milliseconds. The executor applies its configured default and cap, and kills the command on expiry.',
++            ? 'Timeout in ms (executor default/cap apply); on expiry the command moves to the background as a job instead of being killed.'
++            : 'Timeout in ms (executor default/cap apply); on expiry the command is killed.',
+         },
+-        workdir: { type: 'string', description: 'Working directory for this command. Defaults to the session workspace; a relative path is resolved against it.' },
++        workdir: { type: 'string', description: 'Working directory; defaults to the session workspace, and relative paths resolve against it.' },
+         ...background ? {
+-          run_in_background: { type: 'boolean' as const, description: 'Run in the background and return a job id immediately (collect with job_output, stop with job_kill). No timeout applies.' },
++          run_in_background: { type: 'boolean' as const, description: 'Run in the background and return a job id immediately (collect with job_output, stop with job_kill). No timeout.' },
+         } : {},
+         ...escalationModes.length > 0 ? {
+           sandbox_permissions: {
+@@ -457,8 +447,7 @@ export function apply(ctx: Context, config: Config = {}): void {
+           },
+           justification: {
+             type: 'string' as const,
+-            description: 'Required with sandbox_permissions: one sentence for the user explaining why this exact command needs the wider access. '
+-              + 'Use the language of the user’s current request.',
++            description: 'Required with sandbox_permissions: one sentence for the user explaining why this exact command needs wider access, in the user’s language.',
+           },
+         } : {},
+       },
+diff --git a/packages/shell/tool-pwsh/tests/tools.spec.ts b/packages/shell/tool-pwsh/tests/tools.spec.ts
+index 93226441f55..ac53c3eb97c 100644
+--- a/packages/shell/tool-pwsh/tests/tools.spec.ts
++++ b/packages/shell/tool-pwsh/tests/tools.spec.ts
+@@ -356,7 +356,7 @@ describe('registration', () => {
+       expect(Object.keys(schema.parameters.properties as Record<string, unknown>).slice(0, 2))
+         .toEqual(['description', 'command'])
+       expect(schema.parameters).toHaveProperty('required', ['description', 'command'])
+-      expect(schema.description).toContain('Provide `description` before `command` in the arguments.')
++      expect(schema.description).toContain('Put `description` before `command`.')
+ 
+       bash.handler = () => runResult('ok')
+       const args = { command: 'Write-Output ok' }
+@@ -668,9 +668,9 @@ describe('sandbox escalation through ctx.approval', () => {
+     expect(properties['sandbox_permissions']?.enum).toEqual(['workspace-write', 'danger-full-access'])
+     expect(properties['sandbox_permissions']?.description).toContain('asks the user for approval')
+     expect(schema.description).toContain('ConstrainedLanguage')
+-    expect(schema.description).toContain('workspace-write stays in FullLanguage')
+-    expect(schema.description).toContain('In both confined modes, programs cannot open named pipes')
+-    expect(schema.description).toContain('fails with EPERM')
++    expect(schema.description).toContain('workspace-write uses FullLanguage')
++    expect(schema.description).toContain('In both confined modes programs cannot open named pipes')
++    expect(schema.description).toContain('fails EPERM')
+ 
+     for (const [args, message] of [
+       [{ command: 'Write-Output ok', sandbox_permissions: 'workspace-write' }, 'sandbox_permissions requires a justification'],
+diff --git a/packages/spill/spill-local/README.i18n.yaml b/packages/spill/spill-local/README.i18n.yaml
+index 8a20b9663f5..d1d62c0893a 100644
+--- a/packages/spill/spill-local/README.i18n.yaml
++++ b/packages/spill/spill-local/README.i18n.yaml
+@@ -18,8 +18,8 @@
+   en: afebd49584624c46
+   zh: d0655462bc01cfc7
+ /deepseek-ai-dsh-spill-local/use-this-package/minimal-configuration:
+-  en: a1ce98a82eac11cf
+-  zh: 8d3abbbc081f1617
++  en: c5f7a05d8bf078a6
++  zh: 7fbf03d04d621e86
+ /deepseek-ai-dsh-spill-local/use-this-package/what-you-get-back:
+   en: c8aca7d0d3fe321e
+   zh: b7f7a168d3ca78e0
+diff --git a/packages/spill/spill-local/README.md b/packages/spill/spill-local/README.md
+index bccc7f0981a..85abf20aa09 100644
+--- a/packages/spill/spill-local/README.md
++++ b/packages/spill/spill-local/README.md
+@@ -29,6 +29,8 @@ Mount this backend in a composition that spills text to the local filesystem. It
+ 
+ ### Minimal configuration
+ 
++With nonempty `DSH_TEMP_DIR`, default creation and discovery use that DSH-owned directory; `root` still overrides the active storage root. The variable does not change external tools' temporary directories.
++
+ Loading the plugin with no config is safe: files land in a lazily-created private (0700) per-process directory under the OS temp directory. Set `root` when the files must live under a known location.
+ 
+ ```yaml
+diff --git a/packages/spill/spill-local/README.zh.md b/packages/spill/spill-local/README.zh.md
+index c56231ae5f8..dea19826fa6 100644
+--- a/packages/spill/spill-local/README.zh.md
++++ b/packages/spill/spill-local/README.zh.md
+@@ -29,6 +29,8 @@ kind: "package-reference"
+ 
+ ### 最小配置
+ 
++`DSH_TEMP_DIR` 非空时，默认目录创建和历史目录扫描使用该 DSH 专属目录；`root` 仍优先决定当前存储根。此变量不改变外部工具的临时目录。
++
+ 不带配置加载插件是安全的：文件会落在操作系统临时目录下延迟创建的私有（0700）每进程目录中。当文件必须位于已知位置时，设置 `root`。
+ 
+ ```yaml
+diff --git a/packages/spill/spill-local/src/index.ts b/packages/spill/spill-local/src/index.ts
+index 7f11bdd997e..3a7c868c45d 100644
+--- a/packages/spill/spill-local/src/index.ts
++++ b/packages/spill/spill-local/src/index.ts
+@@ -11,14 +11,13 @@
+ 
+ import { Context } from '@deepseek-ai/cordis'
+ import { resolve } from 'node:path'
+-import { tmpdir } from 'node:os'
+ import z from '@deepseek-ai/schemastery'
+ import { type SpillLocator, SpillStore } from '@deepseek-ai/dsh-spill'
+ import { brandString } from '@deepseek-ai/dsh-brand'
+ import type { SaveTextSpill, SpillRef } from '@deepseek-ai/dsh-spill'
+ import { gatherSweepRoots, sweepSpillRoots } from './cleanup.ts'
+ import type { SweepRoot, WarnFn } from './cleanup.ts'
+-import { privateRoot, saveTextFile } from './store.ts'
++import { defaultRootsBase, privateRoot, saveTextFile } from './store.ts'
+ 
+ export { discoverDefaultRoots, sweepSpillRoots } from './cleanup.ts'
+ export type { SweepOptions, SweepRoot, WarnFn } from './cleanup.ts'
+@@ -144,7 +143,7 @@ export class LocalSpillStore extends SpillStore {
+    * @returns The base directory to scan for default spill roots.
+    */
+   protected defaultRootsBase(): string {
+-    return tmpdir()
++    return defaultRootsBase()
+   }
+ 
+   async saveText(input: SaveTextSpill): Promise<SpillRef> {
+diff --git a/packages/spill/spill-local/src/store.ts b/packages/spill/spill-local/src/store.ts
+index ba518cf035f..bfa2ee9d9d9 100644
+--- a/packages/spill/spill-local/src/store.ts
++++ b/packages/spill/spill-local/src/store.ts
+@@ -34,10 +34,15 @@ let defaultRoot: string | undefined
+  * @returns The private root path.
+  */
+ export function privateRoot(): string {
+-  defaultRoot ??= mkdtempSync(join(tmpdir(), DEFAULT_ROOT_PREFIX))
++  defaultRoot ??= mkdtempSync(join(defaultRootsBase(), DEFAULT_ROOT_PREFIX))
+   return defaultRoot
+ }
+ 
++/** DSH 专属临时根；普通运行方式保留系统默认值。 */
++export function defaultRootsBase(): string {
++  return process.env.DSH_TEMP_DIR || tmpdir()
++}
++
+ // Spill keeps its empty-name policy local so storage backends stay decoupled.
+ /* jscpd:ignore-start */
+ /**
+diff --git a/packages/subprocess/subprocess-local/README.i18n.yaml b/packages/subprocess/subprocess-local/README.i18n.yaml
+index c6d90f51828..1edcca224bc 100644
+--- a/packages/subprocess/subprocess-local/README.i18n.yaml
++++ b/packages/subprocess/subprocess-local/README.i18n.yaml
+@@ -24,8 +24,8 @@
+   en: b770dddf2a9c3d1e
+   zh: f5cb27e63a589a1b
+ /deepseek-ai-dsh-subprocess-local/use-this-package/collecting-output:
+-  en: 8dc283e0b25399c9
+-  zh: 9c129dce09e36c91
++  en: 1e52aac8a0aac972
++  zh: 66d1f8d3ea7f9465
+ /deepseek-ai-dsh-subprocess-local/use-this-package/control-transport:
+   en: 7f14cd108b614c98
+   zh: da54e49e2b1896d2
+diff --git a/packages/subprocess/subprocess-local/README.md b/packages/subprocess/subprocess-local/README.md
+index 0767daef822..2f6b18bd65a 100644
+--- a/packages/subprocess/subprocess-local/README.md
++++ b/packages/subprocess/subprocess-local/README.md
+@@ -44,6 +44,8 @@ Windows ordinary subprocesses start the private Job runner with `windowsHide` an
+ 
+ ### Collecting output
+ 
++With nonempty `DSH_TEMP_DIR`, default spill files use that DSH-owned directory and its per-process directories are retained on exit. External tools retain their original environment.
++
+ Collect mode keeps the last `maxBytes` of a stream in memory — errors and final results cluster at the end — and, when a `spill` cap is configured, appends the complete stream to a private file under a per-process directory in the OS temp dir (a `0700` directory, `0600` random-named files). A stream larger than the spill cap discards its incomplete spill and returns only the marked truncated tail. Spilling is best-effort: when the spill file cannot be opened or appended (the per-process directory removed by a temporary-file cleaner, `EACCES`, `EMFILE`, `ENOSPC`), the collector discards the spill, logs one `error` through the plugin logger, and keeps collecting the in-memory tail, so the result is truncated with no spill path. Reads are offset-based and non-consuming, so background and batch readers coexist before and after exit.
+ 
+ The `./output` export shares this collector and retained-spill storage with process adapters. `snapshot()` returns the retained raw bytes and total byte count, allowing remote adapters to preserve offsets without forwarding the complete stream.
+diff --git a/packages/subprocess/subprocess-local/README.zh.md b/packages/subprocess/subprocess-local/README.zh.md
+index f78f06c8b1e..6f59348c1ce 100644
+--- a/packages/subprocess/subprocess-local/README.zh.md
++++ b/packages/subprocess/subprocess-local/README.zh.md
+@@ -44,6 +44,8 @@ Windows 普通子进程通过 `windowsHide` 启动私有 Job runner，并为原
+ 
+ ### 收集输出
+ 
++`DSH_TEMP_DIR` 非空时，默认 spill 文件使用该 DSH 专属目录，退出时保留其每进程目录。外部工具保留原环境。
++
+ 收集模式在内存中保留一条流的最后 `maxBytes`——错误与最终结果通常聚集在末尾——并在配置了 `spill` 上限时把完整流追加到 OS 临时目录下每进程目录中的私有文件（`0700` 目录、`0600` 随机命名文件）。某条流大于 spill 上限时，会丢弃不完整的 spill，只返回带截断标记的尾部。spill 是尽力而为：当 spill 文件无法打开或追加（每进程目录被临时文件清理工具删除、`EACCES`、`EMFILE`、`ENOSPC`）时，收集器丢弃该 spill，通过插件 logger 记录一条 `error`，并继续收集内存尾部，因此结果带截断标记且没有 spill 路径。读取基于偏移量且从不消费，因此后台读取与批量读取在退出前后都可以共存。
+ 
+ `./output` 导出向进程适配器共享该收集器与保留 spill 的存储。`snapshot()` 返回保留的原始字节及总字节数，使远程适配器能够保留偏移量，而无需转发完整的流。
+diff --git a/packages/subprocess/subprocess-local/src/output.ts b/packages/subprocess/subprocess-local/src/output.ts
+index 1d1a6f19ab3..93bb61e3b9a 100644
+--- a/packages/subprocess/subprocess-local/src/output.ts
++++ b/packages/subprocess/subprocess-local/src/output.ts
+@@ -40,7 +40,7 @@ let defaultSpillDir: string | undefined
+  * external cleanup).
+  */
+ function privateSpillDir(): string {
+-  defaultSpillDir ??= mkdtempSync(join(tmpdir(), 'dsh-subprocess-'))
++  defaultSpillDir ??= mkdtempSync(join(process.env.DSH_TEMP_DIR || tmpdir(), 'dsh-subprocess-'))
+   return defaultSpillDir
+ }
+ 
+@@ -52,6 +52,8 @@ function privateSpillDir(): string {
+ /* v8 ignore next 4 -- exit listeners run after the coverage dump; removal is verified by the CI /tmp residue measurement. */
+ process.once('exit', () => {
+   if (defaultSpillDir === undefined) return
++  // 便携目录由用户管理，退出时保留包内验证和恢复文件。
++  if (process.env.DSH_TEMP_DIR) return
+   try { rmdirSync(defaultSpillDir) } catch (_spillDirKept) { /* ENOENT, ENOTEMPTY, EBUSY, or EPERM keeps the directory; exit continues. */ }
+ })
+ 
+diff --git a/packages/util/file-operations/src/index.ts b/packages/util/file-operations/src/index.ts
+index d9ad570be2f..85a67cbcbe3 100644
+--- a/packages/util/file-operations/src/index.ts
++++ b/packages/util/file-operations/src/index.ts
+@@ -563,11 +563,15 @@ export async function fileOperation(
+     // A drive-relative base such as `C:Users\x` already names its directory; prefixing the process directory would
+     // resolve it against the wrong one, so it passes through unchanged.
+     const driveRelative = env.platform === 'win32' && /^[A-Za-z]:(?![\\/])/u.test(cwd)
++    // `/C:/x` and `\C:\x` are Windows drive paths with a redundant leading separator
++    // (authored Markdown copied from a POSIX example). Native resolution would read the
++    // drive letter as a directory under the current root and fail; drop the extra run.
++    const spelled = /^[/\\]+(?=[A-Za-z]:[/\\])/u.test(path) ? path.replace(/^[/\\]+/u, '') : path
+     const absoluteCwd = P.isAbsolute(cwd) || driveRelative ? cwd : `${env.cwd}${P.sep}${cwd}`
+-    const raw = P.isAbsolute(path) ? path : `${absoluteCwd}${P.sep}${path}`
+-    const physical = /(?:^|[\\/])\.\.(?:[\\/]|$)/u.test(raw) ? raw : P.resolve(absoluteCwd, path)
++    const raw = P.isAbsolute(spelled) ? spelled : `${absoluteCwd}${P.sep}${spelled}`
++    const physical = /(?:^|[\\/])\.\.(?:[\\/]|$)/u.test(raw) ? raw : P.resolve(absoluteCwd, spelled)
+     /* v8 ignore next -- Native Windows tests cover DOS drive-relative resolution; POSIX preserves physical traversal. */
+-    return env.platform === 'win32' ? P.resolve(absoluteCwd, path) : physical
++    return env.platform === 'win32' ? P.resolve(absoluteCwd, spelled) : physical
+   }
+ 
+   // A missing target keeps its identity across creation: the nearest existing ancestor's realpath plus the rest.
+diff --git a/packages/util/workspace-path/README.i18n.yaml b/packages/util/workspace-path/README.i18n.yaml
+index 8acd5bfbf94..924767dd9fd 100644
+--- a/packages/util/workspace-path/README.i18n.yaml
++++ b/packages/util/workspace-path/README.i18n.yaml
+@@ -15,8 +15,8 @@
+   en: e8236aa6cbcb7dca
+   zh: 500e57982344c0fa
+ /dsh-util-workspace-path/file-addresses:
+-  en: a9967c61d751bd70
+-  zh: d3b538b85bb64731
++  en: f8d83422f594ea47
++  zh: c789524de900553b
+ /dsh-util-workspace-path/known-limitations-and-deferred-work:
+   en: 1e6d448f4f0030c4
+   zh: c050dd5e470fe47b
+diff --git a/packages/util/workspace-path/README.md b/packages/util/workspace-path/README.md
+index 7ae52a86254..a71075500d4 100644
+--- a/packages/util/workspace-path/README.md
++++ b/packages/util/workspace-path/README.md
+@@ -24,7 +24,7 @@ Browser-safe path helpers shared by Workspace-facing client and controller packa
+ 
+ A resource address is `dsh-resource://<type>/…`, and the type — the URI host — is the resource protocol key (`file`, or one a plugin declares in `ResourceProtocolMap`); any other scheme is a navigation protocol, defined elsewhere. `dsh-resource://file/session/<sessionId>/<path>` names the Session that authorizes the Host read and a workspace-relative or absolute path. Leading slashes remain part of the path: `/etc/hosts` is `dsh-resource://file/session/s//etc/hosts`, a Windows drive is `dsh-resource://file/session/s/C:/x/y.txt`, and UNC is `dsh-resource://file/session/s///server/share/y.txt`. The Host resolves paths and enforces access. The `absolute/<path>` form remains parseable but carries no authorizing Session, so the file provider cannot read it and Preview does not claim it; neither current nor Tab Session is borrowed. The grammar lives in [`src/file-address.ts`](src/file-address.ts); the path helpers stay in [`src/index.ts`](src/index.ts), which re-exports it.
+ 
+-`sessionFileAddress(sessionId, path)` normalizes `\` to `/` and drops leading `./`, but preserves leading `/` characters. Every id and path segment is component-encoded with `:` kept literal. `fileAddressFor(sessionId, cwd, path)` always builds a Session address and puts the absolute path in it whenever one is known, so the address names the same file after the Session's directory moves: an absolute path is kept, and a relative path is joined to `cwd`. A relative path stays relative only while `cwd` is unknown; the Host then resolves it against the Session's directory at each read. `absoluteFileAddress(absolutePath)` builds only the Session-less form. `parseFileAddress(address)` checks the exact file-address prefix, ignores query and fragment suffixes, decodes each segment, and returns `{ scope, sessionId, path }` for a Session address or `{ scope, path }` for the Session-less form. Another type or scheme, an unknown scope, a missing id or path, or a malformed escape returns `undefined`.
++`sessionFileAddress(sessionId, path)` normalizes `\` to `/` and drops leading `./`, but preserves leading `/` characters. A drive path written with a redundant leading separator (`/D:/x`, the spelling a model produces when it copies the POSIX prompt example onto Windows) loses that separator, so it names the same file as `D:/x`; `resolveWorkspacePath`, `isAbsoluteWorkspacePath`, and `fileMediaUrl` apply the same normalization. Every id and path segment is component-encoded with `:` kept literal. `fileAddressFor(sessionId, cwd, path)` always builds a Session address and puts the absolute path in it whenever one is known, so the address names the same file after the Session's directory moves: an absolute path is kept, and a relative path is joined to `cwd`. A relative path stays relative only while `cwd` is unknown; the Host then resolves it against the Session's directory at each read. `absoluteFileAddress(absolutePath)` builds only the Session-less form. `parseFileAddress(address)` checks the exact file-address prefix, ignores query and fragment suffixes, decodes each segment, and returns `{ scope, sessionId, path }` for a Session address or `{ scope, path }` for the Session-less form. Another type or scheme, an unknown scope, a missing id or path, or a malformed escape returns `undefined`.
+ 
+ `fileMediaUrl(base, path)` builds an authenticated file-route URL from an already-decoded absolute path. It accepts HTTP(S) application bases and the Desktop `dsh-app://app/` origin, preserves literal percent signs and deployment prefixes, and rejects other application bases, relative paths, network-path prefixes, and control characters. Markdown owners decode authored URLs before calling it; native file-card paths are passed unchanged.
+ 
+diff --git a/packages/util/workspace-path/README.zh.md b/packages/util/workspace-path/README.zh.md
+index abc4d10a118..c93de46da9b 100644
+--- a/packages/util/workspace-path/README.zh.md
++++ b/packages/util/workspace-path/README.zh.md
+@@ -24,7 +24,7 @@ kind: "package-library"
+ 
+ 资源地址 = `dsh-resource://<type>/…`，type（URI 的 host）即资源协议键（`file`，或插件在 `ResourceProtocolMap` 中声明的键）；其他 scheme 属导航协议，另行定义。`dsh-resource://file/session/<sessionId>/<path>` 指定授权 Host 读取的 Session，以及工作区相对或绝对路径。前导斜杠保留在路径中：`/etc/hosts` 对应 `dsh-resource://file/session/s//etc/hosts`，Windows 盘符对应 `dsh-resource://file/session/s/C:/x/y.txt`，UNC 对应 `dsh-resource://file/session/s///server/share/y.txt`。Host 解析路径并执行访问检查。`absolute/<path>` 形式仍可解析，但不携带授权 Session，因此 file 提供方不能读取，Preview 也不认领；两者均不借用当前或 Tab Session。语法住在 [`src/file-address.ts`](src/file-address.ts)；路径辅助函数留在 [`src/index.ts`](src/index.ts) 并再导出它。
+ 
+-`sessionFileAddress(sessionId, path)` 将 `\` 归一为 `/`，去掉前导 `./`，但保留前导 `/` 字符。id 和每个路径段都做组件编码，`:` 保持字面。`fileAddressFor(sessionId, cwd, path)` 始终构造 Session 地址，并在能得到绝对路径时把它写进地址，因此 Session 的目录移动后该地址仍指向同一个文件：绝对路径原样保留，相对路径与 `cwd` 拼接。只有 `cwd` 未知时相对路径才保持相对，此时 Host 在每次读取时按 Session 的目录解析它。`absoluteFileAddress(absolutePath)` 只构造不带 Session 的形式。`parseFileAddress(address)` 检查精确的文件地址前缀、忽略查询与片段后缀、逐段解码，并为 Session 地址返回 `{ scope, sessionId, path }`，为不带 Session 的形式返回 `{ scope, path }`。其他 type 或 scheme、未知作用域、缺 id 或路径，或错误转义都返回 `undefined`。
++`sessionFileAddress(sessionId, path)` 将 `\` 归一为 `/`，去掉前导 `./`，但保留前导 `/` 字符。带多余前导分隔符的盘符路径（`/D:/x`，模型照抄 POSIX 提示词示例时在 Windows 上写出的拼写）会去掉该分隔符，因此与 `D:/x` 指向同一个文件；`resolveWorkspacePath`、`isAbsoluteWorkspacePath` 和 `fileMediaUrl` 使用同一条归一化。id 和每个路径段都做组件编码，`:` 保持字面。`fileAddressFor(sessionId, cwd, path)` 始终构造 Session 地址，并在能得到绝对路径时把它写进地址，因此 Session 的目录移动后该地址仍指向同一个文件：绝对路径原样保留，相对路径与 `cwd` 拼接。只有 `cwd` 未知时相对路径才保持相对，此时 Host 在每次读取时按 Session 的目录解析它。`absoluteFileAddress(absolutePath)` 只构造不带 Session 的形式。`parseFileAddress(address)` 检查精确的文件地址前缀、忽略查询与片段后缀、逐段解码，并为 Session 地址返回 `{ scope, sessionId, path }`，为不带 Session 的形式返回 `{ scope, path }`。其他 type 或 scheme、未知作用域、缺 id 或路径，或错误转义都返回 `undefined`。
+ 
+ `fileMediaUrl(base, path)` 从已解码的绝对路径生成带认证文件路由的 URL，支持 HTTP(S) 应用基址与桌面端 `dsh-app://app/` 来源，保留字面量百分号与部署前缀，并拒绝其他应用基址、相对路径、网络路径前缀和控制字符。Markdown 调用方先解码所写 URL；原生文件卡片路径原样传入。
+ 
+diff --git a/packages/util/workspace-path/src/file-address.ts b/packages/util/workspace-path/src/file-address.ts
+index a5ddad2cfc1..aece79c1ed8 100644
+--- a/packages/util/workspace-path/src/file-address.ts
++++ b/packages/util/workspace-path/src/file-address.ts
+@@ -56,6 +56,19 @@ function isDriveSegment(segment: string | undefined): boolean {
+   return segment !== undefined && /^[A-Za-z]:$/.test(segment)
+ }
+ 
++/**
++ * Drop redundant leading separators written before a Windows drive, the spelling a
++ * model emits when it copies a POSIX example onto Windows (`/D:/app/x`, `\D:\app\x`).
++ * A drive segment names a volume, never a directory below `/`, so this is the same
++ * rule {@link parseFileAddress} already applies to the Session-less scope; keeping
++ * both sides identical makes an address round-trip unchanged.
++ * @param path - caller-supplied path in either separator spelling.
++ * @returns the path with a redundant leading separator run removed, otherwise unchanged.
++ */
++export function stripRedundantDrivePrefix(path: string): string {
++  return path.replace(/^[/\\]+(?=[A-Za-z]:[/\\])/u, '')
++}
++
+ /**
+  * Build the address of a file read through one Session.
+  * @param sessionId - the Session whose Host workspace resolves the path.
+@@ -63,7 +76,7 @@ function isDriveSegment(segment: string | undefined): boolean {
+  * @returns the `dsh-resource://file/session/<sessionId>/<path>` address.
+  */
+ export function sessionFileAddress(sessionId: string, path: string): string {
+-  const normalized = path.replace(/\\/g, '/').replace(/^(?:\.\/)+/, '')
++  const normalized = stripRedundantDrivePrefix(path.replace(/\\/g, '/').replace(/^(?:\.\/)+/, ''))
+   return `${FILE_ADDRESS_PREFIX}session/${encodeSegment(sessionId)}/${encodePath(normalized)}`
+ }
+ 
+diff --git a/packages/util/workspace-path/src/index.ts b/packages/util/workspace-path/src/index.ts
+index 99666838879..0725058b111 100644
+--- a/packages/util/workspace-path/src/index.ts
++++ b/packages/util/workspace-path/src/index.ts
+@@ -2,7 +2,7 @@
+  * Browser-safe Workspace path and display helpers.
+  * @module @deepseek-ai/dsh-util-workspace-path
+  */
+-import { sessionFileAddress } from './file-address.ts'
++import { sessionFileAddress, stripRedundantDrivePrefix } from './file-address.ts'
+ 
+ /** Whether a path uses a Windows drive or UNC prefix. */
+ function isWindowsStylePath(value: string): boolean {
+@@ -15,7 +15,8 @@ function isWindowsStylePath(value: string): boolean {
+  * @returns `true` for an absolute path; `false` for a Workspace-relative one.
+  */
+ export function isAbsoluteWorkspacePath(path: string): boolean {
+-  return path.startsWith('/') || isWindowsStylePath(path)
++  const spelled = stripRedundantDrivePrefix(path)
++  return spelled.startsWith('/') || isWindowsStylePath(spelled)
+ }
+ 
+ /**
+@@ -25,6 +26,11 @@ export function isAbsoluteWorkspacePath(path: string): boolean {
+  * @returns an absolute path when a Workspace root is available, otherwise the original path.
+  */
+ export function resolveWorkspacePath(cwd: string | undefined, path: string): string {
++  // `/C:/x` and `\C:\x` are the drive spelling with a redundant leading separator:
++  // a model copying the POSIX example onto Windows writes these, and the Host's
++  // Windows resolution would read the drive letter as a directory under the root.
++  const spelled = stripRedundantDrivePrefix(path)
++  if (spelled !== path) return spelled
+   if (isAbsoluteWorkspacePath(path)) return path
+   if (cwd === undefined || cwd === '') return path
+   const separator = isWindowsStylePath(cwd) && cwd.includes('\\') ? '\\' : '/'
+@@ -161,7 +167,10 @@ export function relativizeToCwd(text: string, cwd: string | undefined): string {
+  * @returns File URL, or undefined for unsupported transports and non-absolute paths.
+  */
+ export function fileMediaUrl(base: string, path: string): string | undefined {
+-  if ((!/^https?:/u.test(base) && !base.startsWith('dsh-app://app/')) || !isAbsoluteWorkspacePath(path)
+-    || /^[/\\]{2}/u.test(path) || /[\u0000-\u001f\u007f]/u.test(path)) return undefined
+-  return new URL(`api/file?path=${encodeURIComponent(path)}`, base).href
++  // The file route resolves the value natively, so the redundant drive separator
++  // that {@link resolveWorkspacePath} drops must not reach it either.
++  const spelled = stripRedundantDrivePrefix(path)
++  if ((!/^https?:/u.test(base) && !base.startsWith('dsh-app://app/')) || !isAbsoluteWorkspacePath(spelled)
++    || /^[/\\]{2}/u.test(spelled) || /[\u0000-\u001f\u007f]/u.test(spelled)) return undefined
++  return new URL(`api/file?path=${encodeURIComponent(spelled)}`, base).href
+ }
+diff --git a/packages/util/workspace-path/tests/file-address.spec.ts b/packages/util/workspace-path/tests/file-address.spec.ts
+index 28b0fc26fa7..4733d31b79a 100644
+--- a/packages/util/workspace-path/tests/file-address.spec.ts
++++ b/packages/util/workspace-path/tests/file-address.spec.ts
+@@ -33,6 +33,16 @@ describe('file addresses', () => {
+     expect(sessionFileAddress('s2', '/etc/hosts')).toBe('dsh-resource://file/session/s2//etc/hosts')
+   })
+ 
++  it.each([
++    ['/D:/app/x.srt', 'D:/app/x.srt'],
++    ['\\D:\\app\\x.srt', 'D:/app/x.srt'],
++    ['//D:/app/x.srt', 'D:/app/x.srt'],
++  ])('drops the redundant drive separator in %s so the Host does not read the drive as a directory', (input, path) => {
++    const address = sessionFileAddress('s', input)
++    expect(address).toBe('dsh-resource://file/session/s/D:/app/x.srt')
++    expect(parseFileAddress(address)).toEqual({ scope: 'session', sessionId: 's', path })
++  })
++
+   it.each([
+     '../outside/a.txt',
+     'dir/../outside/a.txt',
+diff --git a/packages/util/workspace-path/tests/file-media-url.spec.ts b/packages/util/workspace-path/tests/file-media-url.spec.ts
+index d9a03dff39a..b74298236b2 100644
+--- a/packages/util/workspace-path/tests/file-media-url.spec.ts
++++ b/packages/util/workspace-path/tests/file-media-url.spec.ts
+@@ -14,6 +14,13 @@ describe('fileMediaUrl', () => {
+       expect(fileMediaUrl('https://host/', path)).toBeUndefined()
+     },
+   )
++  it.each([
++    ['/D:/work/图.png', 'D:/work/图.png'],
++    ['\\D:\\work\\图.png', 'D:\\work\\图.png'],
++  ])('drops the redundant drive separator in %s before the file route resolves it natively', (path, native) => {
++    const url = new URL(fileMediaUrl('https://host/', path)!)
++    expect(url.searchParams.get('path')).toBe(native)
++  })
+   it.each(['dsh-app://app/', 'dsh-app://app/index.html'])(
+     'serves decoded native paths through the Desktop application %s', (base) => {
+       for (const path of ['/work/测试 文件#100%.png', 'C:\\work\\测试 文件.png']) {
+diff --git a/packages/util/workspace-path/tests/index.spec.ts b/packages/util/workspace-path/tests/index.spec.ts
+index 590486d0e5b..8850dea0408 100644
+--- a/packages/util/workspace-path/tests/index.spec.ts
++++ b/packages/util/workspace-path/tests/index.spec.ts
+@@ -16,6 +16,10 @@ describe('Workspace path helpers', () => {
+     expect(fileAddressFor('s', 'C:\\w', 'x.ts')).toBe('dsh-resource://file/session/s/C:/w/x.ts')
+     expect(fileAddressFor('s', 'C:\\w', 'C:\\w\\x.ts')).toBe('dsh-resource://file/session/s/C:/w/x.ts')
+     expect(fileAddressFor('s', 'C:\\w', 'D:\\x.ts')).toBe('dsh-resource://file/session/s/D:/x.ts')
++    // The same drive with the redundant leading separator a POSIX example produces
++    // addresses the same file, so the round trip cannot name a `\D:\…`-style path.
++    expect(fileAddressFor('s', 'C:\\w', '/D:/x.ts')).toBe('dsh-resource://file/session/s/D:/x.ts')
++    expect(fileAddressFor('s', 'C:\\w', '/D:\\x.ts')).toBe('dsh-resource://file/session/s/D:/x.ts')
+     expect(fileAddressFor('s', '\\\\server\\share', 'x.ts')).toBe('dsh-resource://file/session/s///server/share/x.ts')
+     expect(fileAddressFor('s', '\\\\server\\share', '\\\\server\\share\\x.ts')).toBe('dsh-resource://file/session/s///server/share/x.ts')
+     expect(fileAddressFor('s', undefined, '\\\\server\\share\\x.ts')).toBe('dsh-resource://file/session/s///server/share/x.ts')
+@@ -62,6 +66,25 @@ describe('Workspace path helpers', () => {
+     expect(resolveWorkspacePath('C:/work/', 'src/a.ts')).toBe('C:/work/src/a.ts')
+   })
+ 
++  it('drops a redundant separator before a Windows drive instead of keeping it as a rooted POSIX path', () => {
++    // A model copying the POSIX prompt example onto Windows writes `/D:/…`; the Host
++    // would then read `D:` as a directory below the root and fail to find the file.
++    expect(resolveWorkspacePath('C:\\w', '/D:/app/x.srt')).toBe('D:/app/x.srt')
++    expect(resolveWorkspacePath('C:\\w', '\\D:\\app\\x.srt')).toBe('D:\\app\\x.srt')
++    expect(resolveWorkspacePath(undefined, '//D:/app/x.srt')).toBe('D:/app/x.srt')
++    expect(resolveWorkspacePath('/w', 'src/a.ts')).toBe('/w/src/a.ts')
++    // A separator run without a drive keeps its existing meaning.
++    expect(resolveWorkspacePath('/w', '/abs/a.ts')).toBe('/abs/a.ts')
++    expect(resolveWorkspacePath('/w', 'a/b')).toBe('/w/a/b')
++  })
++
++  it('classifies a separator-prefixed drive path as absolute, not as a root path with a drive segment', () => {
++    expect(isAbsoluteWorkspacePath('/C:/x/a.ts')).toBe(true)
++    expect(isAbsoluteWorkspacePath('\\C:\\x\\a.ts')).toBe(true)
++    expect(isAbsoluteWorkspacePath('/')).toBe(true)
++    expect(isAbsoluteWorkspacePath('a/b')).toBe(false)
++  })
++
+   it('abbreviates only descendants of a POSIX home', () => {
+     expect(abbreviateHomePath('/Users/u', '/Users/u')).toBe('~')
+     expect(abbreviateHomePath('/Users/u/', '/Users/u')).toBe('~')
 diff --git a/snapshots/session/pwsh-tool-turn/tool-schemas.expected.json b/snapshots/session/pwsh-tool-turn/tool-schemas.expected.json
 index 594e7cccfc9..53e959b0bfa 100644
 --- a/snapshots/session/pwsh-tool-turn/tool-schemas.expected.json
