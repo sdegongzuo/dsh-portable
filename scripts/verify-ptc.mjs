@@ -15,9 +15,8 @@
  * `run_code` 一直挂到超时。症状是「ptc 模式下工具起不来」，且**只在打包态复现**
  * （开发态 `process.execPath` 本来就是 node，所以本地开发永远看不到）。
  *
- * 修复：shell 在 `main.ts` 顶层把 `DSH_PTC_NODE` 指向包内自带的真 node
- * （alpha.2 起是 `resources\runtime\primary-runtime\dependencies\node\bin\node.exe`，
- * 不是已搬家的 `resources\runtime\node`，也不是 `runtime\bin\node.cmd` 那个 shim），
+ * 修复：便携版改为直接使用系统 node，shell 在 `main.ts` 顶层从 PATH 解析真 node 并把
+ * `DSH_PTC_NODE` 指向它（不再随包携带 primary runtime），
  * 再由一份 composition patch 把它写进 `ptc-runtime` 行（0.2.1 起是 `launch.executable`，
  * 见下方 2026-10-15 段）。
  *
@@ -84,8 +83,8 @@
  *
  * ## 四段各自证什么（免得下次误以为某段覆盖了另一段）
  *
- *   [1/4] 前置件（真 node 在包里）+ **patch 链真命中**（base 层 → 出货插件层 compose，
- *         `ptc-runtime.launch.executable` 求值 = 包内真 node）—— PTC 子进程那条链的真凭据。
+ *   [1/4] 前置件（系统 node 可用且包内不再携带 primary runtime）+ **patch 链真命中**
+ *         （base 层 → 出货插件层 compose，`ptc-runtime.launch.executable` 求值 = 系统 node）—— PTC 子进程那条链的真凭据。
  *   [2/4] PTC 机制在生产路径上真跑得起来（宿主 + ptc 运行时 + 沙箱各跑一段程序）。
  *         注意它**不是** [1/4] 那条链的判据：这里宿主由普通 node 起，`process.execPath`
  *         本来就是 node，覆盖丢了也照样绿。（没法用它当判据：要在打包态暴露这个问题，
@@ -173,23 +172,15 @@ console.log(`\n[1/4] 修复链的前置件（runtime=${materialized.layout}）`)
 
 const require = createRequire(join(runtimeDir, 'package.json'))
 
-// 真 node 必须随包进来 —— 修复完全依赖它。
+// 系统真 node 必须可用，且包内不再携带 primary runtime。
 const nodeName = process.platform === 'win32' ? 'node.exe' : 'node'
-const nodePath = join(
-  appRoot,
-  'resources',
-  'runtime',
-  'primary-runtime',
-  'dependencies',
-  'node',
-  'bin',
-  nodeName,
-)
-let nodeOk = false
-try {
-  nodeOk = readFileSync(nodePath).byteLength > 0
-} catch { nodeOk = false }
-check(nodeOk, `包内自带真 node：app/resources/runtime/primary-runtime/dependencies/node/bin/${nodeName}`)
+const systemNodeProbe = spawnSync(nodeName, ['-p', 'process.execPath'], { encoding: 'utf8' })
+const nodePath = systemNodeProbe.status === 0 && systemNodeProbe.stdout.trim() !== ''
+  ? systemNodeProbe.stdout.trim()
+  : nodeName
+const nodeOk = systemNodeProbe.status === 0 && existsSync(nodePath)
+check(nodeOk, `系统真 node 可用：${nodePath}`)
+check(!existsSync(join(appRoot, 'resources', 'runtime', 'primary-runtime')), '包内不携带 primary runtime 载荷')
 
 /**
  * 找出货包里那份插件补丁。
@@ -283,7 +274,7 @@ if (shipped !== undefined) {
       const resolved = String(evaluate())
       delete process.env.DSH_PTC_NODE
       const fallback = String(evaluate())
-      check(resolved === nodePath, `DSH_PTC_NODE 已设 → launch.executable = 包内真 node（实际 ${resolved}）`)
+      check(resolved === nodePath, `DSH_PTC_NODE 已设 → launch.executable = 系统 node（实际 ${resolved}）`)
       check(fallback === process.execPath, `未设 DSH_PTC_NODE → 回落到 process.execPath（实际 ${fallback}）`)
 
       // 「补丁文本对了」≠「服务读这个键」。2026-10-04 升级 0.2.1-alpha.1 时就是这样翻车的：
@@ -306,7 +297,7 @@ if (shipped !== undefined) {
       } else {
         check(
           schemaProbe.executable === nodePath,
-          `真 schema 解析后 launch.executable = 包内真 node（实际 ${JSON.stringify(schemaProbe.executable)}）`,
+          `真 schema 解析后 launch.executable = 系统 node（实际 ${JSON.stringify(schemaProbe.executable)}）`,
         )
         check(
           schemaProbe.kind === 'node-script',
@@ -482,7 +473,7 @@ if (ready !== undefined) {
   }
 }
 
-console.log('\n[3/4] Electron 运行时下，沙箱 runner 必须用包内真 node')
+console.log('\n[3/4] Electron 运行时下，沙箱 runner 必须用系统真 node')
 
 // 这是本轮修的那个坑的**唯一真凭据**，也是 [2/4] 测不出来的地方。
 //
@@ -520,7 +511,7 @@ if (mainExe === undefined) {
       program !== undefined && basename(program).toLowerCase() === (process.platform === 'win32' ? 'node.exe' : 'node'),
       `runner 用的是真 node（${String(program)}）`,
     )
-    check(program !== undefined && existsSync(program), 'runner 指向的程序真在包里')
+    check(program !== undefined && existsSync(program), 'runner 指向的系统 node 程序存在')
     check(String(observed.argv?.[1] ?? '').endsWith('runner.js'), 'runner argv 契约没变（argv[1] 仍是 runner.js）')
   }
 }
@@ -553,4 +544,4 @@ if (failures.length > 0) {
   process.exit(1)
 }
 console.log('\n✓ verify:ptc 通过：ptc 执行体真能跑起来（含真跑在 workspace-write 沙箱下的那次）')
-console.log('  且 Electron 运行时下沙箱 runner 用的是包内真 node，不是主 exe。')
+console.log('  且 Electron 运行时下沙箱 runner 用的是系统真 node，不是主 exe。')

@@ -1,3 +1,66 @@
+diff --git a/apps/desktop-host/src/cli.ts b/apps/desktop-host/src/cli.ts
+index 10757b7ab13..a16a17f83b5 100644
+--- a/apps/desktop-host/src/cli.ts
++++ b/apps/desktop-host/src/cli.ts
+@@ -1,6 +1,6 @@
+ /** Public dsh commands using the immutable runtime carried by the Desktop installation. */
+ 
+-import { basename, delimiter, dirname, join, resolve } from 'node:path'
++import { basename, dirname, resolve } from 'node:path'
+ import { runCli } from '@deepseek-ai/dsh/lib/bin.js'
+ 
+ /**
+@@ -14,23 +14,12 @@ export function runtimeArchivePath(runtimeDir: string): string | undefined {
+ }
+ 
+ /**
+- * Run the ordinary CLI with Desktop's bundled package manager and reserved-profile plugin access.
+- * @param supportDir - Physical Desktop runtime directory containing the primary-runtime payload and Node launchers.
++ * Run the ordinary CLI with system package manager and reserved-profile plugin access.
++ * @param _supportDir - Retained for callers from the earlier bundled-runtime layout; unused.
+  * @returns Completion of the selected CLI command; profile plugins own their process lifetime.
+  */
+-export async function runDesktopCli(supportDir: string): Promise<void> {
+-  await runCli({
+-    manageDesktopProfile: true,
+-    packageManager: {
+-      command: process.execPath,
+-      args: ['--expose-internals', join(supportDir, 'primary-runtime', 'dependencies', 'pnpm', 'bin', 'pnpm.mjs')],
+-      env: {
+-        ELECTRON_RUN_AS_NODE: '1',
+-        DSH_DESKTOP_NODE_EXECUTABLE: process.execPath,
+-        PATH: `${join(supportDir, 'bin')}${delimiter}${process.env.PATH ?? ''}`,
+-      },
+-    },
+-  })
++export async function runDesktopCli(_supportDir?: string): Promise<void> {
++  await runCli({ manageDesktopProfile: true })
+ }
+ 
+ if (import.meta.main) {
+@@ -39,5 +28,5 @@ if (import.meta.main) {
+     await installWindowsCliSignals()
+   }
+   const runtimeDir = resolve(import.meta.dirname, '../../../..')
+-  await runDesktopCli(join(dirname(runtimeArchivePath(runtimeDir) ?? runtimeDir), 'runtime'))
++  await runDesktopCli()
+ }
+diff --git a/apps/desktop-host/src/index.ts b/apps/desktop-host/src/index.ts
+index 5e6fea219f8..c7060624b47 100644
+--- a/apps/desktop-host/src/index.ts
++++ b/apps/desktop-host/src/index.ts
+@@ -49,8 +49,9 @@ async function main(): Promise<void> {
+   })
+   const receiverPath = values['frame-receiver-path']
+   if (receiverPath !== undefined && !isAbsolute(receiverPath)) throw new Error('--frame-receiver-path must be absolute')
+-  // Set before the launch-environment snapshot and profile evaluation; empty means the payload sits beside the runtime directory.
+-  process.env.DSH_PRIMARY_RUNTIME = process.argv[4] || join(runtimeDir, '..', 'runtime', 'primary-runtime')
++  // Set before the launch-environment snapshot and profile evaluation. An explicit empty value opts out
++  // of the bundled dependency tool; this build does not ship a primary runtime payload.
++  process.env.DSH_PRIMARY_RUNTIME = process.argv[4] || ''
+   const installAnchor = join(runtimeDir, 'node_modules', '@deepseek-ai', 'dsh', 'package.json')
+   const profile = loadProfileDirectory('dsh', projectDir, installAnchor)
+   reportSkippedBundles('dsh', profile)
 diff --git a/apps/desktop/README.md b/apps/desktop/README.md
 index 640d2491914..7a5c6b8ac5e 100644
 --- a/apps/desktop/README.md
@@ -24,11 +87,62 @@ index cd084c84a9a..98f31eb7ac1 100644
  ## 概述
  
  Desktop 在原生应用中运行 Harness 工作区。本参考文档说明应用行为、开发与集成；打包、Windows 签名和发布指南分别维护构建与发布操作。
+diff --git a/apps/desktop/scripts/dev.ts b/apps/desktop/scripts/dev.ts
+index 8d51830d4a9..227441aac09 100644
+--- a/apps/desktop/scripts/dev.ts
++++ b/apps/desktop/scripts/dev.ts
+@@ -7,12 +7,11 @@ import { join, resolve } from 'node:path'
+ import { parseArgs } from 'node:util'
+ import { DESKTOP_HOST_PROTOCOL_VERSION } from '../src/host-protocol.ts'
+ import type { DesktopRelease } from '../src/release.ts'
+-import { developmentRuntimeDirectory, resolveDesktopBuildTarget } from './desktop-build-paths.mjs'
++import { resolveDesktopBuildTarget } from './desktop-build-paths.mjs'
+ import { prepareDevelopmentProject } from './development-project.ts'
+ import { prepareDevelopmentApp } from './development-app.ts'
+ import { prepareDevelopmentState } from './development-state.ts'
+ import { nativeBuildEnvironment } from './native-package-builds.mjs'
+-import { preparePrimaryRuntime } from './prepare-primary-runtime.ts'
+ 
+ const APP_ROOT = resolve(import.meta.dirname, '..')
+ const REPOSITORY_ROOT = resolve(APP_ROOT, '..', '..')
+@@ -69,7 +68,6 @@ async function launchElectron(): Promise<void> {
+   const environment: NodeJS.ProcessEnv = {
+     ...process.env,
+     DSH_HOME: home,
+-    DSH_DESKTOP_PRIMARY_RUNTIME_DIR: process.env.DSH_DESKTOP_PRIMARY_RUNTIME_DIR ?? developmentRuntimeDirectory(),
+     DSH_DESKTOP_HOST_INSPECT_PORT: String(hostPort),
+     DSH_DESKTOP_OPEN_DEVTOOLS: process.env.DSH_DESKTOP_OPEN_DEVTOOLS ?? '1',
+     ELECTRON_ENABLE_LOGGING: process.env.ELECTRON_ENABLE_LOGGING ?? '1',
+@@ -135,7 +133,6 @@ async function main(): Promise<void> {
+     release,
+     target: resolveDesktopBuildTarget(),
+   })
+-  await preparePrimaryRuntime()
+   await launchElectron()
+ }
+ 
 diff --git a/apps/desktop/scripts/electron-builder-config.mjs b/apps/desktop/scripts/electron-builder-config.mjs
-index 8061e5493ee..fe33539d966 100644
+index 8061e5493ee..5fb00373671 100644
 --- a/apps/desktop/scripts/electron-builder-config.mjs
 +++ b/apps/desktop/scripts/electron-builder-config.mjs
-@@ -164,13 +164,17 @@ export function createElectronBuilderConfig(
+@@ -74,7 +74,6 @@ export function createElectronBuilderConfig(
+   if (packagesMacOS && !unsigned && !skipNotarization) resolveMacOSNotarizationEnvironment(env)
+   const buildPaths = desktopTargetBuildPaths(resolveDesktopBuildTarget(env, hostPlatform, hostArch), env)
+   const output = desktopArtifactOutput(buildPaths, { unsigned, skipNotarization })
+-  let primaryRuntimeDestination
+   let dshDestination
+   let windowsCode = []
+   const receiverBase = `lib/native/${resolvedPlatform}-${resolvedArch}/frame-forwarding`
+@@ -96,7 +95,7 @@ export function createElectronBuilderConfig(
+         tokenPin: env.DSH_DESKTOP_WINDOWS_TOKEN_PIN,
+         keyContainer: env.DSH_DESKTOP_WINDOWS_KEY_CONTAINER,
+         preserveSignature: async path => {
+-          for (const [sourceRoot, destinationRoot] of [[join(buildPaths.runtime, 'primary-runtime'), primaryRuntimeDestination], [buildPaths.dsh, dshDestination]]) {
++          for (const [sourceRoot, destinationRoot] of [[buildPaths.dsh, dshDestination]]) {
+             if (destinationRoot !== undefined && await preserveWindowsRuntimeSignature(path, {
+               sourceRoot, destinationRoot, runDirectory: env.DSH_DESKTOP_PACKAGING_RUN_DIR,
+             })) return true
+@@ -164,13 +163,17 @@ export function createElectronBuilderConfig(
        'package.json',
        '!node_modules/**/*.{js,cjs,mjs,ts,cts,mts,css}.map',
        '!node_modules/**/*.tsbuildinfo',
@@ -49,23 +163,72 @@ index 8061e5493ee..fe33539d966 100644
        { from: fileURLToPath(new URL('../resources/icon-windows.png', import.meta.url)), to: 'icon.png' },
        // Windows tray bitmaps; macOS keeps the Dock and ships no menu bar icon.
        ...(packagesWindows ? [{ from: fileURLToPath(new URL('../resources/tray-windows.ico', import.meta.url)), to: 'tray.ico' }] : []),
+@@ -190,7 +193,7 @@ export function createElectronBuilderConfig(
+       entitlements: fileURLToPath(new URL('./macos-entitlements.plist', import.meta.url)),
+       entitlementsInherit: fileURLToPath(new URL('./macos-entitlements.plist', import.meta.url)),
+       // Prepared runtime files retain their signatures; PAK resources are sealed by their enclosing bundle.
+-      signIgnore: ['/Contents/Resources/app\\.asar\\.unpacked/dsh(?:/|$)', '/Contents/Resources/runtime/primary-runtime(?:/|$)', '\\.pak$'],
++      signIgnore: ['/Contents/Resources/app\\.asar\\.unpacked/dsh(?:/|$)', '\\.pak$'],
+       notarize: !unsigned && !skipNotarization,
+       target: unsigned ? ['dmg'] : ['dmg', 'zip'],
+     },
+@@ -207,7 +210,6 @@ export function createElectronBuilderConfig(
+       context.packager.config.asarUnpack = [...(typeof existing === 'string' ? [existing] : existing), ...patterns]
+       if (packagesWindows) windowsCode = await prepareWindowsAsarUnpack(context, buildPaths.dsh)
+       if (windowsSigner !== undefined) {
+-        primaryRuntimeDestination = join(context.appOutDir, 'resources', 'runtime', 'primary-runtime')
+         dshDestination = join(context.appOutDir, 'resources', 'app.asar.unpacked', 'dsh')
+       }
+       if (policy === undefined) return
+diff --git a/apps/desktop/scripts/package-target.ts b/apps/desktop/scripts/package-target.ts
+index 0142f9d7458..8a7f7870b48 100644
+--- a/apps/desktop/scripts/package-target.ts
++++ b/apps/desktop/scripts/package-target.ts
+@@ -541,7 +541,7 @@ export async function packageTarget(
+     ], buildEnv, REPOSITORY_ROOT)
+   }
+   const prepareRuntime = () => executePreparation(
+-    ['run', 'prepare:runtime', ...(signPrimaryRuntime ? ['--defer-primary-runtime-smoke'] : [])], downloadEnv)
++    ['run', 'prepare:runtime'], downloadEnv)
+   if (target.platform === 'win32') {
+     const results = await Promise.allSettled([pack(), prepareRuntime()])
+     for (const result of results) if (result.status === 'rejected') throw result.reason
+@@ -549,7 +549,6 @@ export async function packageTarget(
+     await pack()
+     await prepareRuntime()
+   }
+-  if (signPrimaryRuntime) await execute(['run', 'sign:primary-runtime'], electronBuilderEnv)
+   await execute(['run', 'prepare:packages'], targetEnv)
+   await execute(['run', 'prepare:dsh', ...(signPrimaryRuntime ? ['--defer-runtime-smoke'] : [])], downloadEnv)
+   if (signPrimaryRuntime) await execute(['run', 'sign:primary-runtime', '--dsh'], electronBuilderEnv)
 diff --git a/apps/desktop/scripts/prepare-dsh.ts b/apps/desktop/scripts/prepare-dsh.ts
-index f1acddb8a8d..04d042ce918 100644
+index f1acddb8a8d..4a3e331bc76 100644
 --- a/apps/desktop/scripts/prepare-dsh.ts
 +++ b/apps/desktop/scripts/prepare-dsh.ts
-@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process'
+@@ -6,8 +6,7 @@ import { spawn } from 'node:child_process'
  import { createHash } from 'node:crypto'
  import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
  import { tmpdir } from 'node:os'
 -import { delimiter, join, relative, resolve } from 'node:path'
-+import { delimiter, dirname, join, relative, resolve } from 'node:path'
- import { desktopNodeEnvironment } from '../src/node-environment.ts'
+-import { desktopNodeEnvironment } from '../src/node-environment.ts'
++import { dirname, join, relative, resolve } from 'node:path'
  import { createRuntimeProjectMetadata } from '../src/project-manager.ts'
  import { DESKTOP_HOST_PROTOCOL_VERSION } from '../src/host-protocol.ts'
-@@ -51,12 +51,65 @@ const PACKAGE_SET_ROOT = BUILD_PATHS.packageSet
+ import { parseDesktopRelease, type DesktopRelease } from '../src/release.ts'
+@@ -19,7 +18,6 @@ import {
+   readDesktopCorePackageSet,
+   verifyDesktopCoreLockfile,
+ } from '../src/core-package-set.ts'
+-import { smokePrimaryRuntime } from './prepare-primary-runtime.ts'
+ import { smokePreparedRuntime } from './smoke-prepared-runtime.ts'
+ import { prepareRuntimeManifests } from './prepare-runtime-manifests.ts'
+ import { prepareRuntimePatches, verifyRuntimePatches } from './prepare-runtime-patches.ts'
+@@ -49,7 +47,20 @@ const RUNTIME_ROOT = BUILD_PATHS.runtime
+ const PNPM_BUILD_STATE = BUILD_PATHS.dshPnpm
+ const PACKAGE_SET_ROOT = BUILD_PATHS.packageSet
  const NODE = preparedElectronExecutable(BUILD_PATHS.electron, desktopTargetPlatform(resolveDesktopBuildTarget()).platform)
- const PNPM = join(RUNTIME_ROOT, 'primary-runtime', 'dependencies', 'pnpm', 'bin', 'pnpm.mjs')
- 
+-const PNPM = join(RUNTIME_ROOT, 'primary-runtime', 'dependencies', 'pnpm', 'bin', 'pnpm.mjs')
++
 +/**
 + * 生产运行时锁（本仓 `runtime-lock/pnpm-lock.yaml`）。
 + *
@@ -79,10 +242,10 @@ index f1acddb8a8d..04d042ce918 100644
 +const RUNTIME_LOCK_INPUT = process.env.DSH_DESKTOP_RUNTIME_LOCK ?? ''
 +const RUNTIME_LOCK_OUTPUT = process.env.DSH_DESKTOP_RUNTIME_LOCK_WRITE ?? ''
 +const RUNTIME_LOCK_FILE = join(BUILD_ROOT, 'pnpm-lock.yaml')
-+
+ 
  function manifestVersion(path: string, subject: string): string {
    const manifest = JSON.parse(readFileSync(path, 'utf8')) as { version?: unknown }
-   if (typeof manifest.version !== 'string') throw new Error(`desktop runtime: ${subject} has no version`)
+@@ -57,6 +68,45 @@ function manifestVersion(path: string, subject: string): string {
    return manifest.version
  }
  
@@ -128,7 +291,81 @@ index f1acddb8a8d..04d042ce918 100644
  function desktopRelease(): DesktopRelease {
    const version = manifestVersion(join(APP_ROOT, 'package.json'), 'desktop package')
    const dshVersion = manifestVersion(resolve(APP_ROOT, '..', '..', 'package.json'), 'root dsh package')
-@@ -133,15 +186,54 @@ async function main(): Promise<void> {
+@@ -73,6 +123,26 @@ function desktopRelease(): DesktopRelease {
+   })
+ }
+ 
++function quoteWindowsArgument(value: string): string {
++  if (value === '') return '""'
++  if (!/[\s"&|<>^()%!]/u.test(value)) return value
++  return `"${value.replace(/(\\*)"/gu, '$1$1\\"').replace(/(\\+)$/u, '$1$1')}"`
++}
++
++function pnpmEnvironment(registry: string, userConfig: string, config: string): NodeJS.ProcessEnv {
++  return {
++    ...Object.fromEntries(Object.entries(process.env).filter(([name]) => (
++      name !== 'NODE_OPTIONS' && name !== 'NODE_PATH' && !/^DSH_DESKTOP_/u.test(name) && !/^(?:npm|pnpm|corepack)_/iu.test(name)
++    ))),
++    NPM_CONFIG_REGISTRY: registry,
++    NPM_CONFIG_STORE_DIR: STORE_ROOT,
++    NPM_CONFIG_USERCONFIG: userConfig,
++    XDG_CACHE_HOME: join(PNPM_BUILD_STATE, 'cache'),
++    XDG_CONFIG_HOME: config,
++    XDG_STATE_HOME: join(PNPM_BUILD_STATE, 'state'),
++  }
++}
++
+ function runPnpm(args: readonly string[]): Promise<void> {
+   return new Promise((resolvePromise, reject) => {
+     const [command, ...commandArgs] = args
+@@ -82,9 +152,7 @@ function runPnpm(args: readonly string[]): Promise<void> {
+     const userConfig = join(config, 'npmrc')
+     mkdirSync(config, { recursive: true })
+     writeFileSync(userConfig, '')
+-    const child = spawn(NODE, [
+-      '--expose-internals',
+-      PNPM,
++    const pnpmArgs = [
+       `--config.registry=${registry}`,
+       `--config.store-dir=${STORE_ROOT}`,
+       '--config.verify-store-integrity=true',
+@@ -93,23 +161,18 @@ function runPnpm(args: readonly string[]): Promise<void> {
+       `--config.userconfig=${userConfig}`,
+       command,
+       ...commandArgs,
+-    ], {
+-      cwd: BUILD_ROOT,
+-      env: {
+-        ...Object.fromEntries(Object.entries(process.env).filter(([name]) => (
+-          name !== 'NODE_OPTIONS' && name !== 'NODE_PATH' && !/^DSH_DESKTOP_/u.test(name) && !/^(?:npm|pnpm|corepack)_/iu.test(name)
+-        ))),
+-        NPM_CONFIG_REGISTRY: registry,
+-        NPM_CONFIG_STORE_DIR: STORE_ROOT,
+-        NPM_CONFIG_USERCONFIG: userConfig,
+-        ...desktopNodeEnvironment(NODE, join(RUNTIME_ROOT, 'bin'), {}),
+-        PATH: `${join(RUNTIME_ROOT, 'bin')}${delimiter}${process.env.PATH ?? ''}`,
+-        XDG_CACHE_HOME: join(PNPM_BUILD_STATE, 'cache'),
+-        XDG_CONFIG_HOME: config,
+-        XDG_STATE_HOME: join(PNPM_BUILD_STATE, 'state'),
+-      },
+-      stdio: 'inherit',
+-    })
++    ]
++    const child = process.platform === 'win32'
++      ? spawn(process.env.ComSpec ?? 'cmd.exe', ['/d', '/s', '/c', `pnpm ${pnpmArgs.map(quoteWindowsArgument).join(' ')}`], {
++        cwd: BUILD_ROOT,
++        env: pnpmEnvironment(registry, userConfig, config),
++        stdio: 'inherit',
++      })
++      : spawn('pnpm', pnpmArgs, {
++        cwd: BUILD_ROOT,
++        env: pnpmEnvironment(registry, userConfig, config),
++        stdio: 'inherit',
++      })
+     child.once('error', reject)
+     child.once('close', (code, signal) => {
+       if (code === 0) resolvePromise()
+@@ -133,15 +196,54 @@ async function main(): Promise<void> {
        createRuntimeProjectMetadata(BUILD_ROOT, release)
        return prepareRuntimePatches(BUILD_ROOT, resolve(APP_ROOT, '..', '..'))
      })
@@ -183,6 +420,81 @@ index f1acddb8a8d..04d042ce918 100644
      const packageSet = readDesktopCorePackageSet(BUILD_ROOT, release.version)
      const targetName = resolveDesktopBuildTarget()
      const target = desktopTargetPlatform(targetName)
+@@ -186,10 +288,8 @@ async function main(): Promise<void> {
+     if (process.platform === 'darwin' && process.env.DSH_DESKTOP_UNSIGNED !== '1') {
+       const cacheDirectory = resolveMacOSSignatureCacheDirectory(process.env, BUILD_PATHS.root)
+       await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'sign:dsh-native', () => signMacOSRuntime(DSH_OUTPUT_ROOT, resolveDesktopAppId(process.env), resolveMacOSSigningEnvironment(process.env), target.arch, cacheDirectory))
+-      await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'sign:primary-native', () => signMacOSRuntime(join(RUNTIME_ROOT, 'primary-runtime'), resolveDesktopAppId(process.env), resolveMacOSSigningEnvironment(process.env), target.arch, cacheDirectory, 'primary'))
+     }
+     await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'runtime:manifests', () => prepareRuntimeManifests(DSH_OUTPUT_ROOT))
+-    await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'runtime:primary-smoke', async () => smokePrimaryRuntime(join(RUNTIME_ROOT, 'primary-runtime')))
+     await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'runtime:write-descriptor', async () => {
+       const writeRuntime = target.platform === 'win32' ? writeDesktopRuntimeAsync : writeDesktopRuntime
+       return writeRuntime(DSH_OUTPUT_ROOT, release, packageSet.packages.map(entry => entry.name), target)
+diff --git a/apps/desktop/scripts/prepare-runtime.ts b/apps/desktop/scripts/prepare-runtime.ts
+index 26a1d34b1c1..465951b2a05 100644
+--- a/apps/desktop/scripts/prepare-runtime.ts
++++ b/apps/desktop/scripts/prepare-runtime.ts
+@@ -4,13 +4,10 @@ import { execFileSync } from 'node:child_process'
+ import { chmodSync, cpSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+ import { createRequire } from 'node:module'
+ import { join } from 'node:path'
+-import { parseArgs } from 'node:util'
+ import { downloadArtifact } from '@electron/get'
+ import extractZip from 'extract-zip'
+-import { readPrimaryRuntime } from '../../../packages/skill/tool-workspace-dependencies/src/index.ts'
+ import { desktopTargetPlatform, preparedElectronExecutable, resolveDesktopBuildTarget, resolveDesktopTargetBuildPaths } from './desktop-build-paths.mjs'
+ import { packagingStep } from './packaging-step.mjs'
+-import { preparePrimaryRuntime } from './prepare-primary-runtime.ts'
+ import { prepareDesktopCli } from './prepare-cli.ts'
+ import { prepareCommandLink } from './prepare-command-link.ts'
+ 
+@@ -49,24 +46,11 @@ function prepareCli({ platform, arch }: DesktopTarget): void {
+ }
+ 
+ async function main(): Promise<void> {
+-  const { values } = parseArgs({ options: { 'defer-primary-runtime-smoke': { type: 'boolean', default: false } } })
+   const target = desktopTargetPlatform(resolveDesktopBuildTarget())
++  const pnpm = systemPnpmVersion()
+   rmSync(RUNTIME_ROOT, { recursive: true, force: true })
+   mkdirSync(RUNTIME_ROOT, { recursive: true })
+-  const preparePrimary = () => packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'prepare:primary-runtime',
+-    () => preparePrimaryRuntime({ deferSmoke: values['defer-primary-runtime-smoke'] }))
+-  let nodeVersion: string
+-  if (target.platform === 'win32') {
+-    const [electron, primary] = await Promise.allSettled([prepareElectron(target), preparePrimary()])
+-    if (electron.status === 'rejected') throw electron.reason
+-    if (primary.status === 'rejected') throw primary.reason
+-    nodeVersion = electron.value
+-  } else {
+-    nodeVersion = await prepareElectron(target)
+-    await preparePrimary()
+-  }
+-  const { pnpm } = await readPrimaryRuntime(join(RUNTIME_ROOT, 'primary-runtime'))
+-  if (pnpm === undefined) throw new Error('desktop runtime: primary-runtime manifest has no pnpm version')
++  const nodeVersion = await prepareElectron(target)
+   await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'prepare:cli', async () => { prepareCli(target) })
+   writeFileSync(join(RUNTIME_ROOT, 'versions.json'), `${JSON.stringify({
+     schemaVersion: 1,
+@@ -75,4 +59,18 @@ async function main(): Promise<void> {
+   }, undefined, 2)}\n`)
+ }
+ 
++/** Desktop no longer bundles pnpm; record the system pnpm version in the release descriptor. */
++function systemPnpmVersion(): string {
++  let output: string
++  try {
++    output = process.platform === 'win32'
++      ? execFileSync(process.env.ComSpec ?? 'cmd.exe', ['/d', '/s', '/c', 'pnpm --version'], { encoding: 'utf8' }).trim()
++      : execFileSync('pnpm', ['--version'], { encoding: 'utf8' }).trim()
++  } catch (error) {
++    throw new Error(`desktop runtime: pnpm is required on PATH (system runtime): ${error instanceof Error ? error.message : String(error)}`)
++  }
++  if (!/^\d+\.\d+\.\d+/u.test(output)) throw new Error(`desktop runtime: pnpm --version returned invalid output: ${JSON.stringify(output)}`)
++  return output
++}
++
+ await main()
 diff --git a/apps/desktop/scripts/smoke-packaged-runtime.ts b/apps/desktop/scripts/smoke-packaged-runtime.ts
 index 53c7a277d15..bbe7405da90 100644
 --- a/apps/desktop/scripts/smoke-packaged-runtime.ts
@@ -216,6 +528,88 @@ index 53c7a277d15..bbe7405da90 100644
 +}
 +await smokePreparedRuntime(external ? externalRuntime : join(resources, 'app.asar', 'dsh'), executable,
 +  join(resources, 'runtime'), descriptor)
+diff --git a/apps/desktop/scripts/smoke-prepared-runtime.ts b/apps/desktop/scripts/smoke-prepared-runtime.ts
+index a67bc28c2ad..1b794422612 100644
+--- a/apps/desktop/scripts/smoke-prepared-runtime.ts
++++ b/apps/desktop/scripts/smoke-prepared-runtime.ts
+@@ -31,7 +31,7 @@ export async function smokePreparedRuntime(
+     const { stdout } = await promisify(execFile)(node, [
+       '--expose-internals', resolve(import.meta.dirname, '../tests/fixtures/runtime-payload-smoke.mjs'), root, resourcesRuntime,
+     ], { timeout: 120_000, windowsHide: true,
+-      env: desktopNodeEnvironment(node, join(resourcesRuntime, 'bin'), environment) }).catch((error: unknown) => {
++      env: desktopNodeEnvironment(node, undefined, environment) }).catch((error: unknown) => {
+       if (error instanceof Error) {
+         if ('stdout' in error && typeof error.stdout === 'string') process.stdout.write(error.stdout)
+         if ('stderr' in error && typeof error.stderr === 'string') process.stderr.write(error.stderr)
+@@ -42,7 +42,7 @@ export async function smokePreparedRuntime(
+       throw error
+     })
+     process.stdout.write(stdout)
+-    await smokeDesktopRuntime(root, node, descriptor, environment, resourcesRuntime)
++    await smokeDesktopRuntime(root, node, descriptor, environment)
+   } finally {
+     await rm(cache, { recursive: true, force: true })
+   }
+diff --git a/apps/desktop/scripts/smoke-runtime.ts b/apps/desktop/scripts/smoke-runtime.ts
+index 175aa3e985d..e090ba341f9 100644
+--- a/apps/desktop/scripts/smoke-runtime.ts
++++ b/apps/desktop/scripts/smoke-runtime.ts
+@@ -7,7 +7,6 @@ import { join } from 'node:path'
+ import { execFile } from 'node:child_process'
+ import { promisify } from 'node:util'
+ import { fileURLToPath } from 'node:url'
+-import { readPrimaryRuntime, workspaceDependencyPaths } from '../../../packages/skill/tool-workspace-dependencies/src/index.ts'
+ import { DesktopHostProcess } from '../src/host-process.ts'
+ import { createPluginProfile } from '../src/project-manager.ts'
+ import type { DesktopRuntimeDescriptor } from '../src/runtime-tree.ts'
+@@ -32,11 +31,10 @@ export function assertOfficeSkillsLoadable(results: ReadonlyArray<{ readonly nam
+  * @param node - Prepared target Electron executable.
+  * @param runtime - Verified resource descriptor.
+  * @param environment - Credential-scrubbed build environment and private native cache.
+- * @param resourcesRuntime - Bundled interpreters outside the application archive.
+  * @returns Resolves after checks and teardown; rejects on a check or teardown failure.
+  */
+ export async function smokeDesktopRuntime(
+-  root: string, node: string, runtime: DesktopRuntimeDescriptor, environment: NodeJS.ProcessEnv, resourcesRuntime: string,
++  root: string, node: string, runtime: DesktopRuntimeDescriptor, environment: NodeJS.ProcessEnv,
+ ): Promise<void> {
+   const home = mkdtempSync(join(tmpdir(), 'dsh-desktop-smoke-'))
+   const profile = join(home, 'profiles', 'desktop')
+@@ -49,8 +47,7 @@ export async function smokeDesktopRuntime(
+     npm_config_store_dir: join(home, 'store'), npm_config_enable_global_virtual_store: 'false',
+   }
+   const host = new DesktopHostProcess(node, root, profile, {
+-    environment: hostEnvironment, primaryRuntime: join(resourcesRuntime, 'primary-runtime'),
+-    packageManager: { pnpm: join(resourcesRuntime, 'primary-runtime', 'dependencies', 'pnpm', 'bin', 'pnpm.mjs'), nodeBin: join(resourcesRuntime, 'bin') },
++    environment: hostEnvironment, primaryRuntime: '',
+   })
+   let timer: ReturnType<typeof setTimeout> | undefined
+   try {
+@@ -85,11 +82,11 @@ export function apply(ctx) {
+     await runCli(['remove', installedName])
+     if (existsSync(installedEntry)) throw new Error('desktop runtime: CLI did not remove the local plugin')
+     console.log('desktop runtime: CLI offline plugin installation and removal passed')
+-    const primary = join(resourcesRuntime, 'primary-runtime')
+-    const dependencies = workspaceDependencyPaths(primary, await readPrimaryRuntime(primary))
+-    await promisify(execFile)(dependencies.python, ['-I', '-B',
++    await promisify(execFile)(process.env.DSH_DESKTOP_SMOKE_PYTHON ?? 'python', ['-I', '-B',
+       fileURLToPath(new URL('../tests/fixtures/office-conversion-inputs.py', import.meta.url)), home],
+-    { env: environment, timeout: 120_000, windowsHide: true })
++    { env: environment, timeout: 120_000, windowsHide: true }).catch((error: unknown) => {
++      throw new Error(`desktop runtime: system python with Office packages is required (python -m pip install openpyxl python-docx python-pptx Pillow lxml XlsxWriter pypdf numpy pandas): ${error instanceof Error ? error.message : String(error)}`)
++    })
+     const inputs = ['docx', 'xlsx', 'pptx'].map(extension => ({ extension,
+       bytes: readFileSync(join(home, `input.${extension}`)).toString('base64') }))
+     const cordis = runtime.sharedPackages.find(entry => entry.name === '@deepseek-ai/cordis')
+@@ -199,7 +196,7 @@ export function apply(ctx) {
+     const installationResult = await installation.text()
+     const installed = await fetch(new URL('/desktop-smoke-installed', ready.url), { headers: { cookie } })
+     if (!installation.ok || !installed.ok || await installed.text() !== 'installed plugin ready') {
+-      throw new Error(`desktop runtime: bundled pnpm plugin installation failed: ${installationResult}`)
++      throw new Error(`desktop runtime: system pnpm plugin installation failed (ensure pnpm is on PATH): ${installationResult}`)
+     }
+     const skills = await fetch(new URL('/desktop-smoke-skills', ready.url), { headers: { cookie }, signal: AbortSignal.timeout(120_000) })
+     if (!skills.ok) throw new Error(`desktop runtime: Office skill loading failed: ${await skills.text()}`)
 diff --git a/apps/desktop/scripts/windows-asar-unpack.mjs b/apps/desktop/scripts/windows-asar-unpack.mjs
 index d406c272358..36bb70f4fbb 100644
 --- a/apps/desktop/scripts/windows-asar-unpack.mjs
@@ -235,20 +629,79 @@ index d406c272358..36bb70f4fbb 100644
    let copyRoot = sourceRoot
    if (!inside(appDir, sourceRoot)) {
      // Builder's source matcher slices the appDir prefix even for external FileSets.
+diff --git a/apps/desktop/src/command-management.ts b/apps/desktop/src/command-management.ts
+index 34c7848dfb3..f728eb02860 100644
+--- a/apps/desktop/src/command-management.ts
++++ b/apps/desktop/src/command-management.ts
+@@ -1,7 +1,8 @@
+ /** Native command-management dialogs; only fixed installation locations reach the worker. */
+ 
+ import { execFile } from 'node:child_process'
+-import { isAbsolute, join, normalize, win32 } from 'node:path'
++import { delimiter, isAbsolute, join, normalize, win32 } from 'node:path'
++import { existsSync } from 'node:fs'
+ import { userInfo } from 'node:os'
+ import { promisify } from 'node:util'
+ import type { MessageBoxOptions, MessageBoxReturnValue } from 'electron'
+@@ -120,6 +121,20 @@ async function shellCommand(): Promise<{ activeCommand?: string; selectionUnknow
+   return isAbsolute(value) && !/[\r\n]/u.test(value) ? { activeCommand: value } : { selectionUnknown: true }
+ }
+ 
++function systemNodeExecutable(): string {
++  const configured = process.env.DSH_PTC_NODE
++  if (configured !== undefined && configured.length > 0 && configured !== 'node') return configured
++  const pathValue = process.env.PATH ?? process.env.Path ?? ''
++  const name = process.platform === 'win32' ? 'node.exe' : 'node'
++  for (const rawDirectory of pathValue.split(delimiter)) {
++    const directory = rawDirectory.trim().replace(/^"|"$/gu, '')
++    if (directory === '') continue
++    const candidate = join(directory, name)
++    if (existsSync(candidate)) return candidate
++  }
++  return 'node'
++}
++
+ /** One visible operation; updater preparation waits for its started worker to finish. */
+ export class DesktopCommandManager {
+   private operation: Promise<void> | undefined
+@@ -136,7 +151,7 @@ export class DesktopCommandManager {
+   async idle(): Promise<void> { await this.operation }
+ 
+   private async worker(operation: string, expected?: string, elevated = false): Promise<CommandState> {
+-    const node = join(this.options.resources, 'runtime', 'primary-runtime', 'dependencies', 'node', 'bin', process.platform === 'win32' ? 'node.exe' : 'node')
++    const node = systemNodeExecutable()
+     const entry = join(this.options.resources, 'runtime', 'cli', 'command-manager.js')
+     let stdout: string
+     try {
+diff --git a/apps/desktop/src/host-process.ts b/apps/desktop/src/host-process.ts
+index 3eac24036c0..f2872555bd0 100644
+--- a/apps/desktop/src/host-process.ts
++++ b/apps/desktop/src/host-process.ts
+@@ -261,7 +261,7 @@ export class DesktopHostProcess {
+       entry,
+       this.runtimeDir,
+       this.projectDir,
+-      // Empty asks the Host for the payload beside its runtime directory, so that layout has one owner.
++      // Explicit empty opts out of the bundled dependency tool (this build ships no primary runtime).
+       primaryRuntime ?? '',
+       ...packageManager === undefined ? [] : [packageManager.pnpm, packageManager.nodeBin],
+       ...(frameReceiverPath === undefined ? [] : ['--frame-receiver-path', frameReceiverPath]),
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index ede9ee2cb1c..67029622c2e 100644
+index ede9ee2cb1c..f152925aec1 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
-@@ -7,7 +7,9 @@ import { DesktopUpdateSettings, type DesktopUpdateConfigVersion } from './update
+@@ -7,8 +7,10 @@ import { DesktopUpdateSettings, type DesktopUpdateConfigVersion } from './update
  import { isDesktopUpdateChannel } from './settings-file.ts'
  import type { ProductEventMap, ProductEvent } from '@deepseek-ai/dsh-client-product-analytics/types'
  import { WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.ts'
 +import { existsSync } from 'node:fs'
  import { access, readFile, writeFile } from 'node:fs/promises'
+-import { join } from 'node:path'
 +import { createRequire } from 'node:module'
- import { join } from 'node:path'
++import { delimiter, join } from 'node:path'
  import { fileURLToPath } from 'node:url'
  import {
+   app,
 @@ -27,7 +29,8 @@ import {
    type IpcMainInvokeEvent,
    type MenuItemConstructorOptions,
@@ -259,7 +712,7 @@ index ede9ee2cb1c..67029622c2e 100644
  import { DesktopProjectManager } from './project-manager.ts'
  import { createDesktopSharedTextures } from './shared-texture/main.ts'
  import { DesktopHostFatalError, DesktopHostProcess, DesktopHostUncleanExitError } from './host-process.ts'
-@@ -73,6 +76,77 @@ import { DesktopQuitConfirmation } from './quit-confirmation.ts'
+@@ -73,6 +76,57 @@ import { DesktopQuitConfirmation } from './quit-confirmation.ts'
  import { DesktopTray } from './tray.ts'
  import { DesktopBackgroundNotice } from './background-notice.ts'
  
@@ -292,44 +745,24 @@ index ede9ee2cb1c..67029622c2e 100644
 +// （`启动.cmd`、系统环境变量、或 dev-desktop 都行）覆盖这里。
 +if ((process.env.DSH_BROWSER_PROVIDER ?? '') === '') process.env.DSH_BROWSER_PROVIDER = 'electron'
 +
-+// PTC 子进程（`run_code` 的实际执行体）必须由**真正的 node** 启动。
-+//
-+// 打包态的 `process.execPath` 是 Electron 主 exe，host 子进程靠 `ELECTRON_RUN_AS_NODE=1`
-+// 才以 node 模式运行；而 `@deepseek-ai/dsh-ptc-runtime-node` 给 PTC 子进程构造环境时
-+// 会把 `ELECTRON_RUN_AS_NODE` 一起删掉（它只保留 PATH/PATHEXT/SYSTEMROOT/WINDIR/TEMP/TMP，
-+// 见 `packages/ptc-runtime/ptc-runtime-node/src/environment.ts`）。于是 Electron exe 不再
-+// 进入 node 模式，stdin/stdout 上的控制协议永远建立不起来，`run_code` 挂到超时 —— 症状
-+// 就是「ptc 模式下工具起不来」。
-+//
-+// 便携包自带一份真 node（alpha.2 起在
-+// `resources\runtime\primary-runtime\dependencies\node\bin\node.exe`，
-+// 不再是 `resources\runtime\node`）。指过去即可；文件不在（开发态 / 未打包）
-+// 回落到 execPath 本身（那本来就是 node）。不要改指 `runtime\bin\node.cmd`：
-+// 那个 shim 依赖 `ELECTRON_RUN_AS_NODE` 和 `DSH_DESKTOP_NODE_EXECUTABLE`，
-+// 两者都会被 PTC 子进程环境白名单清掉。
-+// 读这个变量的是**我们自己的** `cordis.patch.yml` 里那条 `ptc-runtime` config
-+// 覆盖 —— 0.1.6-alpha.2 起上游删掉了 `desktop-host/config/desktop.cordis.patch.yml`
-+// （`patchFiles: []`），桌面 profile 的补丁挂载点没了，索性收进随包出货的那份
-+// 补丁文件里，顺带少维护一个补丁目标。
-+// ⚠️ 这里是**模块顶层**：任何直接解引用都会在「import 了 main.ts 但没桩 electron」的 spec 里当场炸
-+// （`process.resourcesPath` 在测试环境是 undefined → `join` 抛 "The path argument must be of type
-+// string. Received undefined"，报错行还指着下面几十行）。真实 Electron 里它恒为字符串，所以
-+// 缺失只可能是环境没备好 —— 那种时候本来就该走 execPath 回落，不是抛错。
-+const resourcesPath = process.resourcesPath
-+const bundledPtcNode = typeof resourcesPath === 'string' && resourcesPath !== ''
-+  ? join(
-+    resourcesPath,
-+    'runtime',
-+    'primary-runtime',
-+    'dependencies',
-+    'node',
-+    'bin',
-+    process.platform === 'win32' ? 'node.exe' : 'node',
-+  )
-+  : undefined
-+process.env.DSH_PTC_NODE = bundledPtcNode !== undefined && existsSync(bundledPtcNode)
-+  ? bundledPtcNode
-+  : process.execPath
++// PTC 子进程（`run_code` 的实际执行体）必须由系统 PATH 上的真 node 启动。
++// 打包态的 `process.execPath` 是 Electron 主 exe，而 `@deepseek-ai/dsh-ptc-runtime-node`
++// 给 PTC 子进程构造环境时会删掉 `ELECTRON_RUN_AS_NODE`，Electron exe 不会再进入 node 模式。
++// 本包不再携带 primary runtime；这里从 PATH 解析 node 的绝对路径，文件不存在时回落 `node`
++//（由子进程按 PATH 解析），缺 Node 时给出明确失败，而不是把 Electron GUI exe 当 node。
++// 读这个变量的是**我们自己的** `cordis.patch.yml` 里那条 `ptc-runtime` config 覆盖。
++function systemNodeExecutable(): string {
++  const pathValue = process.env.PATH ?? process.env.Path ?? ''
++  const name = process.platform === 'win32' ? 'node.exe' : 'node'
++  for (const rawDirectory of pathValue.split(delimiter)) {
++    const directory = rawDirectory.trim().replace(/^"|"$/gu, '')
++    if (directory === '') continue
++    const candidate = join(directory, name)
++    if (existsSync(candidate)) return candidate
++  }
++  return 'node'
++}
++process.env.DSH_PTC_NODE = process.env.DSH_PTC_NODE || systemNodeExecutable()
 +
 +// 包目录决定便携实例的全部数据归属，早于日志、会话与单实例锁初始化。
 +const portableHome = configurePortableData(app, process.execPath, process.env)
@@ -337,7 +770,7 @@ index ede9ee2cb1c..67029622c2e 100644
  let focusPrimaryWindow = (): void => {}
  let stopForRecovery = async (): Promise<void> => { await stopOperationReports() }
  let shuttingDown = false
-@@ -93,7 +167,7 @@ const rendererConsole = new RendererConsoleTail()
+@@ -93,7 +147,7 @@ const rendererConsole = new RendererConsoleTail()
  
  // Platform-conventional logs directory (macOS ~/Library/Logs/<name>, otherwise under userData);
  // set before ready so the first fatal report already resolves under it.
@@ -346,10 +779,23 @@ index ede9ee2cb1c..67029622c2e 100644
  
  function currentDesktopLocale(): ReturnType<typeof resolveDesktopLocale> {
    return resolveDesktopLocale(windowsLanguage ?? app.getLocale())
-@@ -214,8 +288,17 @@ function runtimeResources(): RuntimeResources {
-   const pnpm = (development ? process.env.DSH_DESKTOP_PNPM_ENTRY : undefined)
-     ?? (development ? join(app.getAppPath(), 'node_modules', 'pnpm', 'bin', 'pnpm.mjs')
-       : join(process.resourcesPath, 'runtime', 'primary-runtime', 'dependencies', 'pnpm', 'bin', 'pnpm.mjs'))
+@@ -201,32 +255,27 @@ protocol.registerSchemesAsPrivileged([{
+ 
+ interface RuntimeResources {
+   readonly frameReceiverPath: string
+-  readonly nodeBin: string
+   readonly node: string
+-  readonly pnpm: string
+   readonly dsh: string
+ }
+ 
+ function runtimeResources(): RuntimeResources {
+   const development = !app.isPackaged
+   const node = process.execPath
+-  const nodeBin = development ? join(app.getAppPath(), 'scripts', 'node-bin') : join(process.resourcesPath, 'runtime', 'bin')
+-  const pnpm = (development ? process.env.DSH_DESKTOP_PNPM_ENTRY : undefined)
+-    ?? (development ? join(app.getAppPath(), 'node_modules', 'pnpm', 'bin', 'pnpm.mjs')
+-      : join(process.resourcesPath, 'runtime', 'primary-runtime', 'dependencies', 'pnpm', 'bin', 'pnpm.mjs'))
 +  // 便携版把 dsh 运行时留在 `resources\dsh` 真目录，不跟着上游塞进 app.asar：
 +  // 进了 app 目录就会被 electron-builder 当生产依赖剪裁（实测 239 个包的
 +  // package.json 字节被改小），`desktop-runtime.json` 的 files 清单随之对不上，
@@ -364,8 +810,20 @@ index ede9ee2cb1c..67029622c2e 100644
 +    ?? (development ? join(app.getAppPath(), '.desktop-build', 'development', 'project') : join(process.resourcesPath, 'dsh'))
    const nativeRoot = development ? app.getAppPath() : join(process.resourcesPath, 'app.asar.unpacked')
    const frameReceiverPath = join(nativeRoot, 'lib', 'native', `${process.platform}-${process.arch}`, 'frame-forwarding.node')
-   return { node, nodeBin, pnpm, dsh, frameReceiverPath }
-@@ -306,6 +389,15 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
+-  return { node, nodeBin, pnpm, dsh, frameReceiverPath }
+-}
+-
+-function developmentPrimaryRuntime(): string {
+-  const directory = process.env.DSH_DESKTOP_PRIMARY_RUNTIME_DIR
+-  if (directory === undefined || directory === '') {
+-    throw new Error('dsh desktop: DSH_DESKTOP_PRIMARY_RUNTIME_DIR is required for an unpackaged launch')
+-  }
+-  return directory
++  return { node, dsh, frameReceiverPath }
+ }
+ 
+ function developmentHostInspectPort(enabled: boolean): number | undefined {
+@@ -306,6 +355,15 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
      if (['http:', 'https:'].includes(new URL(url).protocol)) void shell.openExternal(url)
      return { action: 'deny' }
    })
@@ -381,7 +839,7 @@ index ede9ee2cb1c..67029622c2e 100644
    if (process.platform === 'darwin' || process.platform === 'win32') {
      // Fullscreen hides native window controls; overlays drop their caption clearance.
      const sendFullscreen = (): void => {
-@@ -386,6 +478,11 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
+@@ -386,6 +444,11 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
  }
  
  async function main(): Promise<void> {
@@ -393,7 +851,16 @@ index ede9ee2cb1c..67029622c2e 100644
    const desktopSettings = await readDesktopSettings(app.getPath('userData'))
    void pruneCrashReports(app.getPath('logs'))
    const journalDirectory = process.env.DSH_DESKTOP_UPDATE_JOURNAL_DIR
-@@ -402,9 +499,9 @@ async function main(): Promise<void> {
+@@ -393,18 +456,15 @@ async function main(): Promise<void> {
+   const resources = runtimeResources()
+   const paths = resolveDesktopPaths()
+   const development = !app.isPackaged
+-  const primaryRuntime = development
+-    ? developmentPrimaryRuntime()
+-    : join(process.resourcesPath, 'runtime', 'primary-runtime')
+   const activeProject = paths.profile
+   const manager = new DesktopProjectManager(paths, resources)
+   // Dock and Finder launches inherit only launchd's environment; every Host shares one login-shell read.
    const loginShellRead = new AbortController()
    // The probe runs in its own process group, which outlives Desktop unless the read is aborted.
    app.on('will-quit', () => { loginShellRead.abort() })
@@ -405,7 +872,18 @@ index ede9ee2cb1c..67029622c2e 100644
      for (const failure of result.failures) console.warn(`desktop login shell: ${failure.shell} failed (${failure.reason})`)
      return result.environment
    })
-@@ -885,6 +982,10 @@ async function main(): Promise<void> {
+@@ -549,8 +609,8 @@ async function main(): Promise<void> {
+     const host = new DesktopHostProcess(resources.node, resources.dsh, activeProject, {
+       inspectPort: developmentHostInspectPort(development),
+       environment: { ...hostEnvironment, DSH_CLIENT_VERSION: desktopClientVersion() },
+-      primaryRuntime,
+-      packageManager: resources,
++      // 不再携带 primary runtime；Host 把显式空串视为未启用 workspace-dependencies。
++      primaryRuntime: '',
+       frameReceiverPath: resources.frameReceiverPath,
+       channels: [textures.channel],
+       onFailure(error) {
+@@ -885,6 +945,10 @@ async function main(): Promise<void> {
      return browserGuests.release(event.sender, lease)
    })
  
@@ -416,7 +894,7 @@ index ede9ee2cb1c..67029622c2e 100644
    session.defaultSession.webRequest.onBeforeSendHeaders({ urls: ['ws://127.0.0.1/*', 'wss://127.0.0.1/*'] }, (details, callback) => {
      if (hostUrl === undefined || hostCookie === undefined || details.webContentsId !== mainWindow?.webContents.id) {
        callback({})
-@@ -1333,7 +1434,7 @@ async function main(): Promise<void> {
+@@ -1333,7 +1397,7 @@ async function main(): Promise<void> {
    if (process.platform === 'win32') {
      // The tray is the way back to a hidden window; without it, relaunching the application still focuses it.
      try {
@@ -425,7 +903,7 @@ index ede9ee2cb1c..67029622c2e 100644
          open: () => { focusPrimaryWindow() }, quit: () => { app.quit() } })
      } catch (error) { console.warn('desktop tray: unavailable', error) }
    }
-@@ -1586,7 +1687,7 @@ async function main(): Promise<void> {
+@@ -1586,7 +1650,7 @@ async function main(): Promise<void> {
      window.focus()
    }
  
@@ -434,7 +912,7 @@ index ede9ee2cb1c..67029622c2e 100644
    app.on('open-url', (event, url) => {
      event.preventDefault()
      if (url === 'dsh://open' || url === 'dsh://open/') focusPrimaryWindow()
-@@ -1690,9 +1791,8 @@ async function main(): Promise<void> {
+@@ -1690,9 +1754,8 @@ async function main(): Promise<void> {
        },
        download: downloadUpdate, install: version => updates.install(version),
      })
@@ -446,7 +924,7 @@ index ede9ee2cb1c..67029622c2e 100644
    }
    automaticCheck()
    await reconcileBackend().catch(() => undefined)
-@@ -1705,19 +1805,31 @@ async function main(): Promise<void> {
+@@ -1705,19 +1768,31 @@ async function main(): Promise<void> {
    publishUpdate(updateState)
  }
  
@@ -627,6 +1105,43 @@ index b2ce416bbcd..1f6bb1480e9 100644
      tray.setContextMenu(Menu.buildFromTemplate([
        { label: messages.openApplication, click: () => { this.options.open() } },
        { type: 'separator' },
+diff --git a/apps/desktop/tests/fixtures/runtime-payload-smoke.mjs b/apps/desktop/tests/fixtures/runtime-payload-smoke.mjs
+index a8d9df1e182..e322938cc93 100644
+--- a/apps/desktop/tests/fixtures/runtime-payload-smoke.mjs
++++ b/apps/desktop/tests/fixtures/runtime-payload-smoke.mjs
+@@ -2,13 +2,12 @@
+ 
+ import assert from 'node:assert/strict'
+ import { execFileSync } from 'node:child_process'
+-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
++import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+ import { rm } from 'node:fs/promises'
+ import { createRequire } from 'node:module'
+ import { tmpdir } from 'node:os'
+ import { delimiter, dirname, join, resolve } from 'node:path'
+ import { pathToFileURL } from 'node:url'
+-import { checkPnpm } from './pnpm-smoke.mjs'
+ 
+ const runtime = process.argv[2]
+ assert.ok(runtime, 'Pass the filtered resources/dsh directory')
+@@ -18,6 +17,7 @@ assert.equal(process.versions.node, descriptor.release.nodeVersion, 'Run with th
+ assert.equal(process.platform, descriptor.platform)
+ assert.equal(process.arch, descriptor.arch)
+ const resourcesRuntime = process.argv[3] ?? join(dirname(root), 'runtime')
++assert.equal(existsSync(join(resourcesRuntime, 'primary-runtime')), false, 'Desktop must not ship a bundled primary runtime payload')
+ const requireRuntime = createRequire(join(root, 'package.json'))
+ const scratch = mkdtempSync(join(tmpdir(), 'dsh-runtime-payload-'))
+ 
+@@ -142,8 +142,7 @@ function checkHtml() {
+ try {
+   const builtin = requireRuntime('node-addon-require-builtin')
+   assert.equal(typeof builtin.requireBuiltin('internal/modules/esm/loader').getOrInitializeCascadedLoader, 'function')
+-  console.error('runtime payload: pnpm')
+-  await checkPnpm(resourcesRuntime)
++  console.error('runtime payload: no bundled primary-runtime')
+   console.error('runtime payload: koffi')
+   checkKoffi()
+   console.error('runtime payload: sharp')
 diff --git a/apps/desktop/tests/instance-name.spec.ts b/apps/desktop/tests/instance-name.spec.ts
 new file mode 100644
 index 00000000000..76f0f348082
@@ -1668,10 +2183,18 @@ index 44b8b4a55ca..1f3675bc4e8 100644
    const store = createSnapshotStore<{ value: typeof catalog | null }>({ value: null })
    const controller = new PermissionPresetSettingsController(mirror, ctx, { store, load: async () => catalog })
 diff --git a/packages/core/tool-registry-ptc/README.md b/packages/core/tool-registry-ptc/README.md
-index 17689d0f828..4e30b170827 100644
+index 17689d0f828..65bc21e0533 100644
 --- a/packages/core/tool-registry-ptc/README.md
 +++ b/packages/core/tool-registry-ptc/README.md
-@@ -113,7 +113,7 @@ PTC mode exposes the generated [`run_code` schema](../../../docs/tool-catalog.md
+@@ -106,14 +106,14 @@ Custom host integrations that mount their own root through `mountRoot()` retain
+ 
+ #### What the model sees
+ 
+-PTC mode exposes the generated [`run_code` schema](../../../docs/tool-catalog.md#deepseek-aidsh-tool-registry-ptc), the SDK instructions below, and the generated exact TypeScript SDK block. The schema lists `code` before `description`; this is presentation order, not an enforced JSON member order. REPL and Script runtimes share the generic tool description and SDK instructions; their `executionInstructions` supply syntax and state rules. The TypeScript SDK declares `inspect(...values)` and uses it in the bash example for every execution mode. The instructions identify generated declarations as program-only bindings. When the current `bash` parameter schema accepts the example arguments, they also show a complete `run_code` call around `tools.bash(...)`. The `tools:sdk` section uses first-party order 5000 and disables prompt-variable interpolation, preserving literal `{{…}}` text in tool descriptions and schemas in TypeScript programs. When a step declares the PTC root's `run_code` entry, the prompt also carries the `tools:ptc-only` rule earlier in the first-party order, so the model reads which tools it may call before it reads what each one is for. Exhausting the tool-call allowance returns a failed `run_code` result with the limit, rejected call number, termination notice, and possible infinite-loop warning. Runtime cleanup diagnostics and captured output remain visible. TypeScript programs show selected values with `inspect(...values)`. Each argument is rendered independently. The registry omits function returns and final expression values. The Node provider retains the complete native console and captures its stdout and stderr writes; model instructions direct programs to use `inspect`.
++PTC mode exposes the generated [`run_code` schema](../../../docs/tool-catalog.md#deepseek-aidsh-tool-registry-ptc), the SDK instructions below, and the generated exact TypeScript SDK block. The schema lists `code` before `description`; this is presentation order, not an enforced JSON member order. REPL and Script runtimes share the generic tool description and SDK instructions; their `executionInstructions` supply syntax and state rules. The TypeScript SDK declares `inspect(...values)` and uses it in the bash example for every execution mode. The instructions identify generated declarations as program-only bindings. When the current `bash` parameter schema accepts the example arguments, they also show a complete `run_code` call around `tools.bash(...)`. The `tools:sdk` section uses first-party order 5000 and disables prompt-variable interpolation, preserving literal `{{…}}` text in tool descriptions and schemas in TypeScript programs. When a step declares the PTC root's `run_code` entry, the prompt also carries the `tools:ptc-only` rule earlier in the first-party order, so the model reads which tools it may call before it reads what each one is for. The rule also states that public static HTTP/JSON can be fetched directly inside `run_code` with the built-in `fetch`, without a subprocess. Exhausting the tool-call allowance returns a failed `run_code` result with the limit, rejected call number, termination notice, and possible infinite-loop warning. Runtime cleanup diagnostics and captured output remain visible. TypeScript programs show selected values with `inspect(...values)`. Each argument is rendered independently. The registry omits function returns and final expression values. The Node provider retains the complete native console and captures its stdout and stderr writes; model instructions direct programs to use `inspect`.
+ 
+ ##### TypeScript PTC mode SDK instructions with bash
+ 
  ```markdown
  ## Writing code for run_code
  
@@ -1681,10 +2204,18 @@ index 17689d0f828..4e30b170827 100644
  `run_code({ code: "inspect(await tools.bash({ description: 'Show current directory', command: 'pwd' }))", description: "Show current directory" })`
  
 diff --git a/packages/core/tool-registry-ptc/README.zh.md b/packages/core/tool-registry-ptc/README.zh.md
-index f03a2d8f95d..398a14873ad 100644
+index f03a2d8f95d..69ae9e63cd4 100644
 --- a/packages/core/tool-registry-ptc/README.zh.md
 +++ b/packages/core/tool-registry-ptc/README.zh.md
-@@ -113,7 +113,7 @@ PTC mode 会公开生成的 [`run_code` schema](../../../docs/tool-catalog.zh.md
+@@ -106,14 +106,14 @@ TypeScript 中的 `read_image` 与 CUA 截图操作返回 `Image`，其中包含
+ 
+ #### 模型看到什么
+ 
+-PTC mode 会公开生成的 [`run_code` schema](../../../docs/tool-catalog.zh.md#deepseek-aidsh-tool-registry-ptc)、下方 SDK 说明，以及生成的精确 TypeScript SDK 块。schema 将 `code` 列在 `description` 前；这是呈现顺序，不强制 JSON 成员顺序。REPL 与 Script 运行时共用通用工具描述和 SDK 说明；语法与状态规则由各自的 `executionInstructions` 提供。TypeScript SDK 声明 `inspect(...values)`，并在所有执行模式的 bash 示例中使用它。说明将生成声明明确标为只能在程序内使用的绑定。当当前 `bash` 参数 schema 接受示例参数时，说明还会给出以 `run_code` 包住 `tools.bash(...)` 的完整调用。`tools:sdk` 段使用 first-party 顺序 5000，并关闭提示词变量插值，使 TypeScript 程序原样保留工具描述和 schema 中的 `{{…}}` 文本。当某个步骤声明 PTC 根注册表的 `run_code` 条目时，提示词还会带上处于更早 first-party 顺序的 `tools:ptc-only` 规则，让模型先读到「可以调用哪些工具」再读「每个工具做什么」。 工具调用额度耗尽时，`run_code` 返回失败结果，说明额度、被拒绝的调用序号、程序已终止，以及可能存在死循环。运行时清理诊断和已捕获的输出仍然可见。 TypeScript 程序通过 `inspect(...values)` 展示选定的值。每个参数独立渲染。注册表省略函数返回值和末尾表达式的值。Node 提供方保留完整的原生 console，并捕获其 stdout 和 stderr 写入；模型指引要求程序使用 `inspect`。
++PTC mode 会公开生成的 [`run_code` schema](../../../docs/tool-catalog.zh.md#deepseek-aidsh-tool-registry-ptc)、下方 SDK 说明，以及生成的精确 TypeScript SDK 块。schema 将 `code` 列在 `description` 前；这是呈现顺序，不强制 JSON 成员顺序。REPL 与 Script 运行时共用通用工具描述和 SDK 说明；语法与状态规则由各自的 `executionInstructions` 提供。TypeScript SDK 声明 `inspect(...values)`，并在所有执行模式的 bash 示例中使用它。说明将生成声明明确标为只能在程序内使用的绑定。当当前 `bash` 参数 schema 接受示例参数时，说明还会给出以 `run_code` 包住 `tools.bash(...)` 的完整调用。`tools:sdk` 段使用 first-party 顺序 5000，并关闭提示词变量插值，使 TypeScript 程序原样保留工具描述和 schema 中的 `{{…}}` 文本。当某个步骤声明 PTC 根注册表的 `run_code` 条目时，提示词还会带上处于更早 first-party 顺序的 `tools:ptc-only` 规则，让模型先读到「可以调用哪些工具」再读「每个工具做什么」。 规则还说明公开静态 HTTP/JSON 可直接在 `run_code` 内用内置 `fetch` 获取，无需启动子进程。 工具调用额度耗尽时，`run_code` 返回失败结果，说明额度、被拒绝的调用序号、程序已终止，以及可能存在死循环。运行时清理诊断和已捕获的输出仍然可见。 TypeScript 程序通过 `inspect(...values)` 展示选定的值。每个参数独立渲染。注册表省略函数返回值和末尾表达式的值。Node 提供方保留完整的原生 console，并捕获其 stdout 和 stderr 写入；模型指引要求程序使用 `inspect`。
+ 
+ ##### 带 bash 的 TypeScript PTC mode SDK 说明
+ 
  ```markdown
  ## Writing code for run_code
  
@@ -1694,10 +2225,10 @@ index f03a2d8f95d..398a14873ad 100644
  `run_code({ code: "inspect(await tools.bash({ description: 'Show current directory', command: 'pwd' }))", description: "Show current directory" })`
  
 diff --git a/packages/core/tool-registry-ptc/src/index.ts b/packages/core/tool-registry-ptc/src/index.ts
-index e6dc92c6f5b..8b6b7096395 100644
+index e6dc92c6f5b..0ac64279327 100644
 --- a/packages/core/tool-registry-ptc/src/index.ts
 +++ b/packages/core/tool-registry-ptc/src/index.ts
-@@ -7,7 +7,7 @@ import { RUN_CODE_NAME, projectToolSchema } from '@deepseek-ai/dsh-tools'
+@@ -7,13 +7,13 @@ import { RUN_CODE_NAME, projectToolSchema } from '@deepseek-ai/dsh-tools'
  import type { ToolDefinition, ToolHostMode, ToolRegistry, ToolStep } from '@deepseek-ai/dsh-tools'
  import { ToolEntries, ToolExecutionPipeline } from '@deepseek-ai/dsh-tools/pipeline'
  import { errorMessage } from '@deepseek-ai/dsh-error'
@@ -1706,6 +2237,13 @@ index e6dc92c6f5b..8b6b7096395 100644
  import { renderToolsSdk } from './ts-types.ts'
  import { Config } from './config.ts'
  import { PtcCalls } from './ptc-calls.ts'
+ import { CodeResetFailedError } from './errors.ts'
+ 
+-const PTC_ONLY_INSTRUCTION = `\`${RUN_CODE_NAME}\` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program.`
++const PTC_ONLY_INSTRUCTION = `\`${RUN_CODE_NAME}\` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program. Public static HTTP/JSON can be fetched directly inside \`run_code\` with the built-in \`fetch\`; no subprocess is needed.`
+ 
+ const offersBinding = Symbol('PTC SDK binding lookup')
+ interface ProgramTool extends ToolDefinition {
 @@ -156,7 +156,7 @@ export class PtcToolRegistry implements ToolRegistry {
      const runtime = this.options.runtime ?? requirePtcRuntime(this.ctx)
      if (!runtime.retainsState) throw new CodeResetFailedError('The PTC runtime does not retain an environment')
@@ -1883,10 +2421,18 @@ index 6741862744f..45c26d00efe 100644
        rawInput: args.code,
      }),
 diff --git a/packages/core/tool-registry-ptc/tests/ptc.spec.ts b/packages/core/tool-registry-ptc/tests/ptc.spec.ts
-index 361181dbe41..c77ecdf7086 100644
+index 361181dbe41..71d1e0cf528 100644
 --- a/packages/core/tool-registry-ptc/tests/ptc.spec.ts
 +++ b/packages/core/tool-registry-ptc/tests/ptc.spec.ts
-@@ -805,12 +805,14 @@ describe('mode-aware wire contribution', () => {
+@@ -565,6 +565,7 @@ describe('mode-aware wire contribution', () => {
+     const names = assembly.sections.map(section => section.name)
+     const rule = assembly.sections.find(section => section.name === 'tools:ptc-only')
+     expect(rule?.text).toContain(`\`${RUN_CODE_NAME}\` is the only tool you can call directly`)
++    expect(rule?.text).toContain('Public static HTTP/JSON can be fetched directly inside `run_code` with the built-in `fetch`; no subprocess is needed.')
+     // The rule is worthless after the guidance it qualifies.
+     expect(names.indexOf('tools:ptc-only')).toBeLessThan(names.indexOf('tool:echo'))
+     expect(names.indexOf('tools:ptc-only')).toBeLessThan(names.indexOf('tools:sdk'))
+@@ -805,12 +806,14 @@ describe('mode-aware wire contribution', () => {
        expect(assembly.tools.find(tool => tool.name === RUN_CODE_NAME)?.description)
          .toContain('arguments: `code`')
  
@@ -2440,6 +2986,18 @@ index bde5dd39af5..c78a4c4834c 100644
  })
  
  describe('PermissionPresetService.setPreset', () => {
+diff --git a/packages/preset/agent-preset/skills/dsh-doc/references/packages.md b/packages/preset/agent-preset/skills/dsh-doc/references/packages.md
+index 0e64f414ce0..986eac7c449 100644
+--- a/packages/preset/agent-preset/skills/dsh-doc/references/packages.md
++++ b/packages/preset/agent-preset/skills/dsh-doc/references/packages.md
+@@ -511,7 +511,6 @@ Every package below exports a Cordis plugin that a bundle patch can name in a Lo
+ | `@deepseek-ai/dsh-skill-filesystem` | yes | Local filesystem skill provider for the DeepSeek Harness |
+ | `@deepseek-ai/dsh-skill-office` | yes | Bundled Word, PowerPoint, and Excel workflows and Office operation guidance |
+ | `@deepseek-ai/dsh-tool-skill` | yes | Model-facing skill loading tool for the DeepSeek Harness |
+-| `@deepseek-ai/dsh-tool-workspace-dependencies` | yes | The load_workspace_dependencies tool: absolute paths into a bundled Python, Node.js, and pnpm payload |
+ 
+ ## spill
+ 
 diff --git a/packages/ptc-runtime/ptc-runtime-node/src/environment.ts b/packages/ptc-runtime/ptc-runtime-node/src/environment.ts
 index 368bea4f13d..4af0ba0ef66 100644
 --- a/packages/ptc-runtime/ptc-runtime-node/src/environment.ts
@@ -2458,10 +3016,10 @@ index 368bea4f13d..4af0ba0ef66 100644
  /** Warnings that the runtime's own use of experimental Node features emits once per process. */
  const RUNTIME_WARNINGS = new Set([
 diff --git a/packages/sandbox/sandbox-local/src/index.ts b/packages/sandbox/sandbox-local/src/index.ts
-index 440f98342f8..ead23ecb1e7 100644
+index 440f98342f8..0a76ffb4634 100644
 --- a/packages/sandbox/sandbox-local/src/index.ts
 +++ b/packages/sandbox/sandbox-local/src/index.ts
-@@ -167,6 +167,41 @@ interface AclTempCapability {
+@@ -167,6 +167,29 @@ interface AclTempCapability {
    grant: AclWriteGrant
  }
  
@@ -2477,33 +3035,21 @@ index 440f98342f8..ead23ecb1e7 100644
 + * loading the script, so every confined PTC execution fails as
 + * `worker-exit: Node process exited before completing (0)` with no output.
 + *
-+ * The desktop package ships a real node for this purpose
-+ * (`resources/runtime/primary-runtime/dependencies/node/bin`), so use it
-+ * whenever we ARE the Electron runtime and it is present. Do not point at
-+ * `resources/runtime/bin/node.cmd`: that shim needs ELECTRON_RUN_AS_NODE and
-+ * DSH_DESKTOP_NODE_EXECUTABLE, both stripped from the PTC child env.
++ * The desktop package no longer ships a primary runtime. The Electron shell
++ * resolves the system node executable into `DSH_PTC_NODE`; use it whenever we
++ * ARE the Electron runtime, falling back to the PATH-resolved `node` command.
 + * Dev, CLI and test runs keep `process.execPath` unchanged.
 + */
 +function runnerExecutable(): string {
 +  if (process.versions.electron === undefined) return process.execPath
-+  const resources = (process as unknown as { resourcesPath?: string }).resourcesPath
-+  if (resources === undefined || resources.length === 0) return process.execPath
-+  const bundled = join(
-+    resources,
-+    'runtime',
-+    'primary-runtime',
-+    'dependencies',
-+    'node',
-+    'bin',
-+    process.platform === 'win32' ? 'node.exe' : 'node',
-+  )
-+  return existsSync(bundled) ? bundled : process.execPath
++  const configured = process.env.DSH_PTC_NODE
++  return configured !== undefined && configured.length > 0 ? configured : 'node'
 +}
 +
  /**
   * The runner chain per platform — selection is BY PLATFORM first, probes
   * second: a platform's chain is probed in preference order only when it has
-@@ -633,13 +668,15 @@ export class LocalSandboxProvider extends SandboxProvider {
+@@ -633,13 +656,15 @@ export class LocalSandboxProvider extends SandboxProvider {
     * Pin the source loader and TypeScript paths to this installation, independently
     * of target cwd or environment overrides.
     * The prefix stays `[node, runner, ...]` — a future native-exe runner keeps
@@ -2633,6 +3179,19 @@ index 93226441f55..ac53c3eb97c 100644
  
      for (const [args, message] of [
        [{ command: 'Write-Output ok', sandbox_permissions: 'workspace-write' }, 'sandbox_permissions requires a justification'],
+diff --git a/packages/skill/skill-office/src/index.ts b/packages/skill/skill-office/src/index.ts
+index 9bdd18cb202..05c3b9fd8a4 100644
+--- a/packages/skill/skill-office/src/index.ts
++++ b/packages/skill/skill-office/src/index.ts
+@@ -18,7 +18,7 @@ export type PythonEnvironment = 'workspace-dependencies' | 'user'
+ 
+ const PYTHON_ENVIRONMENT_SECTIONS: Readonly<Record<PythonEnvironment, string>> = {
+   'workspace-dependencies': 'Follow an explicit user or applicable AGENTS.md requirement for a Python environment. Otherwise call `load_workspace_dependencies` and run scripts with its Python executable and bundled libraries. Do not install packages or search for a system Python for the default workflow. If the tool is unavailable, use an already configured environment and report a missing dependency only when it prevents the requested operation.',
+-  user: 'Follow an explicit user or applicable AGENTS.md requirement for a Python environment. Otherwise use the project\'s or user\'s existing Python, such as `python3` or `python` on PATH. Before the first script, check that this Python can import the libraries the workflow needs. If Python or a library is missing, tell the user which packages to install; do not install packages into a global environment without the user\'s agreement.',
++  user: 'Follow an explicit user or applicable AGENTS.md requirement for a Python environment. Otherwise use the system `python` on PATH (no bundled runtime or Python is provided). Office workflows require these Python packages: openpyxl, python-docx, python-pptx, Pillow, lxml, XlsxWriter, pypdf, numpy and pandas; install them with `python -m pip install openpyxl python-docx python-pptx Pillow lxml XlsxWriter pypdf numpy pandas`. If `python` is missing or a script fails with ModuleNotFoundError, report the missing interpreter or package names and the exact install command to the user; do not install packages into a global environment without the user\'s agreement and do not probe alternative environments.',
+ }
+ 
+ /** Office skill resources and Python environment. */
 diff --git a/packages/spill/spill-local/README.i18n.yaml b/packages/spill/spill-local/README.i18n.yaml
 index 8a20b9663f5..d1d62c0893a 100644
 --- a/packages/spill/spill-local/README.i18n.yaml
@@ -3013,6 +3572,344 @@ index 590486d0e5b..8850dea0408 100644
    it('abbreviates only descendants of a POSIX home', () => {
      expect(abbreviateHomePath('/Users/u', '/Users/u')).toBe('~')
      expect(abbreviateHomePath('/Users/u/', '/Users/u')).toBe('~')
+diff --git a/snapshots/sdk/desktop-ptc-context-scoped/system-prompt.expected.md b/snapshots/sdk/desktop-ptc-context-scoped/system-prompt.expected.md
+index 7879de9cba5..54a9b3f2de0 100644
+--- a/snapshots/sdk/desktop-ptc-context-scoped/system-prompt.expected.md
++++ b/snapshots/sdk/desktop-ptc-context-scoped/system-prompt.expected.md
+@@ -2,7 +2,7 @@ You are an AI agent powered by DeepSeek Harness.
+ 
+ You are a coding agent powered by the deepseek-v4-flash model.
+ 
+-`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program.
++`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program. Public static HTTP/JSON can be fetched directly inside `run_code` with the built-in `fetch`; no subprocess is needed.
+ 
+ Tokens prefixed with @ are paths the user explicitly referenced. Relative paths resolve from the workspace root; absolute paths identify files or directories on the host. A trailing slash marks a directory: list it when its contents matter. Anything else is a file: use the read tool when its contents are needed, and do not claim to have inspected it before reading. @"..." quotes a path containing spaces.
+ 
+diff --git a/snapshots/sdk/desktop-ptc-context/system-prompt.expected.md b/snapshots/sdk/desktop-ptc-context/system-prompt.expected.md
+index 95781554648..27cd43967d5 100644
+--- a/snapshots/sdk/desktop-ptc-context/system-prompt.expected.md
++++ b/snapshots/sdk/desktop-ptc-context/system-prompt.expected.md
+@@ -2,7 +2,7 @@ You are an AI agent powered by DeepSeek Harness.
+ 
+ You are a coding agent powered by the deepseek-v4-flash model.
+ 
+-`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program.
++`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program. Public static HTTP/JSON can be fetched directly inside `run_code` with the built-in `fetch`; no subprocess is needed.
+ 
+ Tokens prefixed with @ are paths the user explicitly referenced. Relative paths resolve from the workspace root; absolute paths identify files or directories on the host. A trailing slash marks a directory: list it when its contents matter. Anything else is a file: use the read tool when its contents are needed, and do not claim to have inspected it before reading. @"..." quotes a path containing spaces.
+ 
+diff --git a/snapshots/sdk/tool-error-details-scoped/system-prompt.expected.md b/snapshots/sdk/tool-error-details-scoped/system-prompt.expected.md
+index c06a2d2e7b7..f2885689e30 100644
+--- a/snapshots/sdk/tool-error-details-scoped/system-prompt.expected.md
++++ b/snapshots/sdk/tool-error-details-scoped/system-prompt.expected.md
+@@ -34,7 +34,7 @@ Bash, formatters, code generators, and scripts can overwrite concurrent edits wi
+ 
+ <!-- system/message change 1 -->
+ 
+-`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program.
++`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program. Public static HTTP/JSON can be fetched directly inside `run_code` with the built-in `fetch`; no subprocess is needed.
+ 
+ ## Writing code for run_code
+ 
+diff --git a/snapshots/sdk/tool-error-details/system-prompt.expected.md b/snapshots/sdk/tool-error-details/system-prompt.expected.md
+index 21d5b6cf7ed..78e8dd8900c 100644
+--- a/snapshots/sdk/tool-error-details/system-prompt.expected.md
++++ b/snapshots/sdk/tool-error-details/system-prompt.expected.md
+@@ -34,7 +34,7 @@ Bash, formatters, code generators, and scripts can overwrite concurrent edits wi
+ 
+ <!-- system/message change 1 -->
+ 
+-`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program.
++`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program. Public static HTTP/JSON can be fetched directly inside `run_code` with the built-in `fetch`; no subprocess is needed.
+ 
+ ## Writing code for run_code
+ 
+diff --git a/snapshots/session/advanced-toolchain-scoped/system-prompt.expected.md b/snapshots/session/advanced-toolchain-scoped/system-prompt.expected.md
+index f7dfbc621ff..4cdc04d9eee 100644
+--- a/snapshots/session/advanced-toolchain-scoped/system-prompt.expected.md
++++ b/snapshots/session/advanced-toolchain-scoped/system-prompt.expected.md
+@@ -34,7 +34,7 @@ Bash, formatters, code generators, and scripts can overwrite concurrent edits wi
+ 
+ <!-- system/message change 1 -->
+ 
+-`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program.
++`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program. Public static HTTP/JSON can be fetched directly inside `run_code` with the built-in `fetch`; no subprocess is needed.
+ 
+ ## Writing code for run_code
+ 
+diff --git a/snapshots/session/advanced-toolchain/system-prompt.expected.md b/snapshots/session/advanced-toolchain/system-prompt.expected.md
+index 05edbe63722..8241c5504e0 100644
+--- a/snapshots/session/advanced-toolchain/system-prompt.expected.md
++++ b/snapshots/session/advanced-toolchain/system-prompt.expected.md
+@@ -34,7 +34,7 @@ Bash, formatters, code generators, and scripts can overwrite concurrent edits wi
+ 
+ <!-- system/message change 1 -->
+ 
+-`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program.
++`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program. Public static HTTP/JSON can be fetched directly inside `run_code` with the built-in `fetch`; no subprocess is needed.
+ 
+ ## Writing code for run_code
+ 
+diff --git a/snapshots/session/both-mode-turn-scoped/system-prompt.expected.md b/snapshots/session/both-mode-turn-scoped/system-prompt.expected.md
+index 7aafda5eb00..3ed8f2417e8 100644
+--- a/snapshots/session/both-mode-turn-scoped/system-prompt.expected.md
++++ b/snapshots/session/both-mode-turn-scoped/system-prompt.expected.md
+@@ -4,7 +4,7 @@ You are a coding assistant powered by the deepseek-v4-flash model.
+ 
+ Verify your work by running the code or tests. Keep answers brief and factual.
+ 
+-`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program.
++`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program. Public static HTTP/JSON can be fetched directly inside `run_code` with the built-in `fetch`; no subprocess is needed.
+ 
+ Check the [exit code: N] marker on every bash result; investigate failures before moving on.
+ 
+diff --git a/snapshots/session/both-mode-turn/system-prompt.expected.md b/snapshots/session/both-mode-turn/system-prompt.expected.md
+index 281cf5d4c54..278b5a78bad 100644
+--- a/snapshots/session/both-mode-turn/system-prompt.expected.md
++++ b/snapshots/session/both-mode-turn/system-prompt.expected.md
+@@ -4,7 +4,7 @@ You are a coding assistant powered by the deepseek-v4-flash model.
+ 
+ Verify your work by running the code or tests. Keep answers brief and factual.
+ 
+-`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program.
++`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program. Public static HTTP/JSON can be fetched directly inside `run_code` with the built-in `fetch`; no subprocess is needed.
+ 
+ Check the [exit code: N] marker on every bash result; investigate failures before moving on.
+ 
+diff --git a/snapshots/session/computer-use-cua-driver-mcp-ptc-scoped/system-prompt.expected.md b/snapshots/session/computer-use-cua-driver-mcp-ptc-scoped/system-prompt.expected.md
+index 554d97ab179..58f44015efe 100644
+--- a/snapshots/session/computer-use-cua-driver-mcp-ptc-scoped/system-prompt.expected.md
++++ b/snapshots/session/computer-use-cua-driver-mcp-ptc-scoped/system-prompt.expected.md
+@@ -4,7 +4,7 @@ You are a coding assistant powered by the deepseek-v4-flash-vision-exp model. Yo
+ 
+ Verify your work by running the code or tests. Keep answers brief and factual.
+ 
+-`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program.
++`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program. Public static HTTP/JSON can be fetched directly inside `run_code` with the built-in `fetch`; no subprocess is needed.
+ 
+ Check the [exit code: N] marker on every bash result; investigate failures before moving on.
+ 
+diff --git a/snapshots/session/computer-use-cua-driver-mcp-ptc/system-prompt.expected.md b/snapshots/session/computer-use-cua-driver-mcp-ptc/system-prompt.expected.md
+index a36ddf12305..9f52911be9a 100644
+--- a/snapshots/session/computer-use-cua-driver-mcp-ptc/system-prompt.expected.md
++++ b/snapshots/session/computer-use-cua-driver-mcp-ptc/system-prompt.expected.md
+@@ -4,7 +4,7 @@ You are a coding assistant powered by the deepseek-v4-flash-vision-exp model. Yo
+ 
+ Verify your work by running the code or tests. Keep answers brief and factual.
+ 
+-`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program.
++`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program. Public static HTTP/JSON can be fetched directly inside `run_code` with the built-in `fetch`; no subprocess is needed.
+ 
+ Check the [exit code: N] marker on every bash result; investigate failures before moving on.
+ 
+diff --git a/snapshots/session/cua-ptc-scoped/system-prompt.expected.md b/snapshots/session/cua-ptc-scoped/system-prompt.expected.md
+index def9f9cf95d..d8dccad6443 100644
+--- a/snapshots/session/cua-ptc-scoped/system-prompt.expected.md
++++ b/snapshots/session/cua-ptc-scoped/system-prompt.expected.md
+@@ -4,7 +4,7 @@ You are a coding assistant powered by the deepseek-v4-flash-vision-exp model.
+ 
+ Verify your work by running the code or tests. Keep answers brief and factual.
+ 
+-`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program.
++`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program. Public static HTTP/JSON can be fetched directly inside `run_code` with the built-in `fetch`; no subprocess is needed.
+ 
+ Check the [exit code: N] marker on every bash result; investigate failures before moving on.
+ 
+diff --git a/snapshots/session/cua-ptc/system-prompt.expected.md b/snapshots/session/cua-ptc/system-prompt.expected.md
+index da49d003aa9..ea314b06f27 100644
+--- a/snapshots/session/cua-ptc/system-prompt.expected.md
++++ b/snapshots/session/cua-ptc/system-prompt.expected.md
+@@ -4,7 +4,7 @@ You are a coding assistant powered by the deepseek-v4-flash-vision-exp model.
+ 
+ Verify your work by running the code or tests. Keep answers brief and factual.
+ 
+-`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program.
++`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program. Public static HTTP/JSON can be fetched directly inside `run_code` with the built-in `fetch`; no subprocess is needed.
+ 
+ Check the [exit code: N] marker on every bash result; investigate failures before moving on.
+ 
+diff --git a/snapshots/session/cua-run-code-ptc-scoped/system-prompt.expected.md b/snapshots/session/cua-run-code-ptc-scoped/system-prompt.expected.md
+index d80457c4969..19efa517aa7 100644
+--- a/snapshots/session/cua-run-code-ptc-scoped/system-prompt.expected.md
++++ b/snapshots/session/cua-run-code-ptc-scoped/system-prompt.expected.md
+@@ -4,7 +4,7 @@ You are a coding assistant powered by the deepseek-v4-flash model.
+ 
+ Verify your work by running the code or tests. Keep answers brief and factual.
+ 
+-`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program.
++`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program. Public static HTTP/JSON can be fetched directly inside `run_code` with the built-in `fetch`; no subprocess is needed.
+ 
+ Check the [exit code: N] marker on every bash result; investigate failures before moving on.
+ 
+diff --git a/snapshots/session/cua-run-code-ptc/system-prompt.expected.md b/snapshots/session/cua-run-code-ptc/system-prompt.expected.md
+index edb36c4c20c..97b65954e65 100644
+--- a/snapshots/session/cua-run-code-ptc/system-prompt.expected.md
++++ b/snapshots/session/cua-run-code-ptc/system-prompt.expected.md
+@@ -4,7 +4,7 @@ You are a coding assistant powered by the deepseek-v4-flash model.
+ 
+ Verify your work by running the code or tests. Keep answers brief and factual.
+ 
+-`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program.
++`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program. Public static HTTP/JSON can be fetched directly inside `run_code` with the built-in `fetch`; no subprocess is needed.
+ 
+ Check the [exit code: N] marker on every bash result; investigate failures before moving on.
+ 
+diff --git a/snapshots/session/mcp-resources-ptc-scoped/system-prompt.expected.md b/snapshots/session/mcp-resources-ptc-scoped/system-prompt.expected.md
+index 78b713c980c..e0365d7d4db 100644
+--- a/snapshots/session/mcp-resources-ptc-scoped/system-prompt.expected.md
++++ b/snapshots/session/mcp-resources-ptc-scoped/system-prompt.expected.md
+@@ -4,7 +4,7 @@ You are a coding assistant powered by the deepseek-v4-flash model. Your bash too
+ 
+ Verify your work by running the code or tests. Keep answers brief and factual.
+ 
+-`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program.
++`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program. Public static HTTP/JSON can be fetched directly inside `run_code` with the built-in `fetch`; no subprocess is needed.
+ 
+ Check the [exit code: N] marker on every bash result; investigate failures before moving on.
+ 
+diff --git a/snapshots/session/mcp-resources-ptc/system-prompt.expected.md b/snapshots/session/mcp-resources-ptc/system-prompt.expected.md
+index 89d4b2a876c..c81a0f77a9f 100644
+--- a/snapshots/session/mcp-resources-ptc/system-prompt.expected.md
++++ b/snapshots/session/mcp-resources-ptc/system-prompt.expected.md
+@@ -4,7 +4,7 @@ You are a coding assistant powered by the deepseek-v4-flash model. Your bash too
+ 
+ Verify your work by running the code or tests. Keep answers brief and factual.
+ 
+-`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program.
++`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program. Public static HTTP/JSON can be fetched directly inside `run_code` with the built-in `fetch`; no subprocess is needed.
+ 
+ Check the [exit code: N] marker on every bash result; investigate failures before moving on.
+ 
+diff --git a/snapshots/session/office-progressive-ptc-scoped/system-prompt.expected.md b/snapshots/session/office-progressive-ptc-scoped/system-prompt.expected.md
+index fd3eb502d3c..2ea6dff4a9b 100644
+--- a/snapshots/session/office-progressive-ptc-scoped/system-prompt.expected.md
++++ b/snapshots/session/office-progressive-ptc-scoped/system-prompt.expected.md
+@@ -4,7 +4,7 @@ You are a coding assistant powered by the deepseek-v4-flash model. Your bash too
+ 
+ Verify your work by running the code or tests. Keep answers brief and factual.
+ 
+-`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program.
++`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program. Public static HTTP/JSON can be fetched directly inside `run_code` with the built-in `fetch`; no subprocess is needed.
+ 
+ Use the read tool — not shell commands like cat, sed, head, or tail — to inspect text files. Use offset and limit to read a line range or continue a large file.
+ 
+diff --git a/snapshots/session/office-progressive-ptc/system-prompt.expected.md b/snapshots/session/office-progressive-ptc/system-prompt.expected.md
+index 182f235b8db..89bac297bd1 100644
+--- a/snapshots/session/office-progressive-ptc/system-prompt.expected.md
++++ b/snapshots/session/office-progressive-ptc/system-prompt.expected.md
+@@ -4,7 +4,7 @@ You are a coding assistant powered by the deepseek-v4-flash model. Your bash too
+ 
+ Verify your work by running the code or tests. Keep answers brief and factual.
+ 
+-`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program.
++`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program. Public static HTTP/JSON can be fetched directly inside `run_code` with the built-in `fetch`; no subprocess is needed.
+ 
+ Use the read tool — not shell commands like cat, sed, head, or tail — to inspect text files. Use offset and limit to read a line range or continue a large file.
+ 
+diff --git a/snapshots/session/ptc-persistent/system-prompt.expected.md b/snapshots/session/ptc-persistent/system-prompt.expected.md
+index bd4c1cdf2ac..44a9c7ad71b 100644
+--- a/snapshots/session/ptc-persistent/system-prompt.expected.md
++++ b/snapshots/session/ptc-persistent/system-prompt.expected.md
+@@ -4,7 +4,7 @@ You are a coding assistant powered by the deepseek-v4-flash model.
+ 
+ Verify your work by running the code or tests. Keep answers brief and factual.
+ 
+-`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program.
++`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program. Public static HTTP/JSON can be fetched directly inside `run_code` with the built-in `fetch`; no subprocess is needed.
+ 
+ Check the [exit code: N] marker on every bash result; investigate failures before moving on.
+ 
+diff --git a/snapshots/session/ptc-policy-change/system-prompt.expected.md b/snapshots/session/ptc-policy-change/system-prompt.expected.md
+index ff537e844be..84866e5a70d 100644
+--- a/snapshots/session/ptc-policy-change/system-prompt.expected.md
++++ b/snapshots/session/ptc-policy-change/system-prompt.expected.md
+@@ -4,7 +4,7 @@ You are a coding assistant powered by the deepseek-v4-flash model.
+ 
+ Verify your work by running the code or tests. Keep answers brief and factual.
+ 
+-`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program.
++`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program. Public static HTTP/JSON can be fetched directly inside `run_code` with the built-in `fetch`; no subprocess is needed.
+ 
+ Check the [exit code: N] marker on every bash result; investigate failures before moving on.
+ 
+diff --git a/snapshots/session/ptc-read-image-scoped/system-prompt.expected.md b/snapshots/session/ptc-read-image-scoped/system-prompt.expected.md
+index 03a264f6eaf..b529736017a 100644
+--- a/snapshots/session/ptc-read-image-scoped/system-prompt.expected.md
++++ b/snapshots/session/ptc-read-image-scoped/system-prompt.expected.md
+@@ -4,7 +4,7 @@ You are a coding assistant powered by the deepseek-v4-flash-vision-exp model.
+ 
+ Verify your work by running the code or tests. Keep answers brief and factual.
+ 
+-`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program.
++`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program. Public static HTTP/JSON can be fetched directly inside `run_code` with the built-in `fetch`; no subprocess is needed.
+ 
+ Check the [exit code: N] marker on every bash result; investigate failures before moving on.
+ 
+diff --git a/snapshots/session/ptc-read-image/system-prompt.expected.md b/snapshots/session/ptc-read-image/system-prompt.expected.md
+index cdef83f07eb..0227eae4bd1 100644
+--- a/snapshots/session/ptc-read-image/system-prompt.expected.md
++++ b/snapshots/session/ptc-read-image/system-prompt.expected.md
+@@ -4,7 +4,7 @@ You are a coding assistant powered by the deepseek-v4-flash-vision-exp model.
+ 
+ Verify your work by running the code or tests. Keep answers brief and factual.
+ 
+-`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program.
++`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program. Public static HTTP/JSON can be fetched directly inside `run_code` with the built-in `fetch`; no subprocess is needed.
+ 
+ Check the [exit code: N] marker on every bash result; investigate failures before moving on.
+ 
+diff --git a/snapshots/session/ptc-scoped-repl/system-prompt.expected.md b/snapshots/session/ptc-scoped-repl/system-prompt.expected.md
+index 721b041c368..44d8edbe5a5 100644
+--- a/snapshots/session/ptc-scoped-repl/system-prompt.expected.md
++++ b/snapshots/session/ptc-scoped-repl/system-prompt.expected.md
+@@ -4,7 +4,7 @@ You are a coding assistant powered by the deepseek-flash model.
+ 
+ Verify your work by running the code or tests. Keep answers brief and factual.
+ 
+-`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program.
++`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program. Public static HTTP/JSON can be fetched directly inside `run_code` with the built-in `fetch`; no subprocess is needed.
+ 
+ Check the [exit code: N] marker on every bash result; investigate failures before moving on.
+ 
+diff --git a/snapshots/session/ptc-script-retained/system-prompt.expected.md b/snapshots/session/ptc-script-retained/system-prompt.expected.md
+index 24a642e6c76..a30a9ec28a1 100644
+--- a/snapshots/session/ptc-script-retained/system-prompt.expected.md
++++ b/snapshots/session/ptc-script-retained/system-prompt.expected.md
+@@ -4,7 +4,7 @@ You are a coding assistant powered by the deepseek-v4-flash model.
+ 
+ Verify your work by running the code or tests. Keep answers brief and factual.
+ 
+-`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program.
++`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program. Public static HTTP/JSON can be fetched directly inside `run_code` with the built-in `fetch`; no subprocess is needed.
+ 
+ Check the [exit code: N] marker on every bash result; investigate failures before moving on.
+ 
+diff --git a/snapshots/session/ptc-turn/system-prompt.expected.md b/snapshots/session/ptc-turn/system-prompt.expected.md
+index 72e3ea40411..b87183e79d7 100644
+--- a/snapshots/session/ptc-turn/system-prompt.expected.md
++++ b/snapshots/session/ptc-turn/system-prompt.expected.md
+@@ -4,7 +4,7 @@ You are a coding assistant powered by the deepseek-v4-flash model.
+ 
+ Verify your work by running the code or tests. Keep answers brief and factual.
+ 
+-`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program.
++`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program. Public static HTTP/JSON can be fetched directly inside `run_code` with the built-in `fetch`; no subprocess is needed.
+ 
+ Check the [exit code: N] marker on every bash result; investigate failures before moving on.
+ 
+diff --git a/snapshots/session/ptc-worktree/system-prompt.expected.md b/snapshots/session/ptc-worktree/system-prompt.expected.md
+index 0430c5ed713..9b0ebf89f15 100644
+--- a/snapshots/session/ptc-worktree/system-prompt.expected.md
++++ b/snapshots/session/ptc-worktree/system-prompt.expected.md
+@@ -4,7 +4,7 @@ You are a coding assistant powered by the deepseek-v4-flash model.
+ 
+ Verify your work by running the code or tests. Keep answers brief and factual.
+ 
+-`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program.
++`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program. Public static HTTP/JSON can be fetched directly inside `run_code` with the built-in `fetch`; no subprocess is needed.
+ 
+ Check the [exit code: N] marker on every bash result; investigate failures before moving on.
+ 
 diff --git a/snapshots/session/pwsh-tool-turn/tool-schemas.expected.json b/snapshots/session/pwsh-tool-turn/tool-schemas.expected.json
 index 594e7cccfc9..53e959b0bfa 100644
 --- a/snapshots/session/pwsh-tool-turn/tool-schemas.expected.json
@@ -3061,3 +3958,55 @@ index 594e7cccfc9..53e959b0bfa 100644
            }
          },
          "required": [
+diff --git a/snapshots/web/official-subagent-bundle/system-prompt.expected.md b/snapshots/web/official-subagent-bundle/system-prompt.expected.md
+index 296a14a2d0d..c5328906702 100644
+--- a/snapshots/web/official-subagent-bundle/system-prompt.expected.md
++++ b/snapshots/web/official-subagent-bundle/system-prompt.expected.md
+@@ -2,7 +2,7 @@ You are an AI agent powered by DeepSeek Harness.
+ 
+ You are a coding agent powered by the deepseek-v4-flash model.
+ 
+-`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program.
++`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program. Public static HTTP/JSON can be fetched directly inside `run_code` with the built-in `fetch`; no subprocess is needed.
+ 
+ Tokens prefixed with @ are paths the user explicitly referenced. Relative paths resolve from the workspace root; absolute paths identify files or directories on the host. A trailing slash marks a directory: list it when its contents matter. Anything else is a file: use the read tool when its contents are needed, and do not claim to have inspected it before reading. @"..." quotes a path containing spaces.
+ 
+diff --git a/snapshots/web/optional-string-editor/system-prompt.expected.md b/snapshots/web/optional-string-editor/system-prompt.expected.md
+index bbea5cf4e2f..8c39038d9b2 100644
+--- a/snapshots/web/optional-string-editor/system-prompt.expected.md
++++ b/snapshots/web/optional-string-editor/system-prompt.expected.md
+@@ -2,7 +2,7 @@ You are an AI agent powered by DeepSeek Harness.
+ 
+ You are a coding agent powered by the deepseek-v4-flash model.
+ 
+-`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program.
++`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program. Public static HTTP/JSON can be fetched directly inside `run_code` with the built-in `fetch`; no subprocess is needed.
+ 
+ Tokens prefixed with @ are paths the user explicitly referenced. Relative paths resolve from the workspace root; absolute paths identify files or directories on the host. A trailing slash marks a directory: list it when its contents matter. Anything else is a file: use the read tool when its contents are needed, and do not claim to have inspected it before reading. @"..." quotes a path containing spaces.
+ 
+diff --git a/snapshots/web/ptc-round-scoped/system-prompt.expected.md b/snapshots/web/ptc-round-scoped/system-prompt.expected.md
+index 67eba2dfa76..0e1dd91d9ee 100644
+--- a/snapshots/web/ptc-round-scoped/system-prompt.expected.md
++++ b/snapshots/web/ptc-round-scoped/system-prompt.expected.md
+@@ -2,7 +2,7 @@ You are an AI agent powered by DeepSeek Harness.
+ 
+ You are a coding agent powered by the deepseek-v4-flash model.
+ 
+-`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program.
++`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program. Public static HTTP/JSON can be fetched directly inside `run_code` with the built-in `fetch`; no subprocess is needed.
+ 
+ Tokens prefixed with @ are paths the user explicitly referenced. Relative paths resolve from the workspace root; absolute paths identify files or directories on the host. A trailing slash marks a directory: list it when its contents matter. Anything else is a file: use the read tool when its contents are needed, and do not claim to have inspected it before reading. @"..." quotes a path containing spaces.
+ 
+diff --git a/snapshots/web/ptc-round/system-prompt.expected.md b/snapshots/web/ptc-round/system-prompt.expected.md
+index df79303de60..57340728275 100644
+--- a/snapshots/web/ptc-round/system-prompt.expected.md
++++ b/snapshots/web/ptc-round/system-prompt.expected.md
+@@ -2,7 +2,7 @@ You are an AI agent powered by DeepSeek Harness.
+ 
+ You are a coding agent powered by the deepseek-v4-flash model.
+ 
+-`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program.
++`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program. Public static HTTP/JSON can be fetched directly inside `run_code` with the built-in `fetch`; no subprocess is needed.
+ 
+ Tokens prefixed with @ are paths the user explicitly referenced. Relative paths resolve from the workspace root; absolute paths identify files or directories on the host. A trailing slash marks a directory: list it when its contents matter. Anything else is a file: use the read tool when its contents are needed, and do not claim to have inspected it before reading. @"..." quotes a path containing spaces.
+ 

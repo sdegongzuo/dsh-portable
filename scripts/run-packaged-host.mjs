@@ -6,11 +6,10 @@
  * Electron 壳里对应 `apps/desktop/src/host-process.ts` 的 spawn。自检必须走同一条路，
  * 再 import 那个已删除的函数只会得到 `is not a function`。
  *
- * **argv 契约**（0.1.7-alpha.2 的 `apps/desktop-host/src/index.ts:21-38`，子进程视角）：
- * `[1]=entry`、`[2]=runtimeDir`、`[3]=projectDir`、`[4]=primaryRuntime`，
- * `[5]=pnpm 入口文件`、`[6]=nodeBin 目录`。末两项**成对**：宿主写的是
- * `...(process.argv[5] === undefined ? {} : { packageManager: { command: process.execPath,
- * args: ['--expose-internals', process.argv[5]], …PATH: argv[6] + delimiter + PATH } })`。
+ * **argv 契约**（子进程视角）：
+ * `[1]=entry`、`[2]=runtimeDir`、`[3]=projectDir`、`[4]=primaryRuntime`。
+ * 便携版不再携带 primary runtime，`[4]` 显式传空串，且不再传旧的 `[5]/[6]` pnpm/nodeBin；
+ * 宿主据此禁用随包依赖工具，plugin-manager 直接使用系统 PATH 上的 pnpm。
  *
  * ⚠️ 0.1.7 之前 `[5]` 是 `profileResolution`（`'runtime'`），这个概念上游 0.1.7 已整删
  * （`grep profileResolution --include=*.ts packages/ apps/ | grep -v /lib/` 零命中）。
@@ -19,7 +18,7 @@
  * （`packages/boot/plugin-manager/src/index.ts:287` 的
  * `...this.profile.packageManager ?? { command: this.pnpmCommand }`），
  * 装插件时会去跑 `node --expose-internals runtime`。传个错的值比不传更糟 ——
- * 不传（`undefined`）至少会退回 `pnpmCommand`。
+ * 不传（`undefined`）至少会退回 `pnpmCommand`（系统 pnpm）。
  */
 import { spawn, spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
@@ -151,7 +150,7 @@ export function assertHostPortFree(options = {}) {
  * @param {boolean} [options.skipPortCheck] 调用方自己已经等过端口释放时跳过预检。
  * @returns {{ ready: Promise<{ url: string, injections?: unknown }>, stop: () => Promise<void> }}
  *
- * pnpm 入口 / nodeBin 由本函数按打包布局自动探测（存在才成对传），调用方无需关心。
+ * 便携版不携带 primary runtime；primaryRuntime 默认为空串，插件管理直接使用系统 pnpm。
  */
 export function startPackagedDesktopHost(options) {
   // 先过端口：这是「包看着好好的但插件就是不上来」的头号真凶，且在同步阶段就能诊断完，
@@ -160,21 +159,10 @@ export function startPackagedDesktopHost(options) {
   const node = options.node ?? process.execPath
   const runtimeDir = options.runtimeDir
   const profileDir = options.profileDir
-  const primaryRuntime = options.primaryRuntime
-    ?? join(runtimeDir, '..', 'runtime', 'primary-runtime')
+  const primaryRuntime = options.primaryRuntime ?? ''
   const entry = join(runtimeDir, 'node_modules', '@deepseek-ai', 'dsh-desktop-host', 'lib', 'index.js')
   if (!existsSync(entry)) throw new Error(`找不到 desktop-host 入口：${entry}`)
 
-  // 打包布局：runtimeDir 就是 `resources/dsh`，所以 `runtimeDir/..` 即 `resources`。
-  // 与 `primaryRuntime` 的默认值同源（`resources/runtime/primary-runtime`）。
-  const resources = join(runtimeDir, '..')
-  // alpha.2 起上游把 pnpm 实体挪到 primary-runtime 的 dependencies 下（main.ts 与其 spec 同步改了）；
-  // 旧位置 runtime/pnpm/bin 在新布局里不存在，探测会落空 → packageManager 成对不传 → 宿主走兜底。
-  const pnpm = join(resources, 'runtime', 'primary-runtime', 'dependencies', 'pnpm', 'bin', 'pnpm.mjs')
-  const nodeBin = join(resources, 'runtime', 'bin')
-  // 成对传，缺一不传：宿主只看 `argv[5] === undefined` 决定要不要建 packageManager 对象，
-  // 给半个反而会造出「paths 是空串的 pnpm」。
-  const packageManager = existsSync(pnpm) ? [pnpm, nodeBin] : []
 
   // 真桌面壳在 spawn 宿主时注入 `DSH_CLIENT_VERSION`（`apps/desktop/src/main.ts:618`，值来自
   // 构建期固化的客户端版本，与随包 dsh 版本同源）。自检不注入时，web-app 的
@@ -192,7 +180,6 @@ export function startPackagedDesktopHost(options) {
     runtimeDir,
     profileDir,
     primaryRuntime,
-    ...packageManager,
   ], {
     cwd: profileDir,
     env: {

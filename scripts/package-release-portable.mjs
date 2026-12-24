@@ -80,6 +80,9 @@ try {
   // 复制之前过滤运行时日志，不复制后删除；不读取任何用户 home。
   const copyPlan = planSlimAppCopy(app)
   cpSync(app, join(stage, 'app'), { recursive: true, filter: path => path !== join(app, 'debug.log') && copyPlan.filter(path) })
+  for (const rel of ['resources/runtime/primary-runtime', 'resources/runtime/pnpm']) {
+    if (existsSync(join(stage, 'app', rel))) throw Error(`发布包暂存目录仍残留 ${rel}，拒绝打包`)
+  }
   if (receipt !== undefined) verifyDesktopBuildIdentity(join(stage, 'app'), receipt)
   console.log(`只读核验后复制：排除${copyPlan.excluded.length}项、${copyPlan.skippedBytes}字节；输入和暂存均不执行删除`)
   const vendor = JSON.parse(readFileSync(join(ROOT, 'vendor/plugins/manifest.json'), 'utf8'))

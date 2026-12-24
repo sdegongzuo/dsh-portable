@@ -1,6 +1,35 @@
 # dsh-webops-plugin 独立插件包 · 安装说明
 
-便携包装配在本仓，下载仍在插件仓 Release。便携版 = **已经编译好的插件目录**。解压即可用，不需要 Node 工具链，也不需要 DeepSeek Harness 的源码 checkout。
+便携包装配在本仓，下载仍在插件仓 Release。便携版 = **已经编译好的插件目录**。不需要 DeepSeek Harness 的源码 checkout，但便携版**不再内置运行时**，解压前必须先按下面「零、系统环境前置要求」装好系统的 Node.js、Python 与 pnpm。
+
+## 零、系统环境前置要求（重要）
+
+本便携版不再随包携带 Node.js、Python、pnpm（也不再携带约 256–269 MB 的 `primary-runtime` 载荷），直接使用目标机器上的系统命令。目标机器必须先满足：
+
+| 组件 | 要求 | 用途 |
+|---|---|---|
+| Node.js | `node` 在 `PATH` 中（建议当前 LTS 或更新版本） | 桌面宿主、`run_code`/PTC、受限沙箱 runner、命令管理 |
+| Python 3 | `python` 在 `PATH` 中（Windows 上即 `python.exe`） | Office 技能、文档处理脚本 |
+| pnpm | `pnpm` 在 `PATH` 中（Windows 上 `pnpm.cmd` 可用即可） | 插件安装/更新与 profile 依赖管理 |
+
+Office 工作流还要求系统 Python 已安装以下包：
+
+```bat
+python -m pip install openpyxl python-docx python-pptx Pillow lxml XlsxWriter pypdf numpy pandas
+```
+
+可以先用下面命令自检系统和 Python 包：
+
+```bat
+node --version
+pnpm --version
+python --version
+python -c "import openpyxl, docx, pptx, PIL, lxml, xlsxwriter, pypdf, numpy, pandas; print('ok')"
+```
+
+- 启动器会在正常双击启动前检查 `node`、`python`、`pnpm` 和上述 Python 包；缺项时弹窗列出缺失组件/包和安装命令（设置 `DSH_SKIP_ENV_CHECK=1` 可跳过启动前检查）。缺少 Node/Python/pnpm 或 Python 包时，对应功能会直接失败并提示缺件，而不是再偷偷探测或下载随包环境。
+- 给模型的约定：脚本/命令直接使用系统 `python` / `node` / `pnpm`；普通 HTTP/JSON 任务使用 `run_code` 自带的内置 `fetch`；本包**不提供**随包运行时或依赖探测工具，也没有「随包运行时」这个概念。
+- 取舍：本包不再开箱即用，**不锁定** Node/Python/pnpm 版本；不同机器安装的版本和 Python 包可能不同，升级系统工具或包可能改变行为，排障时请先记录 `node --version`、`python --version`、`pnpm --version` 和 `python -m pip list`。
 
 ## 一、更新已有插件（DSH 本体不变时）
 

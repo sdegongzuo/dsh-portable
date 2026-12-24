@@ -83,14 +83,17 @@ function dirStats(dir) {
 const dsh = join(resources, 'dsh')
 const wrapper = join(dsh, 'node_modules', '@deepseek-ai', 'libreoffice-kit')
 const payload = join(dsh, 'node_modules', '@deepseek-ai', 'libreoffice-kit-win32-x64')
-const python = join(resources, 'runtime', 'primary-runtime', 'dependencies', 'python', 'python.exe')
+const python = process.env.PYTHON ?? 'python'
+const pythonProbe = spawnSync(python, ['--version'], { encoding: 'utf8', timeout: 10_000, windowsHide: true })
+const pythonOk = pythonProbe.status === 0
 const fixture = join(harness, 'apps', 'desktop', 'tests', 'fixtures', 'office-conversion-inputs.py')
 
 say('================ LibreOffice 转换诊断 ================')
 say(`resources  ${resources}`)
 say(`harness    ${harness}`)
-for (const [label, path] of [['kit 包装', wrapper], ['kit 载荷', payload], ['内置 python', python], ['夹具脚本', fixture]]) {
-  say(`  ${label.padEnd(10)} ${existsSync(path) ? '✓' : '✗ 不存在'}  ${path}`)
+for (const [label, path] of [['kit 包装', wrapper], ['kit 载荷', payload], ['系统 python', python], ['夹具脚本', fixture]]) {
+  const status = path === python ? (pythonOk ? '✓ 可用' : '✗ 不可用') : (existsSync(path) ? '✓' : '✗ 不存在')
+  say(`  ${label.padEnd(10)} ${status}  ${path}`)
 }
 if (!existsSync(dsh)) {
   say('resources/dsh 不存在 —— 产物没打出来？后面的检查全部无意义。')
@@ -169,8 +172,8 @@ say(`  NODE_OPTIONS=${JSON.stringify(process.env.NODE_OPTIONS ?? null)}`)
 
 const home = mkdtempSync(join(tmpdir(), 'dsh-diag-office-'))
 say('')
-say(`---- 4. 用内置 python 生成夹具（${home}）----`)
-if (existsSync(python) && existsSync(fixture)) {
+say(`---- 4. 用系统 python 生成夹具（${home}）----`)
+if (pythonOk && existsSync(fixture)) {
   const made = spawnSync(python, ['-I', '-B', fixture, home], { encoding: 'utf8', timeout: 120_000, windowsHide: true })
   say(`  exit=${String(made.status)}`)
   if (made.stdout?.trim()) say(`  stdout ${made.stdout.trim()}`)
@@ -180,7 +183,7 @@ if (existsSync(python) && existsSync(fixture)) {
     say(`  input.${ext}  ${existsSync(file) ? `${statSync(file).size} 字节` : '✗ 没生成'}`)
   }
 } else {
-  say('  跳过：内置 python 或夹具脚本不在')
+  say(pythonOk ? '  跳过：夹具脚本不在' : '  跳过：系统 python 不可用（需在 PATH 上并安装 Office 依赖）')
 }
 
 say('')

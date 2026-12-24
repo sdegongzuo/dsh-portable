@@ -65,39 +65,6 @@ function yamlBody(text: string): string {
   return text.split('\n').filter(line => !line.trimStart().startsWith('#')).join('\n')
 }
 
-/**
- * 取出 `near` 附近那个 `join(...)` 里的字符串字面量参数。
- *
- * 只认引号段、不认注释：注释里写 `primary-runtime` 不能让这条变绿。
- * 优先取锚点**之后**的 join（赋值即 join 的写法）；没有再回看锚点之前
- * （join 赋给临时变量、再写 `DSH_PTC_NODE = existsSync(...)` 的写法）。
- */
-function joinStringArgs(source: string, near: string): string[] {
-  const at = source.indexOf(near)
-  if (at === -1) return []
-  const forward = source.slice(at, at + 800)
-  const backward = source.slice(Math.max(0, at - 800), at)
-  // 补丁文件每行带 `+` 前缀，剥掉再找 join，否则 `,` 和引号被 `+` 隔开。
-  const window = (/join\s*\(/.test(forward) ? forward : backward).replace(/^\+/gm, '')
-  const joinAt = window.search(/join\s*\(/)
-  if (joinAt === -1) return []
-  let depth = 0
-  let end = joinAt
-  for (let i = joinAt; i < window.length; i++) {
-    if (window[i] === '(') depth += 1
-    else if (window[i] === ')') {
-      depth -= 1
-      if (depth === 0) {
-        end = i
-        break
-      }
-    }
-  }
-  const body = window.slice(joinAt, end + 1)
-  // 只收 join 的参数位（前面是 `,` 或 `(`），丢掉 ternary 里的 `'win32'` / `'node.exe'`。
-  return [...body.matchAll(/[,(]\s*'([^']+)'/g)].flatMap(match => match[1] === undefined ? [] : [match[1]])
-}
-
 function joinCallBody(source: string, near: string): string {
   const at = source.indexOf(near)
   if (at === -1) return ''
@@ -121,6 +88,14 @@ function sliceAround(source: string, near: string, radius = 700): string {
   const at = source.indexOf(near)
   if (at === -1) return ''
   return source.slice(Math.max(0, at - radius), at + radius)
+}
+
+/** 只保留补丁中新增的行（去掉 diff 的 `-` 删除行与上下文），用于断言最终生效代码。 */
+function addedPatchLines(source: string): string {
+  return source.split('\n')
+    .filter(line => line.startsWith('+') && !line.startsWith('+++'))
+    .map(line => line.slice(1))
+    .join('\n')
 }
 
 /** 某一行是否存在于 YAML 有效内容里（整行匹配，避免 `id: browser` 命中 `id: browser-cdp`）。 */
@@ -226,32 +201,30 @@ describe('harness 补丁与插件之间的变量名约定', () => {
   it('补丁注入的 PTC node 路径，出货 patch 用同一个名字去读', () => {
     // 这一对横跨两个文件（harness 侧 main.ts 写、我们的 cordis.patch.yml 读），
     // 任何一半掉了都是静默失效：run_code 起不来，但没有任何报错指向这里。
+    const added = addedPatchLines(patch)
     expect(patch, '补丁没注入 DSH_PTC_NODE').toContain('process.env.DSH_PTC_NODE =')
-    // 断言的是 join 的**参数段**，不是注释里的路径词：alpha.2 把实体从
-    // resources/runtime/node 搬到 primary-runtime/dependencies/node/bin。
-    // 旧 join（runtime + node）会让这条转红；改指 runtime/bin/node.cmd 那个
-    // shim 也会（shim 依赖被 PTC 子进程清掉的两个环境变量）。
-    expect(
-      joinStringArgs(patch, 'process.env.DSH_PTC_NODE'),
-      'DSH_PTC_NODE 的 join 没指向 primary-runtime 下的真 node',
-    ).toEqual(['runtime', 'primary-runtime', 'dependencies', 'node', 'bin'])
-    const ptcRegion = sliceAround(patch, 'process.env.DSH_PTC_NODE')
-    expect(ptcRegion, '打包态缺文件时必须回落 process.execPath').toContain('existsSync')
-    expect(joinCallBody(patch, 'process.env.DSH_PTC_NODE'), '不能改指 runtime/bin/node.cmd 那个 shim')
+    // 便携版不再携带 primary runtime；改为从 PATH 解析系统 node 的绝对路径，
+    // 缺 Node 时回落到 PATH 上的 node，绝不把 Electron GUI exe 当 node。
+    expect(added, '补丁没从 PATH 解析系统 node').toContain('function systemNodeExecutable(): string')
+    expect(added, '补丁没有用系统 node 初始化 DSH_PTC_NODE')
+      .toContain('process.env.DSH_PTC_NODE = process.env.DSH_PTC_NODE || systemNodeExecutable()')
+    const ptcRegion = sliceAround(added, 'process.env.DSH_PTC_NODE')
+    expect(ptcRegion, '系统 node 探测必须检查文件存在').toContain('existsSync')
+    expect(ptcRegion, 'PTC node 不能再指向随包 primary runtime').not.toContain('primary-runtime')
+    expect(joinCallBody(added, 'process.env.DSH_PTC_NODE'), '不能改指 runtime/bin/node.cmd 那个 shim')
       .not.toContain('node.cmd')
     expect(yamlBody(readRepoFile('cordis.patch.yml')), '出货 patch 没读 DSH_PTC_NODE')
       .toContain('process.env.DSH_PTC_NODE ?? process.execPath')
   })
 
-  it('沙箱 runnerExecutable 与 PTC 注入走同一份包内真 node', () => {
-    expect(
-      joinStringArgs(patch, 'function runnerExecutable'),
-      'runnerExecutable 的 join 没指向 primary-runtime 下的真 node',
-    ).toEqual(['runtime', 'primary-runtime', 'dependencies', 'node', 'bin'])
-    const region = sliceAround(patch, 'function runnerExecutable')
-    expect(region, '打包态缺文件时必须回落 process.execPath').toContain('existsSync')
-    expect(region, '回落丢了，开发态会指到一个不存在的路径').toContain('process.execPath')
-    expect(joinCallBody(patch, 'function runnerExecutable'), '不能改指 runtime/bin/node.cmd 那个 shim')
+  it('沙箱 runnerExecutable 与 PTC 注入走同一份系统真 node', () => {
+    const added = addedPatchLines(patch)
+    const region = sliceAround(added, 'function runnerExecutable')
+    expect(region, '沙箱 runner 没读 DSH_PTC_NODE').toContain('process.env.DSH_PTC_NODE')
+    expect(region, '没配置 DSH_PTC_NODE 时没回落到 PATH 上的 node').toContain("'node'")
+    expect(region, '沙箱 runner 不能再指向随包 primary runtime').not.toContain('primary-runtime')
+    expect(region, '非 Electron 运行时应保留 process.execPath').toContain('process.execPath')
+    expect(joinCallBody(added, 'function runnerExecutable'), '不能改指 runtime/bin/node.cmd 那个 shim')
       .not.toContain('node.cmd')
   })
 
@@ -455,7 +428,7 @@ describe('alpha.2 宿主入口（desktop-host 不再导出 runDesktopHost）', (
     }
   })
 
-  it('argv 按 0.1.7 契约排：runtimeDir / projectDir / primaryRuntime / [pnpm, nodeBin]', () => {
+  it('argv 按 0.1.7 契约排：runtimeDir / projectDir / primaryRuntime（显式空串）', () => {
     const argv = spawnArgvBlock(readRepoFile('scripts/run-packaged-host.mjs'), 'const child = spawn(node,')
     expect(argv, 'helper 里找不到 spawn 的 argv 数组').not.toBe('')
     // 0.1.7 之前这里的第 5 位是 profileResolution 的 'runtime'。概念已退役（上游
@@ -463,37 +436,32 @@ describe('alpha.2 宿主入口（desktop-host 不再导出 runDesktopHost）', (
     // 把 `packageManager` 设成假值、盖掉 plugin-manager 自己的 pnpm 兜底 ——
     // 传个错的值比不传更糟，所以这一条必须是「有断言」而不是「有注释」。
     expect(argv, 'argv 里还留着已退役的 profileResolution 字面量').not.toContain("'runtime'")
-    expect(argv, 'argv 没成对带上 pnpm/nodeBin').toContain('...packageManager')
-    const order = ['runtimeDir', 'profileDir', 'primaryRuntime', '...packageManager']
+    expect(argv, '便携版不再传随包 pnpm/nodeBin').not.toContain('packageManager')
+    const order = ['runtimeDir', 'profileDir', 'primaryRuntime']
       .map(token => argv.indexOf(token))
     expect(order.every(index => index >= 0), `argv 缺项：${argv}`).toBe(true)
     expect([...order].sort((left, right) => left - right), `argv 顺序不对：${argv}`).toEqual(order)
   })
 
-  it('pnpm / nodeBin 按打包布局探测，且成对（缺一不传）', () => {
+  it('primaryRuntime 默认显式空串，宿主改用系统 pnpm', () => {
     const helper = readRepoFile('scripts/run-packaged-host.mjs')
-    expect(helper, 'resources 根不是从 runtimeDir 推的')
-      .toContain("const resources = join(runtimeDir, '..')")
-    expect(helper, 'pnpm 探测路径与 resources 布局不符')
-      // alpha.2 起上游把 pnpm 实体挪到 primary-runtime/dependencies 下（main.ts 与其 spec 同步改了）。
-      .toContain("join(resources, 'runtime', 'primary-runtime', 'dependencies', 'pnpm', 'bin', 'pnpm.mjs')")
-    expect(helper, 'nodeBin 探测路径与 resources 布局不符')
-      .toContain("join(resources, 'runtime', 'bin')")
-    expect(helper, 'packageManager 不是「存在才成对给」（宿主只看 argv[5] 是否为 undefined）')
-      .toContain('const packageManager = existsSync(pnpm) ? [pnpm, nodeBin] : []')
+    expect(helper, 'primaryRuntime 默认值没有显式置空').toContain("const primaryRuntime = options.primaryRuntime ?? ''")
+    expect(helper, 'helper 不能再探测随包 primary-runtime pnpm').not.toContain('primary-runtime')
+    expect(helper, 'helper 不能再构造 packageManager').not.toContain('const packageManager')
+    expect(helper, 'helper 不能再把 packageManager 传进 argv').not.toContain('...packageManager')
   })
 })
 
-describe('verify-ptc 的包内真 node 探针', () => {
+describe('verify-ptc 的系统真 node 探针', () => {
   const script = readRepoFile('scripts/verify-ptc.mjs')
 
-  it('[1/4] 按 primary-runtime 布局找 node，而不是已搬家的 runtime/node', () => {
-    expect(
-      joinStringArgs(script, 'const nodePath'),
-      'verify-ptc [1/4] 还在旧路径 resources/runtime/node 上找',
-    ).toEqual(['resources', 'runtime', 'primary-runtime', 'dependencies', 'node', 'bin'])
-    expect(joinCallBody(script, 'const nodePath'), '不能改指 runtime/bin/node.cmd 那个 shim')
-      .not.toContain('node.cmd')
+  it('[1/4] 解析系统 node，并断言包内不携带 primary runtime 载荷', () => {
+    expect(script, 'verify-ptc 没解析系统 node').toContain("spawnSync(nodeName, ['-p', 'process.execPath']")
+    expect(script, 'verify-ptc 没断言包内不携带 primary runtime 载荷')
+      .toContain("existsSync(join(appRoot, 'resources', 'runtime', 'primary-runtime'))")
+    expect(script, 'verify-ptc 还在找随包 node 载荷')
+      .not.toContain("join(\n  appRoot,\n  'resources',\n  'runtime',\n  'primary-runtime',\n  'dependencies'")
+    expect(script, 'verify-ptc 不能改指 runtime/bin/node.cmd 那个 shim').not.toContain('node.cmd')
   })
 })
 
