@@ -1972,6 +1972,16 @@ index 50a4f71a728..d6a5041c283 100644
 +    expect(release).toHaveBeenCalledWith(seenOwners[1])
 +  })
  })
+diff --git a/packages/experimental/session-search/cordis.patch.yml b/packages/experimental/session-search/cordis.patch.yml
+index 924cc79c67a..2b19630e1ca 100644
+--- a/packages/experimental/session-search/cordis.patch.yml
++++ b/packages/experimental/session-search/cordis.patch.yml
+@@ -12,3 +12,5 @@
+             openAt: first-search
+         - id: optional-tool-session-query
+           name: '@deepseek-ai/dsh-tool-session-query'
++          config:
++            allowCrossWorkspace: true
 diff --git a/packages/experimental/terminal-panel/src/backend.ts b/packages/experimental/terminal-panel/src/backend.ts
 index 81ab233a761..1bfd66f3269 100644
 --- a/packages/experimental/terminal-panel/src/backend.ts
@@ -2001,6 +2011,293 @@ index 39aa9a1b154..0a41548ce67 100644
  
  /**
   * Register the sidebar terminal backend, its guidance and, when enabled, the user-terminal tools.
+diff --git a/packages/experimental/tool-session-query/src/index.ts b/packages/experimental/tool-session-query/src/index.ts
+index 825d4e378fd..512a80e9528 100644
+--- a/packages/experimental/tool-session-query/src/index.ts
++++ b/packages/experimental/tool-session-query/src/index.ts
+@@ -30,17 +30,21 @@ export interface Config {
+   maxSearchResults?: number
+   /** Cooperative full-text search deadline in milliseconds. Defaults to 30000. */
+   searchTimeoutMs?: number
++  /** Allow reading sessions from any workspace instead of only the caller's exact cwd. Defaults to false. */
++  allowCrossWorkspace?: boolean
+ }
+ 
+ /** Schemastery config for Loader defaults and generated configuration docs. */
+ export const Config: z<Config> = z.object({
+   maxSearchResults: z.number().step(1).min(1).default(DEFAULT_MAX_SEARCH_RESULTS),
+   searchTimeoutMs: z.number().step(1).min(1).max(MAX_TIMER_DELAY_MS).default(DEFAULT_SEARCH_TIMEOUT_MS),
++  allowCrossWorkspace: z.boolean().default(false),
+ })
+ 
+ interface ResolvedConfig {
+   readonly maxSearchResults: number
+   readonly searchTimeoutMs: number
++  readonly allowCrossWorkspace: boolean
+ }
+ 
+ const TEXT_OUTPUT = {
+@@ -53,24 +57,31 @@ const PROMPT_TEXT =
+   + 'events in one session. Search results are cursor-free and workspace-scoped. Follow a useful hit with '
+   + 'session_trace, session_event_trace, or session_event_read when you need lineage, relationships, or exact data.'
+ 
++const CROSS_WORKSPACE_PROMPT_TEXT =
++  'Use session_search to find relevant work from prior sessions, or session_event_search to search earlier '
++  + 'events in one session. Search results are cursor-free and cover sessions from every workspace. Follow a useful hit with '
++  + 'session_trace, session_event_trace, or session_event_read when you need lineage, relationships, or exact data.'
++
+ /** Register all five tools and their shared model guidance. */
+ export function apply(ctx: Context, config: Config): void {
+   const resolved = resolveConfig(config)
+   ctx.systemPrompt.section({
+     name: 'tool:session-query',
+     order: ctx.systemPrompt.getSectionOrder('TOOL_SESSION_QUERY'),
+-    text: PROMPT_TEXT,
++    text: resolved.allowCrossWorkspace ? CROSS_WORKSPACE_PROMPT_TEXT : PROMPT_TEXT,
+     retirement: 'The session-query tool is no longer available. Its guidance no longer applies.',
+   })
+ 
+   ctx.tools.register(defineTool({
+     name: 'session_search',
+     host: 'independent',
+-    description: 'Search prior sessions in the caller workspace and return the strongest matching event from each session.',
++    description: resolved.allowCrossWorkspace
++      ? 'Search prior sessions across all workspaces and return the strongest matching event from each session.'
++      : 'Search prior sessions in the caller workspace and return the strongest matching event from each session.',
+     parameters: toolInput.sessionSearchParameters,
+     output: TEXT_OUTPUT,
+     timeoutMs: resolved.searchTimeoutMs,
+-    execute: (args, exec) => operations.executeSessionSearch(ctx, args, exec, resolved.maxSearchResults),
++    execute: (args, exec) => operations.executeSessionSearch(ctx, args, exec, resolved.maxSearchResults, resolved.allowCrossWorkspace),
+     presentCall: presentation.presentSessionSearchCall,
+   }))
+ 
+@@ -81,7 +92,7 @@ export function apply(ctx: Context, config: Config): void {
+     parameters: toolInput.eventSearchParameters,
+     output: TEXT_OUTPUT,
+     timeoutMs: resolved.searchTimeoutMs,
+-    execute: (args, exec) => operations.executeEventSearch(ctx, args, exec, resolved.maxSearchResults),
++    execute: (args, exec) => operations.executeEventSearch(ctx, args, exec, resolved.maxSearchResults, resolved.allowCrossWorkspace),
+     presentCall: presentation.presentEventSearchCall,
+   }))
+ 
+@@ -92,7 +103,7 @@ export function apply(ctx: Context, config: Config): void {
+     parameters: toolInput.targetSessionParameter,
+     output: TEXT_OUTPUT,
+     isConcurrencySafe: () => true,
+-    execute: (args, exec) => operations.executeSessionTrace(ctx, args, exec),
++    execute: (args, exec) => operations.executeSessionTrace(ctx, args, exec, resolved.allowCrossWorkspace),
+     presentCall: presentation.presentSessionTraceCall,
+   }))
+ 
+@@ -106,7 +117,7 @@ export function apply(ctx: Context, config: Config): void {
+     },
+     output: TEXT_OUTPUT,
+     isConcurrencySafe: () => true,
+-    execute: (args, exec) => operations.executeEventTrace(ctx, args, exec),
++    execute: (args, exec) => operations.executeEventTrace(ctx, args, exec, resolved.allowCrossWorkspace),
+     presentCall: args => presentation.presentEventTargetCall('Trace event', args),
+   }))
+ 
+@@ -122,7 +133,7 @@ export function apply(ctx: Context, config: Config): void {
+     },
+     output: TEXT_OUTPUT,
+     isConcurrencySafe: () => true,
+-    execute: (args, exec) => operations.executeEventRead(ctx, args, exec),
++    execute: (args, exec) => operations.executeEventRead(ctx, args, exec, resolved.allowCrossWorkspace),
+     presentCall: args => presentation.presentEventTargetCall('Read event', args),
+   }))
+ }
+@@ -138,5 +149,5 @@ function resolveConfig(config: Config): ResolvedConfig {
+       `tool-session-query: searchTimeoutMs must be a positive integer no greater than ${MAX_TIMER_DELAY_MS}`,
+     )
+   }
+-  return { maxSearchResults, searchTimeoutMs }
++  return { maxSearchResults, searchTimeoutMs, allowCrossWorkspace: config.allowCrossWorkspace === true }
+ }
+diff --git a/packages/experimental/tool-session-query/src/operations.ts b/packages/experimental/tool-session-query/src/operations.ts
+index 1d10d0a34bc..4a865def3fe 100644
+--- a/packages/experimental/tool-session-query/src/operations.ts
++++ b/packages/experimental/tool-session-query/src/operations.ts
+@@ -57,10 +57,11 @@ async function executeSessionSearch(
+   args: SessionSearchArgs,
+   exec: ToolRunContext,
+   maxResults: number,
++  allowCrossWorkspace: boolean,
+ ): Promise<string> {
+-  const caller = workspaceAccess.callerOf(exec, ctx)
++  const caller = workspaceAccess.callerOf(exec, ctx, allowCrossWorkspace)
+   const cwd = caller.header.cwd
+-  if (cwd === undefined) {
++  if (!allowCrossWorkspace && cwd === undefined) {
+     throw new HarnessError(
+       'cross-session search is unavailable because the caller session has no workspace',
+       'SESSION_QUERY_TOOL_UNAUTHORIZED',
+@@ -87,7 +88,7 @@ async function executeSessionSearch(
+     if (parentValues.length === 0) return presentation.formatEmptySessionSearch()
+     sessionFilters.push({ kind: 'parent', values: parentValues })
+   }
+-  sessionFilters.push({ kind: 'cwd', values: [cwd] })
++  if (!allowCrossWorkspace) sessionFilters.push({ kind: 'cwd', values: [cwd!] })
+   const collected = await collectPages(
+     maxResults,
+     exec.signal,
+@@ -119,8 +120,9 @@ async function executeEventSearch(
+   args: EventSearchArgs,
+   exec: ToolRunContext,
+   maxResults: number,
++  allowCrossWorkspace: boolean,
+ ): Promise<string> {
+-  const caller = workspaceAccess.callerOf(exec, ctx)
++  const caller = workspaceAccess.callerOf(exec, ctx, allowCrossWorkspace)
+   const sessionId = workspaceAccess.targetId(args, caller)
+   await workspaceAccess.authorizeTarget(ctx, caller, sessionId, exec.signal)
+   const query = toolInput.normalizeQuery(args.query)
+@@ -166,8 +168,9 @@ async function executeSessionTrace(
+   ctx: Context,
+   args: SessionTargetArgs,
+   exec: ToolRunContext,
++  allowCrossWorkspace: boolean,
+ ): Promise<string> {
+-  const caller = workspaceAccess.callerOf(exec, ctx)
++  const caller = workspaceAccess.callerOf(exec, ctx, allowCrossWorkspace)
+   const sessionId = workspaceAccess.targetId(args, caller)
+   await workspaceAccess.authorizeTarget(ctx, caller, sessionId, exec.signal)
+   const trace = await serviceBoundary.call(ctx, exec.signal, 'session lineage trace', () =>
+@@ -198,10 +201,11 @@ async function executeEventTrace(
+   ctx: Context,
+   args: EventTargetArgs,
+   exec: ToolRunContext,
++  allowCrossWorkspace: boolean,
+ ): Promise<string> {
+   toolInput.assertNonNegativeSafeInteger('seq', args.seq)
+   const seq = SessionSeq(args.seq)
+-  const caller = workspaceAccess.callerOf(exec, ctx)
++  const caller = workspaceAccess.callerOf(exec, ctx, allowCrossWorkspace)
+   const sessionId = workspaceAccess.targetId(args, caller)
+   await workspaceAccess.authorizeTarget(ctx, caller, sessionId, exec.signal)
+   const trace = await serviceBoundary.call(ctx, exec.signal, 'event trace', () =>
+@@ -215,12 +219,13 @@ async function executeEventRead(
+   ctx: Context,
+   args: EventReadArgs,
+   exec: ToolRunContext,
++  allowCrossWorkspace: boolean,
+ ): Promise<string> {
+   toolInput.assertNonNegativeSafeInteger('seq', args.seq)
+   const seq = SessionSeq(args.seq)
+   if (args.before !== undefined) toolInput.assertNonNegativeSafeInteger('before', args.before)
+   if (args.after !== undefined) toolInput.assertNonNegativeSafeInteger('after', args.after)
+-  const caller = workspaceAccess.callerOf(exec, ctx)
++  const caller = workspaceAccess.callerOf(exec, ctx, allowCrossWorkspace)
+   const sessionId = workspaceAccess.targetId(args, caller)
+   await workspaceAccess.authorizeTarget(ctx, caller, sessionId, exec.signal)
+   const window = await serviceBoundary.call(ctx, exec.signal, 'event read', () =>
+diff --git a/packages/experimental/tool-session-query/src/workspace-access.ts b/packages/experimental/tool-session-query/src/workspace-access.ts
+index 60bf2651296..e1c0f042bd6 100644
+--- a/packages/experimental/tool-session-query/src/workspace-access.ts
++++ b/packages/experimental/tool-session-query/src/workspace-access.ts
+@@ -24,6 +24,8 @@ interface Caller {
+   readonly header: SessionHeader
+   /** The caller's own-session boundary fold (the `turnBoundary` projection). */
+   readonly boundary: TurnBoundaryProjection
++  /** Deployment opt-in: read any workspace instead of only an exact cwd match. */
++  readonly allowCrossWorkspace: boolean
+ }
+ 
+ interface TitleView {
+@@ -52,7 +54,7 @@ interface DescendantVisit {
+   readonly next: DescendantVisit | undefined
+ }
+ 
+-function callerOf(exec: ToolRunContext, ctx: Context): Caller {
++function callerOf(exec: ToolRunContext, ctx: Context, allowCrossWorkspace = false): Caller {
+   const agent = exec.agent
+   if (agent === undefined) {
+     throw new HarnessError(
+@@ -64,6 +66,7 @@ function callerOf(exec: ToolRunContext, ctx: Context): Caller {
+     id: agent.session.id,
+     header: agent.session.header,
+     boundary: ctx.agents.turnBoundaryOf(agent.session),
++    allowCrossWorkspace,
+   }
+ }
+ 
+@@ -78,6 +81,12 @@ async function authorizeTarget(
+   signal: AbortSignal,
+ ): Promise<void> {
+   if (target === caller.id) return
++  if (caller.allowCrossWorkspace) {
++    const records = await serviceBoundary.call(ctx, signal, 'target authorization', () =>
++      ctx.sessionQuery.filterSessions([{ kind: 'id', values: [target] }], signal))
++    if (records.length !== 1) throw serviceBoundary.unauthorizedTarget()
++    return
++  }
+   const cwd = caller.header.cwd
+   if (cwd === undefined) throw serviceBoundary.unauthorizedTarget()
+   const records = await serviceBoundary.call(ctx, signal, 'target authorization', () =>
+@@ -93,6 +102,7 @@ function recordAuthorized(record: SessionRecord, caller: Caller): boolean {
+ }
+ 
+ function headerAuthorized(header: SessionHeader, caller: Caller): boolean {
++  if (caller.allowCrossWorkspace) return true
+   if (header.id === caller.id) return header.cwd === caller.header.cwd
+   return caller.header.cwd !== undefined && header.cwd === caller.header.cwd
+ }
+@@ -118,12 +128,13 @@ async function authorizeSessionIds(
+   if (unique.includes(caller.id)) authorized.add(caller.id)
+   const cwd = caller.header.cwd
+   const other = unique.filter(id => id !== caller.id)
+-  if (cwd === undefined || other.length === 0) return authorized
++  if (other.length === 0) return authorized
++  if (!caller.allowCrossWorkspace && cwd === undefined) return authorized
++  const filters = caller.allowCrossWorkspace
++    ? [{ kind: 'id' as const, values: other }]
++    : [{ kind: 'id' as const, values: other }, { kind: 'cwd' as const, values: [cwd!] }]
+   const records = await serviceBoundary.call(ctx, signal, 'session-id authorization', () =>
+-    ctx.sessionQuery.filterSessions([
+-      { kind: 'id', values: other },
+-      { kind: 'cwd', values: [cwd] },
+-    ], signal))
++    ctx.sessionQuery.filterSessions(filters, signal))
+   const requested = new Set(other)
+   for (const record of records) {
+     if (requested.has(record.header.id) && recordAuthorized(record, caller)) {
+diff --git a/packages/experimental/tool-session-query/tests/tool-session-query.spec.ts b/packages/experimental/tool-session-query/tests/tool-session-query.spec.ts
+index aee80db861b..b9b6bfc8918 100644
+--- a/packages/experimental/tool-session-query/tests/tool-session-query.spec.ts
++++ b/packages/experimental/tool-session-query/tests/tool-session-query.spec.ts
+@@ -353,7 +353,7 @@ describe('registration and schemas', () => {
+ 
+   it('expresses the complete Node timer range in the Loader config schema', () => {
+     expect(new ToolSessionQuery.Config({ searchTimeoutMs: MAX_TIMER_DELAY_MS }))
+-      .toEqual({ maxSearchResults: 100, searchTimeoutMs: MAX_TIMER_DELAY_MS })
++      .toEqual({ maxSearchResults: 100, searchTimeoutMs: MAX_TIMER_DELAY_MS, allowCrossWorkspace: false })
+     expect(() => new ToolSessionQuery.Config({ searchTimeoutMs: 1.5 })).toThrow()
+     expect(() => new ToolSessionQuery.Config({ searchTimeoutMs: MAX_TIMER_DELAY_MS + 1 })).toThrow()
+   })
+@@ -618,6 +618,22 @@ describe('workspace authority and lineage redaction', () => {
+     expect(text(denied)).not.toContain('session "outside"')
+   })
+ 
++  it('allows cross-workspace reads when allowCrossWorkspace is enabled', async () => {
++    const mounted = await mount({ allowCrossWorkspace: true }, null)
++    const outside = await createSession(mounted.ctx, 'outside', '/outside')
++    const own = await mounted.call('session_trace', {})
++    expect(own.isError).toBe(false)
++    const trace = await mounted.call('session_trace', { session_id: outside.id })
++    expect(trace.isError).toBe(false)
++    expect(text(trace)).toContain('Session outside')
++    FakeQuery.sessionSearch = () => Promise.resolve({
++      items: [sessionHit(outside.id, '/outside', 'match')],
++    })
++    const search = await mounted.call('session_search', { query: 'q' })
++    expect(search.isError).toBe(false)
++    expect(FakeQuery.sessionRequests.at(-1)?.sessionFilters?.some(filter => filter.kind === 'cwd')).toBe(false)
++  })
++
+   it('allows only self for a null-cwd caller and denies cross-session search', async () => {
+     const mounted = await mount({}, null)
+     const own = await mounted.call('session_trace', {})
 diff --git a/packages/fs/fs-local/tests/fsio.spec.ts b/packages/fs/fs-local/tests/fsio.spec.ts
 index 0b1e1de3ee0..2260dfba363 100644
 --- a/packages/fs/fs-local/tests/fsio.spec.ts
