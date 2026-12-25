@@ -54,33 +54,19 @@ def main() -> int:
                 shutil.copyfileobj(src, dst, 1 << 20)
             written.append(target)
 
-    # NUL 污染自检：读每个文件前 32 字节，全 0 即中招
+    # NUL 污染自检：读每个文件前 32 字节，全 0 即中招。
+    # 无论是否传 --only-prefix，只扫本次解压写出的文件；避免增量覆盖时误报目标目录里既有的二进制/缓存文件。
     nul = 0
     checked = 0
-    # 指定了前缀就只扫本次写出的那些（没解的东西扫了跟本次解压无关）；
-    # 否则沿用旧行为，把整个 dest 走一遍。
-    if args.only_prefix is None:
-        for root, _dirs, files in os.walk(dest):
-            for name in files:
-                path = os.path.join(root, name)
-                try:
-                    with open(path, 'rb') as f:
-                        head = f.read(32)
-                    checked += 1
-                    if head and head == b'\x00' * len(head):
-                        nul += 1
-                except OSError as error:
-                    print(f'  读不了 {path}: {error}')
-    else:
-        for path in written:
-            try:
-                with open(path, 'rb') as f:
-                    head = f.read(32)
-                checked += 1
-                if head and head == b'\x00' * len(head):
-                    nul += 1
-            except OSError as error:
-                print(f'  读不了 {path}: {error}')
+    for path in written:
+        try:
+            with open(path, 'rb') as f:
+                head = f.read(32)
+            checked += 1
+            if head and head == b'\x00' * len(head):
+                nul += 1
+        except OSError as error:
+            print(f'  读不了 {path}: {error}')
     print(f'unzip-portable: 完成 写出 {len(written)} / 自检 {checked} 个文件，NUL 污染 {nul} 个，耗时 {time.time() - t0:.0f}s')
     return 0 if nul == 0 else 3
 
