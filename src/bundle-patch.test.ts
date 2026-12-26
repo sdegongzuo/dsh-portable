@@ -203,7 +203,7 @@ describe('harness 补丁与插件之间的变量名约定', () => {
     // 任何一半掉了都是静默失效：run_code 起不来，但没有任何报错指向这里。
     const added = addedPatchLines(patch)
     expect(patch, '补丁没注入 DSH_PTC_NODE').toContain('process.env.DSH_PTC_NODE =')
-    // 便携版不再携带 primary runtime；改为从 PATH 解析系统 node 的绝对路径，
+    // primary runtime 只随包 Office Python（不含 Node/pnpm）；PTC 改为从 PATH 解析系统 node 的绝对路径，
     // 缺 Node 时回落到 PATH 上的 node，绝不把 Electron GUI exe 当 node。
     expect(added, '补丁没从 PATH 解析系统 node').toContain('function systemNodeExecutable(): string')
     expect(added, '补丁没有用系统 node 初始化 DSH_PTC_NODE')
@@ -428,7 +428,7 @@ describe('alpha.2 宿主入口（desktop-host 不再导出 runDesktopHost）', (
     }
   })
 
-  it('argv 按 0.1.7 契约排：runtimeDir / projectDir / primaryRuntime（显式空串）', () => {
+  it('argv 按 0.1.7 契约排：runtimeDir / projectDir / primaryRuntime', () => {
     const argv = spawnArgvBlock(readRepoFile('scripts/run-packaged-host.mjs'), 'const child = spawn(node,')
     expect(argv, 'helper 里找不到 spawn 的 argv 数组').not.toBe('')
     // 0.1.7 之前这里的第 5 位是 profileResolution 的 'runtime'。概念已退役（上游
@@ -443,10 +443,10 @@ describe('alpha.2 宿主入口（desktop-host 不再导出 runDesktopHost）', (
     expect([...order].sort((left, right) => left - right), `argv 顺序不对：${argv}`).toEqual(order)
   })
 
-  it('primaryRuntime 默认显式空串，宿主改用系统 pnpm', () => {
+  it('primaryRuntime 默认指向随包 Office Python，宿主仍改用系统 pnpm', () => {
     const helper = readRepoFile('scripts/run-packaged-host.mjs')
-    expect(helper, 'primaryRuntime 默认值没有显式置空').toContain("const primaryRuntime = options.primaryRuntime ?? ''")
-    expect(helper, 'helper 不能再探测随包 primary-runtime pnpm').not.toContain('primary-runtime')
+    expect(helper, 'primaryRuntime 默认值没指向 resources/runtime/primary-runtime')
+      .toContain("join(runtimeDir, '..', 'runtime', 'primary-runtime')")
     expect(helper, 'helper 不能再构造 packageManager').not.toContain('const packageManager')
     expect(helper, 'helper 不能再把 packageManager 传进 argv').not.toContain('...packageManager')
   })
@@ -455,10 +455,12 @@ describe('alpha.2 宿主入口（desktop-host 不再导出 runDesktopHost）', (
 describe('verify-ptc 的系统真 node 探针', () => {
   const script = readRepoFile('scripts/verify-ptc.mjs')
 
-  it('[1/4] 解析系统 node，并断言包内不携带 primary runtime 载荷', () => {
+  it('[1/4] 解析系统 node，并断言随包 primary runtime 只含 Office Python', () => {
     expect(script, 'verify-ptc 没解析系统 node').toContain("spawnSync(nodeName, ['-p', 'process.execPath']")
-    expect(script, 'verify-ptc 没断言包内不携带 primary runtime 载荷')
-      .toContain("existsSync(join(appRoot, 'resources', 'runtime', 'primary-runtime'))")
+    expect(script, 'verify-ptc 没断言包内携带 Office Python primary runtime')
+      .toContain("existsSync(join(primaryRuntime, 'runtime.json'))")
+    expect(script, 'verify-ptc 没断言 primary runtime 不含 Node/pnpm')
+      .toContain("!existsSync(join(primaryRuntime, 'dependencies', 'node'))")
     expect(script, 'verify-ptc 还在找随包 node 载荷')
       .not.toContain("join(\n  appRoot,\n  'resources',\n  'runtime',\n  'primary-runtime',\n  'dependencies'")
     expect(script, 'verify-ptc 不能改指 runtime/bin/node.cmd 那个 shim').not.toContain('node.cmd')

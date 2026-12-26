@@ -71,13 +71,15 @@ async function loadDshModules() {
   // 通过 tsx 的 ESM hook 直接 import dsh 自己的 TS，避免复制它的逻辑。
   const projectManager = await import(pathToFileURL(join(APP_ROOT, 'src', 'project-manager.ts')).href)
   const hostProtocol = await import(pathToFileURL(join(APP_ROOT, 'src', 'host-protocol.ts')).href)
-  // 构建 target：取上游同一份 helper，不硬拼平台串 —— 拼错会静默指到错误的平台产物。
+  // 开发态 primary runtime 目录 + 构建 target：0.1.7-rc.1 起两个都必须显式给（见文件头）。
+  // 取上游同一份 helper，不硬拼平台串 —— 拼错会静默指到一个不存在的目录 / 直接被 assert 拦下。
   const buildPaths = await import(
     pathToFileURL(join(APP_ROOT, 'scripts', 'desktop-build-paths.mjs')).href
   )
   return {
     createDevelopmentProjectMetadata: projectManager.createDevelopmentProjectMetadata,
     hostProtocolVersion: hostProtocol.DESKTOP_HOST_PROTOCOL_VERSION,
+    developmentRuntimeDirectory: buildPaths.developmentRuntimeDirectory,
     resolveDesktopBuildTarget: buildPaths.resolveDesktopBuildTarget,
     desktopTargetPlatform: buildPaths.desktopTargetPlatform,
   }
@@ -103,8 +105,8 @@ async function main() {
     if (!existsSync(path)) throw new Error(`dev-desktop: 缺少构建产物 ${path}，请先按打包文档完成保留式构建`)
   }
 
-  const { createDevelopmentProjectMetadata, hostProtocolVersion, resolveDesktopBuildTarget, desktopTargetPlatform } = await loadDshModules()
-  // 运行时清单的平台必须来自同一构建 target。
+  const { createDevelopmentProjectMetadata, hostProtocolVersion, developmentRuntimeDirectory, resolveDesktopBuildTarget, desktopTargetPlatform } = await loadDshModules()
+  // 运行时清单的平台与 primary runtime 必须来自同一构建 target。
   const target = resolveDesktopBuildTarget()
   const release = {
     schemaVersion: 1,
@@ -158,6 +160,22 @@ async function main() {
   }
   environment.DSH_DESKTOP_HOST_INSPECT_PORT = String(PORTS.host)
   environment.DSH_DESKTOP_NODE_BINARY = process.execPath
+  // 0.1.7-rc.1 起 unpackaged 启动**必须**显式给 primary runtime 目录：`main.ts` 的
+  // `developmentPrimaryRuntime()` 拿不到就 **throw**（不是警告）—— 上游把它从「桌面壳内部
+  // 按 `.desktop-build/targets/<平台>-<架构>/runtime/primary-runtime` 自己拼」改成了「调用方传」，
+  // 于是每个自己起未打包 electron 的地方都得补。上游 `scripts/dev.ts:71` 的写法就是
+  // `?? developmentRuntimeDirectory()`，这里照同一份实现。
+  //
+  // ⚠️ 这里和上面的 `target` 都从**同一个 `process.env`**解析（`developmentRuntimeDirectory()`
+  // 内部自己再 resolve 一次 target），所以两者不可能指向不同的 target —— 别改成手拼路径。
+  environment.DSH_DESKTOP_PRIMARY_RUNTIME_DIR ??= developmentRuntimeDirectory()
+  // 它由 harness 的 `preparePrimaryRuntime` 准备，**本脚本不代劳**（我们只复刻
+  // profile 链接装配）。不存在就早说清楚，别等宿主 boot 到一半报个看不懂的错。
+  if (!existsSync(environment.DSH_DESKTOP_PRIMARY_RUNTIME_DIR)) {
+    console.warn(`dev-desktop: ⚠ ${environment.DSH_DESKTOP_PRIMARY_RUNTIME_DIR} 不存在 ——`
+      + ' 开发态 primary runtime 未准备，宿主很可能起不来。'
+      + ' 准备方式：在 dsh checkout 里跑一次 `pnpm --filter @deepseek-ai/dsh-desktop dev`（或任何会调 preparePrimaryRuntime 的入口）。')
+  }
   environment.DSH_DESKTOP_OPEN_DEVTOOLS ??= '0'
   environment.ELECTRON_ENABLE_LOGGING ??= '1'
   // 打开本插件的加载诊断，便于确认 host 半边是否真的挂上。

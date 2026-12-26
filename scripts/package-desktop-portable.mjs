@@ -615,18 +615,13 @@ if (leftover.length > 0) {
   process.exit(1)
 }
 
-// 1.2) 瘦身（与 package-release-portable 同一套 `slimApp`）：移除随包 primary runtime、
-//      旧布局 pnpm，语言包只留中英文。白名单缺失会直接抛错终止打包。
+// 1.2) 瘦身（与 package-release-portable 同一套 `slimApp`）：删旧布局重复 pnpm、
+//      语言包只留中英文。slimApp 的中止条件（白名单缺失 / 两份 pnpm 不逐字节相同）
+//      会在这里直接抛错终止打包——瘦不了就宁可不发货，不做静默行为回退。
+// 2026-10-16 实测 alpha.3 包：55 个语言包 48MB 原始 / 15.5MB 压缩全在包里，
+// 就是因为只有 release 路径接了瘦身、desktop 路径漏了。
 const slimResult = slimApp(join(STAGE, 'app'))
-console.log(`  - 瘦身：locales 删 ${slimResult.locales.removed} 个（${(slimResult.locales.bytes / 1048576).toFixed(1)}MB），`
-  + `primary runtime ${slimResult.runtimePayload.removed ? `已移除（${(slimResult.runtimePayload.bytes / 1048576).toFixed(1)}MB）` : '无（基包未携带）'}，`
-  + `旧布局 pnpm ${slimResult.legacyPnpm.removed ? `已移除（${(slimResult.legacyPnpm.bytes / 1048576).toFixed(1)}MB）` : '无'}`)
-for (const rel of ['resources/runtime/primary-runtime', 'resources/runtime/pnpm']) {
-  if (existsSync(join(STAGE, 'app', rel))) {
-    console.error(`package-desktop-portable: 瘦身后暂存目录仍残留 ${rel}，拒绝打包`)
-    process.exit(1)
-  }
-}
+console.log(`  - 瘦身：locales 删 ${slimResult.locales.removed} 个（${(slimResult.locales.bytes / 1048576).toFixed(1)}MB），旧布局 pnpm ${slimResult.legacyPnpm.removed ? `已删（${(slimResult.legacyPnpm.bytes / 1048576).toFixed(1)}MB）` : '无（上游已修复或基包不同）'}`)
 
 // 1.5) 本插件的不可变 tarball：出厂 profile 用它做 file: 登记（见第 2 节注释）。
 const tarballName = pluginTarballName(pluginName, pluginVersion)

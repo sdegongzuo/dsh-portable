@@ -8,8 +8,8 @@
  *
  * **argv 契约**（子进程视角）：
  * `[1]=entry`、`[2]=runtimeDir`、`[3]=projectDir`、`[4]=primaryRuntime`。
- * 便携版不再携带 primary runtime，`[4]` 显式传空串，且不再传旧的 `[5]/[6]` pnpm/nodeBin；
- * 宿主据此禁用随包依赖工具，plugin-manager 直接使用系统 PATH 上的 pnpm。
+ * 便携版只随包 Office 所需的 Python primary runtime，`[4]` 指向 `resources/runtime/primary-runtime`；
+ * 不再传旧的 `[5]/[6]` pnpm/nodeBin，plugin-manager 直接使用系统 PATH 上的 pnpm。
  *
  * ⚠️ 0.1.7 之前 `[5]` 是 `profileResolution`（`'runtime'`），这个概念上游 0.1.7 已整删
  * （`grep profileResolution --include=*.ts packages/ apps/ | grep -v /lib/` 零命中）。
@@ -150,7 +150,7 @@ export function assertHostPortFree(options = {}) {
  * @param {boolean} [options.skipPortCheck] 调用方自己已经等过端口释放时跳过预检。
  * @returns {{ ready: Promise<{ url: string, injections?: unknown }>, stop: () => Promise<void> }}
  *
- * 便携版不携带 primary runtime；primaryRuntime 默认为空串，插件管理直接使用系统 pnpm。
+ * 便携版随包 Office Python primary runtime；插件管理仍直接使用系统 pnpm。
  */
 export function startPackagedDesktopHost(options) {
   // 先过端口：这是「包看着好好的但插件就是不上来」的头号真凶，且在同步阶段就能诊断完，
@@ -159,7 +159,8 @@ export function startPackagedDesktopHost(options) {
   const node = options.node ?? process.execPath
   const runtimeDir = options.runtimeDir
   const profileDir = options.profileDir
-  const primaryRuntime = options.primaryRuntime ?? ''
+  const primaryRuntime = options.primaryRuntime
+    ?? join(runtimeDir, '..', 'runtime', 'primary-runtime')
   const entry = join(runtimeDir, 'node_modules', '@deepseek-ai', 'dsh-desktop-host', 'lib', 'index.js')
   if (!existsSync(entry)) throw new Error(`找不到 desktop-host 入口：${entry}`)
 

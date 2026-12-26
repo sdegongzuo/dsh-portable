@@ -196,7 +196,7 @@ for (const file of ['runtime-tree.ts', 'paths.ts']) {
 // - **0.1.7-alpha.1 起：整个概念被上游删除**。判据（三条全空，2026-09-23 实测）：
 //   `grep -rn profileResolution --include=*.ts packages/ apps/ | grep -v /lib/` → 0 命中（0.1.6-alpha.2
 //   时 `host-process.ts:104` 还有 `private readonly profileResolution: 'link' | 'runtime' = 'link'`）；
-//   宿主 spawn 的 argv 里也没有它（便携版现在只传 `entry, runtimeDir, projectDir, primaryRuntime=''`，不再传随包 pnpm/nodeBin）；
+//   宿主 spawn 的 argv 里也没有它（便携版只传 `entry, runtimeDir, projectDir, primaryRuntime`，指向随包 Office Python，不再传随包 pnpm/nodeBin）；
 //   `packages/boot/app-boot` 只留下清理 link 时代产物的 `profile-resolution/legacy-links.ts`。
 // - 所以「布局 flat、解析 runtime」这个曾经的刻意组合**已经没有对立面**：打包态一律从随包 runtime
 //   解析宿主包。原先那条断言与我们的「dsh 外置」补丁配套，现在两边都不用再管。
@@ -263,7 +263,10 @@ try {
   )
   check(true, `${runtimeLabel} 完整性：${String(runtime.files.length)} 个文件 sha256 全部匹配`
     + (inventory.knownMutable.length > 0 ? `；已知运行期日志 ${inventory.knownMutable.length} 个` : ''))
-  check(!existsSync(join(resourcesRoot, 'runtime', 'primary-runtime')), '包内不携带 primary runtime 载荷')
+  const primaryRuntimeRoot = join(resourcesRoot, 'runtime', 'primary-runtime')
+  check(existsSync(join(primaryRuntimeRoot, 'runtime.json')), '包内携带 Office Python primary runtime 载荷')
+  check(!existsSync(join(primaryRuntimeRoot, 'dependencies', 'node')), 'primary runtime 不携带随包 Node.js（其他工具使用系统 Node）')
+  check(!existsSync(join(primaryRuntimeRoot, 'dependencies', 'pnpm')), 'primary runtime 不携带随包 pnpm（其他工具使用系统 pnpm）')
   check(!existsSync(join(resourcesRoot, 'runtime', 'pnpm')), '包内不携带旧布局 runtime/pnpm')
 } catch (error) {
   check(false, `${runtimeLabel} 完整性校验失败（解压损坏？）：${error.message}`)

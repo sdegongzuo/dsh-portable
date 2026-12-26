@@ -16,7 +16,7 @@
  * （开发态 `process.execPath` 本来就是 node，所以本地开发永远看不到）。
  *
  * 修复：便携版改为直接使用系统 node，shell 在 `main.ts` 顶层从 PATH 解析真 node 并把
- * `DSH_PTC_NODE` 指向它（不再随包携带 primary runtime），
+ * `DSH_PTC_NODE` 指向它（primary runtime 只随包 Office Python，不含 Node/pnpm），
  * 再由一份 composition patch 把它写进 `ptc-runtime` 行（0.2.1 起是 `launch.executable`，
  * 见下方 2026-10-15 段）。
  *
@@ -83,7 +83,7 @@
  *
  * ## 四段各自证什么（免得下次误以为某段覆盖了另一段）
  *
- *   [1/4] 前置件（系统 node 可用且包内不再携带 primary runtime）+ **patch 链真命中**
+ *   [1/4] 前置件（系统 node 可用，随包 primary runtime 只含 Office Python）+ **patch 链真命中**
  *         （base 层 → 出货插件层 compose，`ptc-runtime.launch.executable` 求值 = 系统 node）—— PTC 子进程那条链的真凭据。
  *   [2/4] PTC 机制在生产路径上真跑得起来（宿主 + ptc 运行时 + 沙箱各跑一段程序）。
  *         注意它**不是** [1/4] 那条链的判据：这里宿主由普通 node 起，`process.execPath`
@@ -172,7 +172,7 @@ console.log(`\n[1/4] 修复链的前置件（runtime=${materialized.layout}）`)
 
 const require = createRequire(join(runtimeDir, 'package.json'))
 
-// 系统真 node 必须可用，且包内不再携带 primary runtime。
+// 系统真 node 必须可用，且随包 primary runtime 只提供 Office Python。
 const nodeName = process.platform === 'win32' ? 'node.exe' : 'node'
 const systemNodeProbe = spawnSync(nodeName, ['-p', 'process.execPath'], { encoding: 'utf8' })
 const nodePath = systemNodeProbe.status === 0 && systemNodeProbe.stdout.trim() !== ''
@@ -180,7 +180,10 @@ const nodePath = systemNodeProbe.status === 0 && systemNodeProbe.stdout.trim() !
   : nodeName
 const nodeOk = systemNodeProbe.status === 0 && existsSync(nodePath)
 check(nodeOk, `系统真 node 可用：${nodePath}`)
-check(!existsSync(join(appRoot, 'resources', 'runtime', 'primary-runtime')), '包内不携带 primary runtime 载荷')
+const primaryRuntime = join(appRoot, 'resources', 'runtime', 'primary-runtime')
+check(existsSync(join(primaryRuntime, 'runtime.json')), '包内携带 Office Python primary runtime 载荷')
+check(!existsSync(join(primaryRuntime, 'dependencies', 'node'))
+  && !existsSync(join(primaryRuntime, 'dependencies', 'pnpm')), 'primary runtime 不携带 Node/pnpm（其他工具使用系统运行时）')
 
 /**
  * 找出货包里那份插件补丁。

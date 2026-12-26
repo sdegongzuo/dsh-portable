@@ -80,7 +80,7 @@ try {
   // 复制之前过滤运行时日志，不复制后删除；不读取任何用户 home。
   const copyPlan = planSlimAppCopy(app)
   cpSync(app, join(stage, 'app'), { recursive: true, filter: path => path !== join(app, 'debug.log') && copyPlan.filter(path) })
-  for (const rel of ['resources/runtime/primary-runtime', 'resources/runtime/pnpm']) {
+  for (const rel of ['resources/runtime/pnpm']) {
     if (existsSync(join(stage, 'app', rel))) throw Error(`发布包暂存目录仍残留 ${rel}，拒绝打包`)
   }
   if (receipt !== undefined) verifyDesktopBuildIdentity(join(stage, 'app'), receipt)
