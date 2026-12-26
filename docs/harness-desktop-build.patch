@@ -3043,7 +3043,7 @@ index 60bf2651296..e1c0f042bd6 100644
    for (const record of records) {
      if (requested.has(record.header.id) && recordAuthorized(record, caller)) {
 diff --git a/packages/experimental/tool-session-query/tests/tool-session-query.spec.ts b/packages/experimental/tool-session-query/tests/tool-session-query.spec.ts
-index 05150f4804b..8473f224b85 100644
+index 05150f4804b..3c00310619a 100644
 --- a/packages/experimental/tool-session-query/tests/tool-session-query.spec.ts
 +++ b/packages/experimental/tool-session-query/tests/tool-session-query.spec.ts
 @@ -368,7 +368,7 @@ describe('registration and schemas', () => {
@@ -3055,7 +3055,7 @@ index 05150f4804b..8473f224b85 100644
      expect(() => new ToolSessionQuery.Config({ searchTimeoutMs: 1.5 })).toThrow()
      expect(() => new ToolSessionQuery.Config({ searchTimeoutMs: MAX_TIMER_DELAY_MS + 1 })).toThrow()
    })
-@@ -568,6 +568,22 @@ describe('workspace authority and lineage redaction', () => {
+@@ -568,6 +568,24 @@ describe('workspace authority and lineage redaction', () => {
      expect(text(denied)).not.toContain('session "outside"')
    })
  
@@ -3067,12 +3067,14 @@ index 05150f4804b..8473f224b85 100644
 +    const trace = await mounted.call('session_trace', { session_id: outside.id })
 +    expect(trace.isError).toBe(false)
 +    expect(text(trace)).toContain('Session outside')
-+    FakeQuery.sessionSearch = () => Promise.resolve({
++    FakeSearch.sessionSearch = () => Promise.resolve({
 +      items: [sessionHit(outside.id, '/outside', 'match')],
 +    })
 +    const search = await mounted.call('session_search', { query: 'q' })
 +    expect(search.isError).toBe(false)
-+    expect(FakeQuery.sessionRequests.at(-1)?.sessionFilters?.some(filter => filter.kind === 'cwd')).toBe(false)
++    expect(FakeSearch.sessionRequests.at(-1)?.scope).toEqual({ kind: 'global' })
++    const eventSearch = await mounted.call('session_event_search', { session_id: outside.id, query: 'q' })
++    expect(eventSearch.isError).toBe(false)
 +  })
 +
    it('allows only self for a null-cwd caller and denies cross-session search', async () => {
