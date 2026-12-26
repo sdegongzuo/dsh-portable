@@ -55,7 +55,7 @@ try {
   if (version !== pkg.version) throw Error(`发布版本 ${version} 与 package.json ${pkg.version} 不一致`)
   if (existsSync(out)) throw Error(`输出已存在，拒绝覆盖：${out}`)
   if (!existsSync(pluginZip)) throw Error(`插件 ZIP 不存在：${pluginZip}`)
-  if (!existsSync(pluginTgz)) throw Error(`插件 tarball 不存在：${pluginTgz}（先跑 scripts/package-plugin-tarball.mjs）`)
+  if (!existsSync(pluginTgz)) throw Error(`插件 tarball 不存在：${pluginTgz}（先跑 scripts/build/package-plugin-tarball.mjs）`)
   const tarballName = pluginTarballName(pkg.name, version)
   if (basename(pluginTgz) !== tarballName) throw Error(`插件 tarball 文件名必须是 ${tarballName}：${pluginTgz}`)
   const runtime = readRuntimeDescriptor(app).descriptor

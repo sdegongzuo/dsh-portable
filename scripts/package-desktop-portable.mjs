@@ -628,7 +628,7 @@ const tarballName = pluginTarballName(pluginName, pluginVersion)
 mkdirSync(join(STAGE, 'vendor'), { recursive: true })
 const tarballRun = spawnSync(
   process.execPath,
-  [join(PLUGIN, 'scripts', 'package-plugin-tarball.mjs'),
+  [join(PLUGIN, 'scripts', 'build', 'package-plugin-tarball.mjs'),
     '--lib-dir', join(PLUGIN, 'lib'), '--version', pluginVersion,
     '--stage-root', join(BUILD_ROOT, '.tarball-stage'), '--out', join(STAGE, 'vendor', tarballName)],
   { stdio: 'inherit' },

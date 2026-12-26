@@ -193,7 +193,7 @@ function artifact() {
     mkdirSync(pluginBuildDir, { recursive: true })
     const built = spawnSync('pnpm', ['exec', 'tsdown', '--no-clean', '--out-dir', pluginBuildDir], { cwd: PLUGIN, stdio: 'inherit', shell: true })
     if (built.status !== 0) fail(`tsdown 失败（exit ${String(built.status)}）`)
-    const assets = spawnSync(process.execPath, [join(PLUGIN, 'scripts', 'copy-assets.mjs'), '--out-dir', pluginBuildDir], { cwd: PLUGIN, stdio: 'inherit' })
+    const assets = spawnSync(process.execPath, [join(PLUGIN, 'scripts', 'build', 'copy-assets.mjs'), '--out-dir', pluginBuildDir], { cwd: PLUGIN, stdio: 'inherit' })
     if (assets.status !== 0) fail(`copy-assets 失败（exit ${String(assets.status)}）`)
   }
   // 生产形态安装载荷：构建产物（排除 fake-llm）+ 生产 package.json + cordis.patch.yml。

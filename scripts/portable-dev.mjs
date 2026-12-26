@@ -335,7 +335,7 @@ function refresh() {
   if (existsSync(zipPath)) removeTreeFast(zipPath)
   const packed = spawnSync(
     process.execPath,
-    [join(PLUGIN, 'scripts', 'package-plugin-update.mjs'), '--version', version,
+    [join(PLUGIN, 'scripts', 'build', 'package-plugin-update.mjs'), '--version', version,
       '--lib-dir', join(PLUGIN, 'lib'), '--out', zipPath],
     { cwd: PLUGIN, encoding: 'utf8' },
   )
@@ -370,7 +370,7 @@ function verify() {
   const extra = has('in-place') ? ['--in-place'] : []
   const result = spawnSync(
     process.execPath,
-    [join(PLUGIN, 'scripts', 'verify-plugin-update.mjs'), '--dir', testDir, ...extra],
+    [join(PLUGIN, 'scripts', 'verify', 'verify-plugin-update.mjs'), '--dir', testDir, ...extra],
     { cwd: PLUGIN, stdio: 'inherit' },
   )
   process.exit(result.status ?? 1)

@@ -8,8 +8,8 @@ import { promisify } from 'node:util'
 import { describe, expect, it } from 'vitest'
 
 const pluginRoot = fileURLToPath(new URL('../../dsh-webops-plugin/', import.meta.url))
-const script = join(pluginRoot, 'scripts/package-portable.mjs')
-const tarballScript = join(pluginRoot, 'scripts/package-plugin-tarball.mjs')
+const script = join(pluginRoot, 'scripts/build/package-portable.mjs')
+const tarballScript = join(pluginRoot, 'scripts/build/package-plugin-tarball.mjs')
 const desktopVersionScript = fileURLToPath(new URL('../scripts/desktop-release-version.mjs', import.meta.url))
 const releasePortableScript = fileURLToPath(new URL('../scripts/package-release-portable.mjs', import.meta.url))
 const verifyReleaseScript = fileURLToPath(new URL('../scripts/verify-release-portable.mjs', import.meta.url))
