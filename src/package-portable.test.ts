@@ -128,11 +128,12 @@ describe('每次发布的完整便携包', () => {
       'export function evaluatePluginCompatibility() { return undefined }\nexport function validatePluginVersionExemption() {}\n')
     // 打包脚本会拿这个版本去比对插件声明的 peerDependencies（package-release-portable.mjs），
     // 所以夹具必须跟 package.json 的 DSH peer 同源；升上游时这两处一起改。
-    writeFileSync(descriptor, JSON.stringify({ release: { version: '0.3.0-rc.5' } }))
+    writeFileSync(descriptor, JSON.stringify({ release: { version: '0.4.0-alpha.2' } }))
     copyFileSync(process.execPath, join(app, 'DeepSeek Harness.exe'))
     writeFileSync(join(app, 'debug.log'), '运行时日志不出货')
     const preservedInputs = ['locales/en-US.pak', 'locales/zh-CN.pak', 'locales/ja.pak',
-      'resources/runtime/pnpm/index.js', 'resources/runtime/primary-runtime/dependencies/pnpm/index.js']
+      'resources/runtime/pnpm/index.js', 'resources/runtime/primary-runtime/dependencies/pnpm/index.js',
+      'resources/runtime/primary-runtime/dependencies/python/python.exe']
     for (const path of preservedInputs) {
       mkdirSync(join(app, path, '..'), { recursive: true })
       writeFileSync(join(app, path), '只读输入')
@@ -189,13 +190,14 @@ describe('每次发布的完整便携包', () => {
     for (const path of preservedInputs) expect(readFileSync(join(app, path), 'utf8')).toBe('只读输入')
     expect(zip.names).toContain('app/locales/en-US.pak')
     expect(zip.names).toContain('app/locales/zh-CN.pak')
-    expect(zip.names).not.toContain('app/resources/runtime/primary-runtime/dependencies/pnpm/index.js')
-    expect(zip.names.some((name: string) => name.startsWith('app/resources/runtime/primary-runtime/'))).toBe(false)
-    expect(zip.patch).toContain('- id: workspace-dependencies\n  disabled: true')
-    expect(zip.patch).toMatch(/id: skill-office\n\s+config:\n\s+pythonEnvironment: user/u)
+    expect(zip.names).toContain('app/resources/runtime/primary-runtime/dependencies/python/python.exe')
+    expect(zip.names).toContain('app/resources/runtime/primary-runtime/dependencies/pnpm/index.js')
+    expect(zip.names).not.toContain('app/resources/runtime/pnpm/index.js')
+    expect(zip.patch).not.toContain('workspace-dependencies')
+    expect(zip.patch).not.toContain('pythonEnvironment')
     expect(zip.names).not.toContain('app/locales/ja.pak')
     expect(zip.names).not.toContain('app/resources/runtime/pnpm/index.js')
-    expect(zip.manifest).toEqual({ pluginVersion: pkg.version, dshVersion: '0.3.0-rc.5' })
+    expect(zip.manifest).toEqual({ pluginVersion: pkg.version, dshVersion: '0.4.0-alpha.2' })
     // 出厂默认追加的宿主 bundle（FACTORY_EXPERIMENTAL_BUNDLES，
     // 见 scripts/package-release-portable.mjs）。2026-12-18 起不再预装
     // dsh-coding-subscription-oauth。这里故意硬编码，钉住意外变动。
@@ -239,12 +241,15 @@ describe('每次发布的完整便携包', () => {
       expect(zip.names).toContain(`vendor/${plugin.tarball}`)
       expect(posix.normalize(posix.join('home/profiles/desktop', localSpec.slice('file:'.length)))).toBe(`vendor/${plugin.tarball}`)
     }
+    // dsh-connect-workbuddy 5.43.4 官方包已原生放宽 engines.dsh 与 dsh-* peer 到 <0.5.0-0，
+    // 不再需要 5.43.1 的本地重打包，恢复按精确版本登记；300K 上下文补丁仍由物化与实例更新流程套用。
+    expect(zip.profile.dependencies['dsh-connect-workbuddy']).toBe(vendorVersion('dsh-connect-workbuddy'))
     expect(zip.names).toContain('home/profiles/desktop/node_modules/dsh-lazy-tools/lib/index.js')
     expect(zip.names).toContain('home/profiles/desktop/node_modules/dsh-lazy-tools/cordis.patch.yml')
     const shipped = spawnSync('python', ['-c',
       'import sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); print(z.read("home/profiles/desktop/node_modules/dsh-better-sidebar/lib/index.js").decode())', out], { encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 })
     expect(shipped.status, shipped.stderr).toBe(0)
-    // 0.35.1 起上游只注入 connection.authentication，再用 connection.admit 做准入。
+    // 0.36.0 与 0.35.1 一样只注入 connection.authentication，再用 connection.admit 做准入。
     // requestRejection 与 dsh-session/surface 都已从产物里消失，surface 迁移补丁返回
     // unchanged，所以这一层不再落 dsh-host-compatibility.json。
     expect(shipped.stdout).toContain('ctx.inject(["connection.authentication"], (providerCtx) => {')
@@ -257,7 +262,6 @@ describe('每次发布的完整便携包', () => {
     for (const name of ['dsh-webops-plugin', 'dsh-context', 'dsh-better-sidebar', 'dsh-connect-workbuddy']) {
       expect(zip.names).toContain(`home/profiles/desktop/node_modules/${name}/package.json`)
     }
-    expect(zip.profile.dependencies['dsh-connect-workbuddy']).toBe(vendorVersion('dsh-connect-workbuddy'))
     // 新插件沿用 workbuddy-runtime.lock.json 的隔离运行时（pi-ai 及其传递依赖）。
     expect(zip.names).toContain('home/profiles/desktop/node_modules/dsh-connect-workbuddy/node_modules/@earendil-works/pi-ai/package.json')
     expect(zip.names).toContain('home/profiles/desktop/node_modules/dsh-connect-workbuddy/node_modules/openai/package.json')

@@ -40,9 +40,9 @@ concurrency:
 
 env:
   # 默认 pin 到与本机 checkout 一致的提交，避免上游 main 漂移把构建搞挂。
-  # 42235f1263a = tag `dsh-v0.3.0-rc.5`：与 `release-desktop.yml`
+  # 22f5e5ba5 = tag `dsh-v0.4.0-alpha.2`：与 `release-desktop.yml`
   # 用同一个 ref，也让本 workflow 的构建对着我们实际随包出货的那个 harness 版本。
-  HARNESS_REF: ${{ inputs.harness_ref || '42235f1263a2e7bd2e07617d27f498dcbb77a261' }}
+  HARNESS_REF: ${{ inputs.harness_ref || '22f5e5ba5fe4990824a6d5101e75d752763d9ac0' }}
   TAG: ${{ inputs.tag }}
   DSH_ELECTRON_MIRROR: https://github.com/electron/electron/releases/download/
   # 完整便携包从本 tag 的补丁与固定 HARNESS_REF 完整重编，不复用可能缺少新补丁的旧公开壳。

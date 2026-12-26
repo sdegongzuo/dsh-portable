@@ -1,12 +1,12 @@
 diff --git a/apps/desktop-host/src/cli.ts b/apps/desktop-host/src/cli.ts
-index 10757b7ab13..a16a17f83b5 100644
+index 10757b7ab13..8eda8184bf5 100644
 --- a/apps/desktop-host/src/cli.ts
 +++ b/apps/desktop-host/src/cli.ts
 @@ -1,6 +1,6 @@
  /** Public dsh commands using the immutable runtime carried by the Desktop installation. */
  
 -import { basename, delimiter, dirname, join, resolve } from 'node:path'
-+import { basename, dirname, resolve } from 'node:path'
++import { basename, dirname } from 'node:path'
  import { runCli } from '@deepseek-ai/dsh/lib/bin.js'
  
  /**
@@ -38,31 +38,16 @@ index 10757b7ab13..a16a17f83b5 100644
  }
  
  if (import.meta.main) {
-@@ -39,5 +28,5 @@ if (import.meta.main) {
+@@ -38,6 +27,5 @@ if (import.meta.main) {
+     const { installWindowsCliSignals } = await import('./windows-cli-signals.ts')
      await installWindowsCliSignals()
    }
-   const runtimeDir = resolve(import.meta.dirname, '../../../..')
+-  const runtimeDir = resolve(import.meta.dirname, '../../../..')
 -  await runDesktopCli(join(dirname(runtimeArchivePath(runtimeDir) ?? runtimeDir), 'runtime'))
 +  await runDesktopCli()
  }
-diff --git a/apps/desktop-host/src/index.ts b/apps/desktop-host/src/index.ts
-index 5e6fea219f8..c7060624b47 100644
---- a/apps/desktop-host/src/index.ts
-+++ b/apps/desktop-host/src/index.ts
-@@ -49,8 +49,9 @@ async function main(): Promise<void> {
-   })
-   const receiverPath = values['frame-receiver-path']
-   if (receiverPath !== undefined && !isAbsolute(receiverPath)) throw new Error('--frame-receiver-path must be absolute')
--  // Set before the launch-environment snapshot and profile evaluation; empty means the payload sits beside the runtime directory.
--  process.env.DSH_PRIMARY_RUNTIME = process.argv[4] || join(runtimeDir, '..', 'runtime', 'primary-runtime')
-+  // Set before the launch-environment snapshot and profile evaluation. An explicit empty value opts out
-+  // of the bundled dependency tool; this build does not ship a primary runtime payload.
-+  process.env.DSH_PRIMARY_RUNTIME = process.argv[4] || ''
-   const installAnchor = join(runtimeDir, 'node_modules', '@deepseek-ai', 'dsh', 'package.json')
-   const profile = loadProfileDirectory('dsh', projectDir, installAnchor)
-   reportSkippedBundles('dsh', profile)
 diff --git a/apps/desktop/README.md b/apps/desktop/README.md
-index 640d2491914..7a5c6b8ac5e 100644
+index 881350f448e..8f1b8da09ea 100644
 --- a/apps/desktop/README.md
 +++ b/apps/desktop/README.md
 @@ -6,6 +6,8 @@ description: "Desktop runs the Harness workspace in a native application. This r
@@ -75,7 +60,7 @@ index 640d2491914..7a5c6b8ac5e 100644
  
  Desktop runs the Harness workspace in a native application. This reference covers application behavior, development and integration; the packaging, Windows signing and publication guides own build and release operations.
 diff --git a/apps/desktop/README.zh.md b/apps/desktop/README.zh.md
-index cd084c84a9a..98f31eb7ac1 100644
+index 5acb6c93a09..85be58f5a87 100644
 --- a/apps/desktop/README.zh.md
 +++ b/apps/desktop/README.zh.md
 @@ -6,6 +6,8 @@ description: "Desktop 在原生应用中运行 Harness 工作区。本参考文
@@ -87,62 +72,11 @@ index cd084c84a9a..98f31eb7ac1 100644
  ## 概述
  
  Desktop 在原生应用中运行 Harness 工作区。本参考文档说明应用行为、开发与集成；打包、Windows 签名和发布指南分别维护构建与发布操作。
-diff --git a/apps/desktop/scripts/dev.ts b/apps/desktop/scripts/dev.ts
-index 8d51830d4a9..227441aac09 100644
---- a/apps/desktop/scripts/dev.ts
-+++ b/apps/desktop/scripts/dev.ts
-@@ -7,12 +7,11 @@ import { join, resolve } from 'node:path'
- import { parseArgs } from 'node:util'
- import { DESKTOP_HOST_PROTOCOL_VERSION } from '../src/host-protocol.ts'
- import type { DesktopRelease } from '../src/release.ts'
--import { developmentRuntimeDirectory, resolveDesktopBuildTarget } from './desktop-build-paths.mjs'
-+import { resolveDesktopBuildTarget } from './desktop-build-paths.mjs'
- import { prepareDevelopmentProject } from './development-project.ts'
- import { prepareDevelopmentApp } from './development-app.ts'
- import { prepareDevelopmentState } from './development-state.ts'
- import { nativeBuildEnvironment } from './native-package-builds.mjs'
--import { preparePrimaryRuntime } from './prepare-primary-runtime.ts'
- 
- const APP_ROOT = resolve(import.meta.dirname, '..')
- const REPOSITORY_ROOT = resolve(APP_ROOT, '..', '..')
-@@ -69,7 +68,6 @@ async function launchElectron(): Promise<void> {
-   const environment: NodeJS.ProcessEnv = {
-     ...process.env,
-     DSH_HOME: home,
--    DSH_DESKTOP_PRIMARY_RUNTIME_DIR: process.env.DSH_DESKTOP_PRIMARY_RUNTIME_DIR ?? developmentRuntimeDirectory(),
-     DSH_DESKTOP_HOST_INSPECT_PORT: String(hostPort),
-     DSH_DESKTOP_OPEN_DEVTOOLS: process.env.DSH_DESKTOP_OPEN_DEVTOOLS ?? '1',
-     ELECTRON_ENABLE_LOGGING: process.env.ELECTRON_ENABLE_LOGGING ?? '1',
-@@ -135,7 +133,6 @@ async function main(): Promise<void> {
-     release,
-     target: resolveDesktopBuildTarget(),
-   })
--  await preparePrimaryRuntime()
-   await launchElectron()
- }
- 
 diff --git a/apps/desktop/scripts/electron-builder-config.mjs b/apps/desktop/scripts/electron-builder-config.mjs
-index 8061e5493ee..5fb00373671 100644
+index 660248fc7c8..45c37867f4d 100644
 --- a/apps/desktop/scripts/electron-builder-config.mjs
 +++ b/apps/desktop/scripts/electron-builder-config.mjs
-@@ -74,7 +74,6 @@ export function createElectronBuilderConfig(
-   if (packagesMacOS && !unsigned && !skipNotarization) resolveMacOSNotarizationEnvironment(env)
-   const buildPaths = desktopTargetBuildPaths(resolveDesktopBuildTarget(env, hostPlatform, hostArch), env)
-   const output = desktopArtifactOutput(buildPaths, { unsigned, skipNotarization })
--  let primaryRuntimeDestination
-   let dshDestination
-   let windowsCode = []
-   const receiverBase = `lib/native/${resolvedPlatform}-${resolvedArch}/frame-forwarding`
-@@ -96,7 +95,7 @@ export function createElectronBuilderConfig(
-         tokenPin: env.DSH_DESKTOP_WINDOWS_TOKEN_PIN,
-         keyContainer: env.DSH_DESKTOP_WINDOWS_KEY_CONTAINER,
-         preserveSignature: async path => {
--          for (const [sourceRoot, destinationRoot] of [[join(buildPaths.runtime, 'primary-runtime'), primaryRuntimeDestination], [buildPaths.dsh, dshDestination]]) {
-+          for (const [sourceRoot, destinationRoot] of [[buildPaths.dsh, dshDestination]]) {
-             if (destinationRoot !== undefined && await preserveWindowsRuntimeSignature(path, {
-               sourceRoot, destinationRoot, runDirectory: env.DSH_DESKTOP_PACKAGING_RUN_DIR,
-             })) return true
-@@ -164,13 +163,17 @@ export function createElectronBuilderConfig(
+@@ -162,13 +162,17 @@ export function createElectronBuilderConfig(
        'package.json',
        '!node_modules/**/*.{js,cjs,mjs,ts,cts,mts,css}.map',
        '!node_modules/**/*.tsbuildinfo',
@@ -163,49 +97,15 @@ index 8061e5493ee..5fb00373671 100644
        { from: fileURLToPath(new URL('../resources/icon-windows.png', import.meta.url)), to: 'icon.png' },
        // Windows tray bitmaps; macOS keeps the Dock and ships no menu bar icon.
        ...(packagesWindows ? [{ from: fileURLToPath(new URL('../resources/tray-windows.ico', import.meta.url)), to: 'tray.ico' }] : []),
-@@ -190,7 +193,7 @@ export function createElectronBuilderConfig(
-       entitlements: fileURLToPath(new URL('./macos-entitlements.plist', import.meta.url)),
-       entitlementsInherit: fileURLToPath(new URL('./macos-entitlements.plist', import.meta.url)),
-       // Prepared runtime files retain their signatures; PAK resources are sealed by their enclosing bundle.
--      signIgnore: ['/Contents/Resources/app\\.asar\\.unpacked/dsh(?:/|$)', '/Contents/Resources/runtime/primary-runtime(?:/|$)', '\\.pak$'],
-+      signIgnore: ['/Contents/Resources/app\\.asar\\.unpacked/dsh(?:/|$)', '\\.pak$'],
-       notarize: !unsigned && !skipNotarization,
-       target: unsigned ? ['dmg'] : ['dmg', 'zip'],
-     },
-@@ -207,7 +210,6 @@ export function createElectronBuilderConfig(
-       context.packager.config.asarUnpack = [...(typeof existing === 'string' ? [existing] : existing), ...patterns]
-       if (packagesWindows) windowsCode = await prepareWindowsAsarUnpack(context, buildPaths.dsh)
-       if (windowsSigner !== undefined) {
--        primaryRuntimeDestination = join(context.appOutDir, 'resources', 'runtime', 'primary-runtime')
-         dshDestination = join(context.appOutDir, 'resources', 'app.asar.unpacked', 'dsh')
-       }
-       if (policy === undefined) return
-diff --git a/apps/desktop/scripts/package-target.ts b/apps/desktop/scripts/package-target.ts
-index 0142f9d7458..8a7f7870b48 100644
---- a/apps/desktop/scripts/package-target.ts
-+++ b/apps/desktop/scripts/package-target.ts
-@@ -541,7 +541,7 @@ export async function packageTarget(
-     ], buildEnv, REPOSITORY_ROOT)
-   }
-   const prepareRuntime = () => executePreparation(
--    ['run', 'prepare:runtime', ...(signPrimaryRuntime ? ['--defer-primary-runtime-smoke'] : [])], downloadEnv)
-+    ['run', 'prepare:runtime'], downloadEnv)
-   if (target.platform === 'win32') {
-     const results = await Promise.allSettled([pack(), prepareRuntime()])
-     for (const result of results) if (result.status === 'rejected') throw result.reason
-@@ -549,7 +549,6 @@ export async function packageTarget(
-     await pack()
-     await prepareRuntime()
-   }
--  if (signPrimaryRuntime) await execute(['run', 'sign:primary-runtime'], electronBuilderEnv)
-   await execute(['run', 'prepare:packages'], targetEnv)
-   await execute(['run', 'prepare:dsh', ...(signPrimaryRuntime ? ['--defer-runtime-smoke'] : [])], downloadEnv)
-   if (signPrimaryRuntime) await execute(['run', 'sign:primary-runtime', '--dsh'], electronBuilderEnv)
 diff --git a/apps/desktop/scripts/prepare-dsh.ts b/apps/desktop/scripts/prepare-dsh.ts
-index f1acddb8a8d..4a3e331bc76 100644
+index ab38e47aa3a..037a2e09264 100644
 --- a/apps/desktop/scripts/prepare-dsh.ts
 +++ b/apps/desktop/scripts/prepare-dsh.ts
-@@ -6,8 +6,7 @@ import { spawn } from 'node:child_process'
+@@ -3,12 +3,10 @@
+ import { resolveMacOSSignatureCacheDirectory } from './macos-signature-cache-directory.mjs'
+ import { packagingStep } from './packaging-step.mjs'
+ import { spawn } from 'node:child_process'
+-import { createRequire } from 'node:module'
  import { createHash } from 'node:crypto'
  import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
  import { tmpdir } from 'node:os'
@@ -215,18 +115,12 @@ index f1acddb8a8d..4a3e331bc76 100644
  import { createRuntimeProjectMetadata } from '../src/project-manager.ts'
  import { DESKTOP_HOST_PROTOCOL_VERSION } from '../src/host-protocol.ts'
  import { parseDesktopRelease, type DesktopRelease } from '../src/release.ts'
-@@ -19,7 +18,6 @@ import {
-   readDesktopCorePackageSet,
-   verifyDesktopCoreLockfile,
- } from '../src/core-package-set.ts'
--import { smokePrimaryRuntime } from './prepare-primary-runtime.ts'
- import { smokePreparedRuntime } from './smoke-prepared-runtime.ts'
- import { prepareRuntimeManifests } from './prepare-runtime-manifests.ts'
- import { prepareRuntimePatches, verifyRuntimePatches } from './prepare-runtime-patches.ts'
-@@ -49,7 +47,20 @@ const RUNTIME_ROOT = BUILD_PATHS.runtime
- const PNPM_BUILD_STATE = BUILD_PATHS.dshPnpm
+@@ -52,9 +50,20 @@ const PNPM_BUILD_STATE = BUILD_PATHS.dshPnpm
  const PACKAGE_SET_ROOT = BUILD_PATHS.packageSet
- const NODE = preparedElectronExecutable(BUILD_PATHS.electron, desktopTargetPlatform(resolveDesktopBuildTarget()).platform)
+ const TARGET = desktopTargetPlatform(resolveDesktopBuildTarget())
+ const NODE = preparedElectronExecutable(BUILD_PATHS.electron, TARGET.platform)
+-// A Windows host may not run the target CPU, so pnpm runs under the workspace Electron of the same release.
+-const BUILD_NODE = TARGET.platform === 'win32' ? createRequire(import.meta.url)('electron') as string : NODE
 -const PNPM = join(RUNTIME_ROOT, 'primary-runtime', 'dependencies', 'pnpm', 'bin', 'pnpm.mjs')
 +
 +/**
@@ -245,7 +139,7 @@ index f1acddb8a8d..4a3e331bc76 100644
  
  function manifestVersion(path: string, subject: string): string {
    const manifest = JSON.parse(readFileSync(path, 'utf8')) as { version?: unknown }
-@@ -57,6 +68,45 @@ function manifestVersion(path: string, subject: string): string {
+@@ -62,6 +71,45 @@ function manifestVersion(path: string, subject: string): string {
    return manifest.version
  }
  
@@ -291,7 +185,7 @@ index f1acddb8a8d..4a3e331bc76 100644
  function desktopRelease(): DesktopRelease {
    const version = manifestVersion(join(APP_ROOT, 'package.json'), 'desktop package')
    const dshVersion = manifestVersion(resolve(APP_ROOT, '..', '..', 'package.json'), 'root dsh package')
-@@ -73,6 +123,26 @@ function desktopRelease(): DesktopRelease {
+@@ -78,6 +126,26 @@ function desktopRelease(): DesktopRelease {
    })
  }
  
@@ -318,20 +212,20 @@ index f1acddb8a8d..4a3e331bc76 100644
  function runPnpm(args: readonly string[]): Promise<void> {
    return new Promise((resolvePromise, reject) => {
      const [command, ...commandArgs] = args
-@@ -82,9 +152,7 @@ function runPnpm(args: readonly string[]): Promise<void> {
+@@ -87,9 +155,7 @@ function runPnpm(args: readonly string[]): Promise<void> {
      const userConfig = join(config, 'npmrc')
      mkdirSync(config, { recursive: true })
      writeFileSync(userConfig, '')
--    const child = spawn(NODE, [
+-    const child = spawn(BUILD_NODE, [
 -      '--expose-internals',
 -      PNPM,
 +    const pnpmArgs = [
        `--config.registry=${registry}`,
        `--config.store-dir=${STORE_ROOT}`,
        '--config.verify-store-integrity=true',
-@@ -93,23 +161,18 @@ function runPnpm(args: readonly string[]): Promise<void> {
-       `--config.userconfig=${userConfig}`,
-       command,
+@@ -100,24 +166,18 @@ function runPnpm(args: readonly string[]): Promise<void> {
+       `--os=${TARGET.platform}`,
+       `--cpu=${TARGET.arch}`,
        ...commandArgs,
 -    ], {
 -      cwd: BUILD_ROOT,
@@ -342,7 +236,8 @@ index f1acddb8a8d..4a3e331bc76 100644
 -        NPM_CONFIG_REGISTRY: registry,
 -        NPM_CONFIG_STORE_DIR: STORE_ROOT,
 -        NPM_CONFIG_USERCONFIG: userConfig,
--        ...desktopNodeEnvironment(NODE, join(RUNTIME_ROOT, 'bin'), {}),
+-        npm_config_arch: TARGET.arch,
+-        ...desktopNodeEnvironment(BUILD_NODE, join(RUNTIME_ROOT, 'bin'), {}),
 -        PATH: `${join(RUNTIME_ROOT, 'bin')}${delimiter}${process.env.PATH ?? ''}`,
 -        XDG_CACHE_HOME: join(PNPM_BUILD_STATE, 'cache'),
 -        XDG_CONFIG_HOME: config,
@@ -365,7 +260,7 @@ index f1acddb8a8d..4a3e331bc76 100644
      child.once('error', reject)
      child.once('close', (code, signal) => {
        if (code === 0) resolvePromise()
-@@ -133,15 +196,54 @@ async function main(): Promise<void> {
+@@ -141,15 +201,54 @@ async function main(): Promise<void> {
        createRuntimeProjectMetadata(BUILD_ROOT, release)
        return prepareRuntimePatches(BUILD_ROOT, resolve(APP_ROOT, '..', '..'))
      })
@@ -420,67 +315,72 @@ index f1acddb8a8d..4a3e331bc76 100644
      const packageSet = readDesktopCorePackageSet(BUILD_ROOT, release.version)
      const targetName = resolveDesktopBuildTarget()
      const target = desktopTargetPlatform(targetName)
-@@ -186,10 +288,8 @@ async function main(): Promise<void> {
-     if (process.platform === 'darwin' && process.env.DSH_DESKTOP_UNSIGNED !== '1') {
-       const cacheDirectory = resolveMacOSSignatureCacheDirectory(process.env, BUILD_PATHS.root)
-       await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'sign:dsh-native', () => signMacOSRuntime(DSH_OUTPUT_ROOT, resolveDesktopAppId(process.env), resolveMacOSSigningEnvironment(process.env), target.arch, cacheDirectory))
--      await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'sign:primary-native', () => signMacOSRuntime(join(RUNTIME_ROOT, 'primary-runtime'), resolveDesktopAppId(process.env), resolveMacOSSigningEnvironment(process.env), target.arch, cacheDirectory, 'primary'))
-     }
-     await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'runtime:manifests', () => prepareRuntimeManifests(DSH_OUTPUT_ROOT))
--    await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'runtime:primary-smoke', async () => smokePrimaryRuntime(join(RUNTIME_ROOT, 'primary-runtime')))
-     await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'runtime:write-descriptor', async () => {
-       const writeRuntime = target.platform === 'win32' ? writeDesktopRuntimeAsync : writeDesktopRuntime
-       return writeRuntime(DSH_OUTPUT_ROOT, release, packageSet.packages.map(entry => entry.name), target)
+diff --git a/apps/desktop/scripts/prepare-primary-runtime.ts b/apps/desktop/scripts/prepare-primary-runtime.ts
+index d67eadba2c9..4340909611f 100644
+--- a/apps/desktop/scripts/prepare-primary-runtime.ts
++++ b/apps/desktop/scripts/prepare-primary-runtime.ts
+@@ -3,7 +3,7 @@
+ import { readFileSync } from 'node:fs'
+ import { join } from 'node:path'
+ import { preparePrimaryRuntime as preparePayload, smokePrimaryRuntime as smokePayload } from '../../../scripts/primary-runtime/prepare.ts'
+-import { parsePrimaryRuntime, workspaceDependencyPaths } from '../../../packages/skill/tool-workspace-dependencies/src/index.ts'
++import { parsePrimaryRuntime } from '../../../packages/skill/tool-workspace-dependencies/src/index.ts'
+ import { resolveDesktopBuildTarget, resolveDesktopTargetBuildPaths } from './desktop-build-paths.mjs'
+ import { scrubWindowsSigningEnvironment } from './windows-sign.mjs'
+ 
+@@ -15,7 +15,8 @@ import { scrubWindowsSigningEnvironment } from './windows-sign.mjs'
+ export async function preparePrimaryRuntime(options: { deferSmoke?: boolean } = {}): Promise<void> {
+   const paths = resolveDesktopTargetBuildPaths()
+   const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string }
+-  await preparePayload({ target: resolveDesktopBuildTarget(), output: paths.runtime, cache: paths.downloads, version })
++  // 便携版只随包 Office 需要的 Python/Office 库；Node/pnpm/PTC 继续使用系统运行时。
++  await preparePayload({ target: resolveDesktopBuildTarget(), output: paths.runtime, cache: paths.downloads, version, pythonOnly: true })
+   if (!options.deferSmoke) smokePrimaryRuntime(join(paths.runtime, 'primary-runtime'))
+ }
+ 
+@@ -26,8 +27,6 @@ export async function preparePrimaryRuntime(options: { deferSmoke?: boolean } =
+ export function smokePrimaryRuntime(root: string): void {
+   const manifest = parsePrimaryRuntime(JSON.parse(readFileSync(join(root, 'runtime.json'), 'utf8')))
+   if (Object.keys(manifest.pythonPackages).length === 0) throw new Error('primary runtime: missing Python distribution versions; prepare the payload before running its smoke checks.')
+-  const entries = workspaceDependencyPaths(root, manifest)
+-  if (entries.node === undefined || entries.pnpm === undefined) throw new Error('primary runtime: the Desktop payload must declare node and pnpm components.')
+   if (manifest.platform !== process.platform || manifest.arch !== process.arch) {
+     console.log('primary runtime: interpreter execution deferred to the target host')
+     return
 diff --git a/apps/desktop/scripts/prepare-runtime.ts b/apps/desktop/scripts/prepare-runtime.ts
-index 26a1d34b1c1..465951b2a05 100644
+index ca6fc083fa9..295e8e9c4d5 100644
 --- a/apps/desktop/scripts/prepare-runtime.ts
 +++ b/apps/desktop/scripts/prepare-runtime.ts
-@@ -4,13 +4,10 @@ import { execFileSync } from 'node:child_process'
- import { chmodSync, cpSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
- import { createRequire } from 'node:module'
- import { join } from 'node:path'
--import { parseArgs } from 'node:util'
+@@ -7,7 +7,6 @@ import { join } from 'node:path'
+ import { parseArgs } from 'node:util'
  import { downloadArtifact } from '@electron/get'
  import extractZip from 'extract-zip'
 -import { readPrimaryRuntime } from '../../../packages/skill/tool-workspace-dependencies/src/index.ts'
  import { desktopTargetPlatform, preparedElectronExecutable, resolveDesktopBuildTarget, resolveDesktopTargetBuildPaths } from './desktop-build-paths.mjs'
  import { packagingStep } from './packaging-step.mjs'
--import { preparePrimaryRuntime } from './prepare-primary-runtime.ts'
- import { prepareDesktopCli } from './prepare-cli.ts'
- import { prepareCommandLink } from './prepare-command-link.ts'
- 
-@@ -49,24 +46,11 @@ function prepareCli({ platform, arch }: DesktopTarget): void {
- }
- 
+ import { preparePrimaryRuntime } from './prepare-primary-runtime.ts'
+@@ -53,6 +52,7 @@ function prepareCli({ platform, arch }: DesktopTarget): void {
  async function main(): Promise<void> {
--  const { values } = parseArgs({ options: { 'defer-primary-runtime-smoke': { type: 'boolean', default: false } } })
+   const { values } = parseArgs({ options: { 'defer-primary-runtime-smoke': { type: 'boolean', default: false } } })
    const target = desktopTargetPlatform(resolveDesktopBuildTarget())
 +  const pnpm = systemPnpmVersion()
    rmSync(RUNTIME_ROOT, { recursive: true, force: true })
    mkdirSync(RUNTIME_ROOT, { recursive: true })
--  const preparePrimary = () => packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'prepare:primary-runtime',
--    () => preparePrimaryRuntime({ deferSmoke: values['defer-primary-runtime-smoke'] }))
--  let nodeVersion: string
--  if (target.platform === 'win32') {
--    const [electron, primary] = await Promise.allSettled([prepareElectron(target), preparePrimary()])
--    if (electron.status === 'rejected') throw electron.reason
--    if (primary.status === 'rejected') throw primary.reason
--    nodeVersion = electron.value
--  } else {
--    nodeVersion = await prepareElectron(target)
--    await preparePrimary()
--  }
+   const preparePrimary = () => packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'prepare:primary-runtime',
+@@ -67,8 +67,6 @@ async function main(): Promise<void> {
+     nodeVersion = await prepareElectron(target)
+     await preparePrimary()
+   }
 -  const { pnpm } = await readPrimaryRuntime(join(RUNTIME_ROOT, 'primary-runtime'))
 -  if (pnpm === undefined) throw new Error('desktop runtime: primary-runtime manifest has no pnpm version')
-+  const nodeVersion = await prepareElectron(target)
    await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'prepare:cli', async () => { prepareCli(target) })
    writeFileSync(join(RUNTIME_ROOT, 'versions.json'), `${JSON.stringify({
      schemaVersion: 1,
-@@ -75,4 +59,18 @@ async function main(): Promise<void> {
+@@ -77,4 +75,18 @@ async function main(): Promise<void> {
    }, undefined, 2)}\n`)
  }
  
-+/** Desktop no longer bundles pnpm; record the system pnpm version in the release descriptor. */
++/** 其他工具优先系统 pnpm；versions.json 记录系统 pnpm 版本，Office Python 仍由 primary runtime 提供。 */
 +function systemPnpmVersion(): string {
 +  let output: string
 +  try {
@@ -496,7 +396,7 @@ index 26a1d34b1c1..465951b2a05 100644
 +
  await main()
 diff --git a/apps/desktop/scripts/smoke-packaged-runtime.ts b/apps/desktop/scripts/smoke-packaged-runtime.ts
-index 53c7a277d15..bbe7405da90 100644
+index 2070a075180..801ca287f6e 100644
 --- a/apps/desktop/scripts/smoke-packaged-runtime.ts
 +++ b/apps/desktop/scripts/smoke-packaged-runtime.ts
 @@ -1,4 +1,5 @@
@@ -529,10 +429,10 @@ index 53c7a277d15..bbe7405da90 100644
 +await smokePreparedRuntime(external ? externalRuntime : join(resources, 'app.asar', 'dsh'), executable,
 +  join(resources, 'runtime'), descriptor)
 diff --git a/apps/desktop/scripts/smoke-prepared-runtime.ts b/apps/desktop/scripts/smoke-prepared-runtime.ts
-index a67bc28c2ad..1b794422612 100644
+index 576bddd616d..b4ddcd2ead8 100644
 --- a/apps/desktop/scripts/smoke-prepared-runtime.ts
 +++ b/apps/desktop/scripts/smoke-prepared-runtime.ts
-@@ -31,7 +31,7 @@ export async function smokePreparedRuntime(
+@@ -35,7 +35,7 @@ export async function smokePreparedRuntime(
      const { stdout } = await promisify(execFile)(node, [
        '--expose-internals', resolve(import.meta.dirname, '../tests/fixtures/runtime-payload-smoke.mjs'), root, resourcesRuntime,
      ], { timeout: 120_000, windowsHide: true,
@@ -541,67 +441,19 @@ index a67bc28c2ad..1b794422612 100644
        if (error instanceof Error) {
          if ('stdout' in error && typeof error.stdout === 'string') process.stdout.write(error.stdout)
          if ('stderr' in error && typeof error.stderr === 'string') process.stderr.write(error.stderr)
-@@ -42,7 +42,7 @@ export async function smokePreparedRuntime(
-       throw error
-     })
-     process.stdout.write(stdout)
--    await smokeDesktopRuntime(root, node, descriptor, environment, resourcesRuntime)
-+    await smokeDesktopRuntime(root, node, descriptor, environment)
-   } finally {
-     await rm(cache, { recursive: true, force: true })
-   }
 diff --git a/apps/desktop/scripts/smoke-runtime.ts b/apps/desktop/scripts/smoke-runtime.ts
-index 175aa3e985d..e090ba341f9 100644
+index 175aa3e985d..20afe64f813 100644
 --- a/apps/desktop/scripts/smoke-runtime.ts
 +++ b/apps/desktop/scripts/smoke-runtime.ts
-@@ -7,7 +7,6 @@ import { join } from 'node:path'
- import { execFile } from 'node:child_process'
- import { promisify } from 'node:util'
- import { fileURLToPath } from 'node:url'
--import { readPrimaryRuntime, workspaceDependencyPaths } from '../../../packages/skill/tool-workspace-dependencies/src/index.ts'
- import { DesktopHostProcess } from '../src/host-process.ts'
- import { createPluginProfile } from '../src/project-manager.ts'
- import type { DesktopRuntimeDescriptor } from '../src/runtime-tree.ts'
-@@ -32,11 +31,10 @@ export function assertOfficeSkillsLoadable(results: ReadonlyArray<{ readonly nam
-  * @param node - Prepared target Electron executable.
-  * @param runtime - Verified resource descriptor.
-  * @param environment - Credential-scrubbed build environment and private native cache.
-- * @param resourcesRuntime - Bundled interpreters outside the application archive.
-  * @returns Resolves after checks and teardown; rejects on a check or teardown failure.
-  */
- export async function smokeDesktopRuntime(
--  root: string, node: string, runtime: DesktopRuntimeDescriptor, environment: NodeJS.ProcessEnv, resourcesRuntime: string,
-+  root: string, node: string, runtime: DesktopRuntimeDescriptor, environment: NodeJS.ProcessEnv,
- ): Promise<void> {
-   const home = mkdtempSync(join(tmpdir(), 'dsh-desktop-smoke-'))
-   const profile = join(home, 'profiles', 'desktop')
-@@ -49,8 +47,7 @@ export async function smokeDesktopRuntime(
-     npm_config_store_dir: join(home, 'store'), npm_config_enable_global_virtual_store: 'false',
+@@ -50,7 +50,6 @@ export async function smokeDesktopRuntime(
    }
    const host = new DesktopHostProcess(node, root, profile, {
--    environment: hostEnvironment, primaryRuntime: join(resourcesRuntime, 'primary-runtime'),
+     environment: hostEnvironment, primaryRuntime: join(resourcesRuntime, 'primary-runtime'),
 -    packageManager: { pnpm: join(resourcesRuntime, 'primary-runtime', 'dependencies', 'pnpm', 'bin', 'pnpm.mjs'), nodeBin: join(resourcesRuntime, 'bin') },
-+    environment: hostEnvironment, primaryRuntime: '',
    })
    let timer: ReturnType<typeof setTimeout> | undefined
    try {
-@@ -85,11 +82,11 @@ export function apply(ctx) {
-     await runCli(['remove', installedName])
-     if (existsSync(installedEntry)) throw new Error('desktop runtime: CLI did not remove the local plugin')
-     console.log('desktop runtime: CLI offline plugin installation and removal passed')
--    const primary = join(resourcesRuntime, 'primary-runtime')
--    const dependencies = workspaceDependencyPaths(primary, await readPrimaryRuntime(primary))
--    await promisify(execFile)(dependencies.python, ['-I', '-B',
-+    await promisify(execFile)(process.env.DSH_DESKTOP_SMOKE_PYTHON ?? 'python', ['-I', '-B',
-       fileURLToPath(new URL('../tests/fixtures/office-conversion-inputs.py', import.meta.url)), home],
--    { env: environment, timeout: 120_000, windowsHide: true })
-+    { env: environment, timeout: 120_000, windowsHide: true }).catch((error: unknown) => {
-+      throw new Error(`desktop runtime: system python with Office packages is required (python -m pip install openpyxl python-docx python-pptx Pillow lxml XlsxWriter pypdf numpy pandas): ${error instanceof Error ? error.message : String(error)}`)
-+    })
-     const inputs = ['docx', 'xlsx', 'pptx'].map(extension => ({ extension,
-       bytes: readFileSync(join(home, `input.${extension}`)).toString('base64') }))
-     const cordis = runtime.sharedPackages.find(entry => entry.name === '@deepseek-ai/cordis')
-@@ -199,7 +196,7 @@ export function apply(ctx) {
+@@ -199,7 +198,7 @@ export function apply(ctx) {
      const installationResult = await installation.text()
      const installed = await fetch(new URL('/desktop-smoke-installed', ready.url), { headers: { cookie } })
      if (!installation.ok || !installed.ok || await installed.text() !== 'installed plugin ready') {
@@ -630,7 +482,7 @@ index d406c272358..36bb70f4fbb 100644
    if (!inside(appDir, sourceRoot)) {
      // Builder's source matcher slices the appDir prefix even for external FileSets.
 diff --git a/apps/desktop/src/command-management.ts b/apps/desktop/src/command-management.ts
-index 34c7848dfb3..f728eb02860 100644
+index dd3b6ec90d7..60b127c0711 100644
 --- a/apps/desktop/src/command-management.ts
 +++ b/apps/desktop/src/command-management.ts
 @@ -1,7 +1,8 @@
@@ -642,8 +494,8 @@ index 34c7848dfb3..f728eb02860 100644
 +import { existsSync } from 'node:fs'
  import { userInfo } from 'node:os'
  import { promisify } from 'node:util'
- import type { MessageBoxOptions, MessageBoxReturnValue } from 'electron'
-@@ -120,6 +121,20 @@ async function shellCommand(): Promise<{ activeCommand?: string; selectionUnknow
+ import { scrubbedParentEnv } from '@deepseek-ai/dsh-subprocess'
+@@ -128,6 +129,20 @@ async function shellCommand(): Promise<{ activeCommand?: string; selectionUnknow
    return isAbsolute(value) && !/[\r\n]/u.test(value) ? { activeCommand: value } : { selectionUnknown: true }
  }
  
@@ -664,7 +516,7 @@ index 34c7848dfb3..f728eb02860 100644
  /** One visible operation; updater preparation waits for its started worker to finish. */
  export class DesktopCommandManager {
    private operation: Promise<void> | undefined
-@@ -136,7 +151,7 @@ export class DesktopCommandManager {
+@@ -144,7 +159,7 @@ export class DesktopCommandManager {
    async idle(): Promise<void> { await this.operation }
  
    private async worker(operation: string, expected?: string, elevated = false): Promise<CommandState> {
@@ -673,21 +525,8 @@ index 34c7848dfb3..f728eb02860 100644
      const entry = join(this.options.resources, 'runtime', 'cli', 'command-manager.js')
      let stdout: string
      try {
-diff --git a/apps/desktop/src/host-process.ts b/apps/desktop/src/host-process.ts
-index 3eac24036c0..f2872555bd0 100644
---- a/apps/desktop/src/host-process.ts
-+++ b/apps/desktop/src/host-process.ts
-@@ -261,7 +261,7 @@ export class DesktopHostProcess {
-       entry,
-       this.runtimeDir,
-       this.projectDir,
--      // Empty asks the Host for the payload beside its runtime directory, so that layout has one owner.
-+      // Explicit empty opts out of the bundled dependency tool (this build ships no primary runtime).
-       primaryRuntime ?? '',
-       ...packageManager === undefined ? [] : [packageManager.pnpm, packageManager.nodeBin],
-       ...(frameReceiverPath === undefined ? [] : ['--frame-receiver-path', frameReceiverPath]),
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index ede9ee2cb1c..f152925aec1 100644
+index 5d5d267fdd8..6f619593c6a 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
 @@ -7,8 +7,10 @@ import { DesktopUpdateSettings, type DesktopUpdateConfigVersion } from './update
@@ -696,13 +535,13 @@ index ede9ee2cb1c..f152925aec1 100644
  import { WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.ts'
 +import { existsSync } from 'node:fs'
  import { access, readFile, writeFile } from 'node:fs/promises'
--import { join } from 'node:path'
+-import { isAbsolute, join } from 'node:path'
 +import { createRequire } from 'node:module'
-+import { delimiter, join } from 'node:path'
++import { delimiter, isAbsolute, join } from 'node:path'
+ import { adoptMovedAppImage, installLinuxAppImageEntry } from './linux-appimage-entry.ts'
  import { fileURLToPath } from 'node:url'
  import {
-   app,
-@@ -27,7 +29,8 @@ import {
+@@ -28,7 +30,8 @@ import {
    type IpcMainInvokeEvent,
    type MenuItemConstructorOptions,
  } from 'electron'
@@ -712,10 +551,10 @@ index ede9ee2cb1c..f152925aec1 100644
  import { DesktopProjectManager } from './project-manager.ts'
  import { createDesktopSharedTextures } from './shared-texture/main.ts'
  import { DesktopHostFatalError, DesktopHostProcess, DesktopHostUncleanExitError } from './host-process.ts'
-@@ -73,6 +76,57 @@ import { DesktopQuitConfirmation } from './quit-confirmation.ts'
- import { DesktopTray } from './tray.ts'
- import { DesktopBackgroundNotice } from './background-notice.ts'
+@@ -85,6 +88,57 @@ function appImageDataHome(): string {
+ }
  
+ let focusPrimaryWindow = (_secondLaunch?: boolean): void => {}
 +// 让 host 子进程（以及跑在里面的插件）知道 shell 主 exe 在哪 —— 便携版没有独立的
 +// electron.exe，browser-electron 的窗口宿主只能用这个 exe 起第二个实例。
 +//
@@ -767,19 +606,19 @@ index ede9ee2cb1c..f152925aec1 100644
 +// 包目录决定便携实例的全部数据归属，早于日志、会话与单实例锁初始化。
 +const portableHome = configurePortableData(app, process.execPath, process.env)
 +
- let focusPrimaryWindow = (): void => {}
  let stopForRecovery = async (): Promise<void> => { await stopOperationReports() }
  let shuttingDown = false
-@@ -93,7 +147,7 @@ const rendererConsole = new RendererConsoleTail()
+ /**
+@@ -104,7 +158,7 @@ const rendererConsole = new RendererConsoleTail()
  
  // Platform-conventional logs directory (macOS ~/Library/Logs/<name>, otherwise under userData);
  // set before ready so the first fatal report already resolves under it.
 -app.setAppLogsPath()
 +if (portableHome === undefined) app.setAppLogsPath()
  
- function currentDesktopLocale(): ReturnType<typeof resolveDesktopLocale> {
-   return resolveDesktopLocale(windowsLanguage ?? app.getLocale())
-@@ -201,32 +255,27 @@ protocol.registerSchemesAsPrivileged([{
+ if (process.platform === 'linux' && app.isPackaged) {
+   app.on('browser-window-created', (_event, window) => {
+@@ -227,24 +281,27 @@ protocol.registerSchemesAsPrivileged([{
  
  interface RuntimeResources {
    readonly frameReceiverPath: string
@@ -811,19 +650,11 @@ index ede9ee2cb1c..f152925aec1 100644
    const nativeRoot = development ? app.getAppPath() : join(process.resourcesPath, 'app.asar.unpacked')
    const frameReceiverPath = join(nativeRoot, 'lib', 'native', `${process.platform}-${process.arch}`, 'frame-forwarding.node')
 -  return { node, nodeBin, pnpm, dsh, frameReceiverPath }
--}
--
--function developmentPrimaryRuntime(): string {
--  const directory = process.env.DSH_DESKTOP_PRIMARY_RUNTIME_DIR
--  if (directory === undefined || directory === '') {
--    throw new Error('dsh desktop: DSH_DESKTOP_PRIMARY_RUNTIME_DIR is required for an unpackaged launch')
--  }
--  return directory
 +  return { node, dsh, frameReceiverPath }
  }
  
- function developmentHostInspectPort(enabled: boolean): number | undefined {
-@@ -306,6 +355,15 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
+ function developmentPrimaryRuntime(): string {
+@@ -333,6 +390,15 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
      if (['http:', 'https:'].includes(new URL(url).protocol)) void shell.openExternal(url)
      return { action: 'deny' }
    })
@@ -836,31 +667,10 @@ index ede9ee2cb1c..f152925aec1 100644
 +      window.setTitle(`${title} · ${instanceName}`)
 +    })
 +  }
-   if (process.platform === 'darwin' || process.platform === 'win32') {
+   if (process.platform === 'darwin' || process.platform === 'win32' || primary) {
      // Fullscreen hides native window controls; overlays drop their caption clearance.
      const sendFullscreen = (): void => {
-@@ -386,6 +444,11 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
- }
- 
- async function main(): Promise<void> {
-+  // 0.2.2-alpha.2 上游把「缺文件/缺字段/显式 false 都抑制 test auth 弹窗」写成了用例契约
-+  // （tests/main-startup.spec.ts 的 suppresses every test auth dialog…）。便携版原先在
-+  // 0.2.1-alpha.2 时代用 `{ allowTestAuthPopupWindow: true }` 兜底，是为了保住「手动检查
-+  // 更新时询问登录」；现在这条兜底会直接推翻上游契约，而便携版本就没有飞书登录入口，
-+  // 于是退回上游默认（false）：「启动不弹」仍由下面删掉 queuePolicyAuthentication 的那处保证。
-   const desktopSettings = await readDesktopSettings(app.getPath('userData'))
-   void pruneCrashReports(app.getPath('logs'))
-   const journalDirectory = process.env.DSH_DESKTOP_UPDATE_JOURNAL_DIR
-@@ -393,18 +456,15 @@ async function main(): Promise<void> {
-   const resources = runtimeResources()
-   const paths = resolveDesktopPaths()
-   const development = !app.isPackaged
--  const primaryRuntime = development
--    ? developmentPrimaryRuntime()
--    : join(process.resourcesPath, 'runtime', 'primary-runtime')
-   const activeProject = paths.profile
-   const manager = new DesktopProjectManager(paths, resources)
-   // Dock and Finder launches inherit only launchd's environment; every Host shares one login-shell read.
+@@ -440,9 +506,9 @@ async function main(): Promise<void> {
    const loginShellRead = new AbortController()
    // The probe runs in its own process group, which outlives Desktop unless the read is aborted.
    app.on('will-quit', () => { loginShellRead.abort() })
@@ -872,18 +682,15 @@ index ede9ee2cb1c..f152925aec1 100644
      for (const failure of result.failures) console.warn(`desktop login shell: ${failure.shell} failed (${failure.reason})`)
      return result.environment
    })
-@@ -549,8 +609,8 @@ async function main(): Promise<void> {
-     const host = new DesktopHostProcess(resources.node, resources.dsh, activeProject, {
+@@ -590,7 +656,6 @@ async function main(): Promise<void> {
        inspectPort: developmentHostInspectPort(development),
        environment: { ...hostEnvironment, DSH_CLIENT_VERSION: desktopClientVersion() },
--      primaryRuntime,
+       primaryRuntime,
 -      packageManager: resources,
-+      // 不再携带 primary runtime；Host 把显式空串视为未启用 workspace-dependencies。
-+      primaryRuntime: '',
        frameReceiverPath: resources.frameReceiverPath,
        channels: [textures.channel],
        onFailure(error) {
-@@ -885,6 +945,10 @@ async function main(): Promise<void> {
+@@ -926,6 +991,10 @@ async function main(): Promise<void> {
      return browserGuests.release(event.sender, lease)
    })
  
@@ -894,25 +701,25 @@ index ede9ee2cb1c..f152925aec1 100644
    session.defaultSession.webRequest.onBeforeSendHeaders({ urls: ['ws://127.0.0.1/*', 'wss://127.0.0.1/*'] }, (details, callback) => {
      if (hostUrl === undefined || hostCookie === undefined || details.webContentsId !== mainWindow?.webContents.id) {
        callback({})
-@@ -1333,7 +1397,7 @@ async function main(): Promise<void> {
-   if (process.platform === 'win32') {
+@@ -1386,7 +1455,7 @@ async function main(): Promise<void> {
+   const createDesktopTray = (): void => {
      // The tray is the way back to a hidden window; without it, relaunching the application still focuses it.
      try {
--      tray = new DesktopTray({ iconPath: trayIconPath, locale: currentDesktopLocale,
-+      tray = new DesktopTray({ iconPath: trayIconPath, locale: currentDesktopLocale, instanceName,
+-      tray = new DesktopTray({ iconPath: process.platform === 'linux' ? applicationIconPath : trayIconPath, locale: currentDesktopLocale,
++      tray = new DesktopTray({ iconPath: process.platform === 'linux' ? applicationIconPath : trayIconPath, locale: currentDesktopLocale, instanceName,
          open: () => { focusPrimaryWindow() }, quit: () => { app.quit() } })
      } catch (error) { console.warn('desktop tray: unavailable', error) }
    }
-@@ -1586,7 +1650,7 @@ async function main(): Promise<void> {
-     window.focus()
-   }
+@@ -1699,7 +1768,7 @@ async function main(): Promise<void> {
+       console.warn('Could not register the Linux AppImage desktop entry. Check desktop-file-utils (update-desktop-database) and XDG data directory permissions.', error)
+     })
+     await appImageWork
+-  } else if (app.isPackaged || process.env.DSH_DESKTOP_DEV_APP === '1') app.setAsDefaultProtocolClient('dsh')
++  } else if (portableHome === undefined && (app.isPackaged || process.env.DSH_DESKTOP_DEV_APP === '1')) app.setAsDefaultProtocolClient('dsh')
  
--  if (app.isPackaged || process.env.DSH_DESKTOP_DEV_APP === '1') app.setAsDefaultProtocolClient('dsh')
-+  if (portableHome === undefined && (app.isPackaged || process.env.DSH_DESKTOP_DEV_APP === '1')) app.setAsDefaultProtocolClient('dsh')
-   app.on('open-url', (event, url) => {
-     event.preventDefault()
-     if (url === 'dsh://open' || url === 'dsh://open/') focusPrimaryWindow()
-@@ -1690,9 +1754,8 @@ async function main(): Promise<void> {
+   focusPrimaryWindow = (secondLaunch = false) => {
+     if (quitting) return
+@@ -1832,9 +1901,8 @@ async function main(): Promise<void> {
        },
        download: downloadUpdate, install: version => updates.install(version),
      })
@@ -924,11 +731,10 @@ index ede9ee2cb1c..f152925aec1 100644
    }
    automaticCheck()
    await reconcileBackend().catch(() => undefined)
-@@ -1705,19 +1768,31 @@ async function main(): Promise<void> {
+@@ -1847,32 +1915,44 @@ async function main(): Promise<void> {
    publishUpdate(updateState)
  }
  
--const ownsDesktopInstance = claimDesktopSingleInstance(app, () => { focusPrimaryWindow() })
 +// 窗口宿主模式：便携版里 browser-electron 用主 exe 起第二个实例来开浏览器窗口，
 +// 靠 `DSH_BROWSER_ELECTRON_HOST` 把宿主脚本的绝对路径传进来
 +// （「Exe host.cjs」在打包应用上不成立 —— app 路径固定在 asar 里，argv 里的脚本会被忽略）。
@@ -936,6 +742,20 @@ index ede9ee2cb1c..f152925aec1 100644
 +// 必须在 `claimDesktopSingleInstance` **之前**接管：先抢了单实例锁的话第二个实例会直接退出。
 +// 宿主只管开窗口，不碰 profile、也不开主窗口。
 +const browserHostScript = process.env.DSH_BROWSER_ELECTRON_HOST
+ const launchIdentity = process.platform === 'linux' && app.isPackaged && process.env.APPIMAGE
+   ? { appImagePath: process.env.APPIMAGE, appVersion: app.getVersion() } : undefined
+-const ownsDesktopInstance = claimDesktopSingleInstance(app, (data) => {
+-  if (!launchIdentity || !data || !canMoveImage()) {
+-    focusPrimaryWindow(true)
+-    return
+-  }
+-  appImageWork = appImageWork.then(async () => {
+-    await adoptMovedAppImage(appImageDataHome(), launchIdentity.appVersion, data, process.env)
+-  }).catch((error: unknown) => {
+-    console.warn('Could not update the moved AppImage path.', error)
+-  })
+-  void appImageWork.then(() => { focusPrimaryWindow(true) })
+-}, launchIdentity)
  
 -if (ownsDesktopInstance) void app.whenReady().then(main).catch(async (error: unknown) => {
 -  const message = error instanceof Error ? error.message : String(error)
@@ -954,7 +774,18 @@ index ede9ee2cb1c..f152925aec1 100644
 +if (browserHostScript !== undefined && browserHostScript !== '') {
 +  createRequire(import.meta.url)(browserHostScript)
 +} else {
-+  const ownsDesktopInstance = claimDesktopSingleInstance(app, () => { focusPrimaryWindow() })
++  const ownsDesktopInstance = claimDesktopSingleInstance(app, (data) => {
++    if (!launchIdentity || !data || !canMoveImage()) {
++      focusPrimaryWindow(true)
++      return
++    }
++    appImageWork = appImageWork.then(async () => {
++      await adoptMovedAppImage(appImageDataHome(), launchIdentity.appVersion, data, process.env)
++    }).catch((error: unknown) => {
++      console.warn('Could not update the moved AppImage path.', error)
++    })
++    void appImageWork.then(() => { focusPrimaryWindow(true) })
++  }, launchIdentity)
 +
 +  if (ownsDesktopInstance) void app.whenReady().then(main).catch(async (error: unknown) => {
 +    const message = error instanceof Error ? error.message : String(error)
@@ -1082,12 +913,12 @@ index 00000000000..e768e623735
 +  return home
 +}
 diff --git a/apps/desktop/src/tray.ts b/apps/desktop/src/tray.ts
-index b2ce416bbcd..1f6bb1480e9 100644
+index 9de54cc034a..d9eb9febd6e 100644
 --- a/apps/desktop/src/tray.ts
 +++ b/apps/desktop/src/tray.ts
 @@ -7,6 +7,8 @@ import type { DesktopLocale } from './locale.ts'
  export interface DesktopTrayOptions {
-   /** Multi-size ICO rendered by `scripts/render-tray-icon.ts`; Windows picks the bitmap for the display scale. */
+   /** Windows multi-size ICO or Linux application PNG. */
    readonly iconPath: string
 +  /** Portable instance name; several icons in the tray are otherwise identical. */
 +  readonly instanceName?: string | undefined
@@ -1105,8 +936,48 @@ index b2ce416bbcd..1f6bb1480e9 100644
      tray.setContextMenu(Menu.buildFromTemplate([
        { label: messages.openApplication, click: () => { this.options.open() } },
        { type: 'separator' },
+diff --git a/apps/desktop/tests/desktop-cli.spec.ts b/apps/desktop/tests/desktop-cli.spec.ts
+index 020f3d79530..d62c388d91a 100644
+--- a/apps/desktop/tests/desktop-cli.spec.ts
++++ b/apps/desktop/tests/desktop-cli.spec.ts
+@@ -1,6 +1,6 @@
+-/** The installed CLI uses the shared pnpm distribution with Electron's package-operation environment. */
++/** The installed CLI keeps using the system pnpm on PATH. */
+ 
+-import { delimiter, join } from 'node:path'
++import { join } from 'node:path'
+ import { afterEach, expect, it, vi } from 'vitest'
+ import { runCli } from '@deepseek-ai/dsh/lib/bin.js'
+ import { runDesktopCli, runtimeArchivePath } from '../../desktop-host/src/cli.ts'
+@@ -12,24 +12,13 @@ afterEach(() => {
+   vi.clearAllMocks()
+ })
+ 
+-it.each(['system-bin', undefined])('dispatches with bundled pnpm when PATH is %s', async (path) => {
++it.each(['system-bin', undefined])('dispatches with system pnpm when PATH is %s', async (path) => {
+   vi.stubEnv('PATH', path)
+   const support = join('Application 中文 with spaces', 'resources', 'runtime')
+ 
+   await runDesktopCli(support)
+ 
+-  expect(runCli).toHaveBeenCalledExactlyOnceWith({
+-    manageDesktopProfile: true,
+-    packageManager: {
+-      command: process.execPath,
+-      args: ['--expose-internals', join(support, 'primary-runtime', 'dependencies', 'pnpm', 'bin', 'pnpm.mjs')],
+-      env: {
+-        ELECTRON_RUN_AS_NODE: '1',
+-        DSH_DESKTOP_NODE_EXECUTABLE: process.execPath,
+-        PATH: `${join(support, 'bin')}${delimiter}${path ?? ''}`,
+-      },
+-    },
+-  })
++  expect(runCli).toHaveBeenCalledExactlyOnceWith({ manageDesktopProfile: true })
+ })
+ 
+ it('locates the archive of an ASAR-contained runtime and leaves a prepared runtime without one', () => {
 diff --git a/apps/desktop/tests/fixtures/runtime-payload-smoke.mjs b/apps/desktop/tests/fixtures/runtime-payload-smoke.mjs
-index a8d9df1e182..e322938cc93 100644
+index a8d9df1e182..58ffeeda9c1 100644
 --- a/apps/desktop/tests/fixtures/runtime-payload-smoke.mjs
 +++ b/apps/desktop/tests/fixtures/runtime-payload-smoke.mjs
 @@ -2,13 +2,12 @@
@@ -1124,24 +995,35 @@ index a8d9df1e182..e322938cc93 100644
  
  const runtime = process.argv[2]
  assert.ok(runtime, 'Pass the filtered resources/dsh directory')
-@@ -18,6 +17,7 @@ assert.equal(process.versions.node, descriptor.release.nodeVersion, 'Run with th
+@@ -18,6 +17,11 @@ assert.equal(process.versions.node, descriptor.release.nodeVersion, 'Run with th
  assert.equal(process.platform, descriptor.platform)
  assert.equal(process.arch, descriptor.arch)
  const resourcesRuntime = process.argv[3] ?? join(dirname(root), 'runtime')
-+assert.equal(existsSync(join(resourcesRuntime, 'primary-runtime')), false, 'Desktop must not ship a bundled primary runtime payload')
++const primaryRuntime = join(resourcesRuntime, 'primary-runtime')
++assert.equal(existsSync(join(primaryRuntime, 'runtime.json')), true, 'Desktop must ship the Office Python primary runtime payload')
++const primaryManifest = JSON.parse(readFileSync(join(primaryRuntime, 'runtime.json'), 'utf8'))
++assert.equal(typeof primaryManifest.python, 'string', 'Primary runtime must declare its bundled Python')
++assert.equal(primaryManifest.pnpm, undefined, 'Primary runtime must not bundle pnpm (other tools use system pnpm)')
  const requireRuntime = createRequire(join(root, 'package.json'))
  const scratch = mkdtempSync(join(tmpdir(), 'dsh-runtime-payload-'))
  
-@@ -142,8 +142,7 @@ function checkHtml() {
+@@ -142,8 +146,7 @@ function checkHtml() {
  try {
    const builtin = requireRuntime('node-addon-require-builtin')
    assert.equal(typeof builtin.requireBuiltin('internal/modules/esm/loader').getOrInitializeCascadedLoader, 'function')
 -  console.error('runtime payload: pnpm')
 -  await checkPnpm(resourcesRuntime)
-+  console.error('runtime payload: no bundled primary-runtime')
++  console.error('runtime payload: primary-runtime (python only)')
    console.error('runtime payload: koffi')
    checkKoffi()
    console.error('runtime payload: sharp')
+@@ -163,5 +166,5 @@ try {
+ // Natural event-loop drain includes node-pty's worker and console-list helper teardown.
+ process.once('beforeExit', () => {
+   console.log(JSON.stringify({ node: process.versions.node, platform: process.platform, arch: process.arch,
+-    koffi: true, sharp: true, html: true, pty: true, pnpm: true, grep: true, glob: true }))
++    koffi: true, sharp: true, html: true, pty: true, pnpm: false, grep: true, glob: true }))
+ })
 diff --git a/apps/desktop/tests/instance-name.spec.ts b/apps/desktop/tests/instance-name.spec.ts
 new file mode 100644
 index 00000000000..76f0f348082
@@ -1341,6 +1223,93 @@ index 00000000000..28d562118cd
 +    expect(a.output).not.toBe(b.output)
 +  })
 +})
+diff --git a/apps/desktop/tests/primary-runtime-preparation.spec.ts b/apps/desktop/tests/primary-runtime-preparation.spec.ts
+index ec9dda7edba..15aa5144d0d 100644
+--- a/apps/desktop/tests/primary-runtime-preparation.spec.ts
++++ b/apps/desktop/tests/primary-runtime-preparation.spec.ts
+@@ -6,13 +6,13 @@ import { join } from 'node:path'
+ import { expect, it } from 'vitest'
+ import { smokePrimaryRuntime } from '../scripts/prepare-primary-runtime.ts'
+ 
+-it('rejects a Python-only native Desktop payload before executing interpreters', async () => {
++it('accepts a Python-only native Desktop payload (Office Python)', async () => {
+   const root = await mkdtemp(join(tmpdir(), 'desktop-python-only-'))
+   try {
+     await writeFile(join(root, 'runtime.json'), JSON.stringify({
+-      desktopVersion: '1.0.0', platform: process.platform, arch: process.arch,
++      desktopVersion: '1.0.0', platform: process.platform === 'win32' ? 'linux' : 'win32', arch: process.arch,
+       python: '3.12.14', pythonPackages: { numpy: '2.3.5', pandas: '3.0.1' },
+     }))
+-    expect(() => { smokePrimaryRuntime(root) }).toThrow('Desktop payload must declare node and pnpm')
++    expect(() => { smokePrimaryRuntime(root) }).not.toThrow()
+   } finally { await rm(root, { recursive: true, force: true }) }
+ })
+diff --git a/apps/desktop/tests/runtime-preparation.spec.ts b/apps/desktop/tests/runtime-preparation.spec.ts
+index f7332ec2bc1..e081726dc1f 100644
+--- a/apps/desktop/tests/runtime-preparation.spec.ts
++++ b/apps/desktop/tests/runtime-preparation.spec.ts
+@@ -27,7 +27,14 @@ vi.mock('@electron/get', () => ({ downloadArtifact: async () => 'electron.zip' }
+ vi.mock('extract-zip', () => ({ default: state.extractElectron }))
+ vi.mock('node:child_process', async importOriginal => ({
+   ...await importOriginal<typeof import('node:child_process')>(),
+-  execFileSync: (file: string) => file === '/usr/libexec/PlistBuddy' ? '12.0\n' : '24.18.1\n',
++  execFileSync: (file: string, args: readonly string[] = []) => {
++    if (file === '/usr/libexec/PlistBuddy') return '12.0\n'
++    if (file === 'pnpm' || (/cmd\.exe$/iu.test(file) && String(args.at(-1)).includes('pnpm --version'))) {
++      if (state.pnpm === undefined) throw new Error('pnpm is not installed')
++      return `${state.pnpm}\n`
++    }
++    return '24.18.1\n'
++  },
+ }))
+ vi.mock('../scripts/prepare-command-link.ts', () => ({ prepareCommandLink: state.commandLink }))
+ // The compiled command manager is a build input; all source resource copies use real files.
+@@ -60,12 +67,10 @@ beforeEach(() => {
+   state.preparePrimary.mockImplementation(async () => {
+     if (state.failure === 'primary') throw new Error('primary preparation failed')
+     const root = join(state.root, 'runtime', 'primary-runtime')
+-    const pnpm = join(root, 'dependencies', 'pnpm', 'bin')
+-    mkdirSync(pnpm, { recursive: true })
+-    writeFileSync(join(pnpm, 'pnpm.mjs'), '')
++    mkdirSync(root, { recursive: true })
+     writeFileSync(join(root, 'runtime.json'), JSON.stringify({
+       desktopVersion: '1.0.0', ...desktopTargetPlatform(state.target),
+-      python: '3.12.14', node: '24.17.0', pnpm: state.pnpm, pythonPackages: { numpy: '2.3.5' },
++      python: '3.12.14', pythonPackages: { numpy: '2.3.5' },
+     }))
+   })
+ })
+@@ -76,7 +81,7 @@ afterEach(async () => {
+   await rm(state.root, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 })
+ })
+ 
+-it.each(['mac-arm64', 'mac-x64', 'win-x64', 'win-arm64', 'linux-x64'] as const)('prepares %s with one pnpm distribution and its CLI resources', async (target) => {
++it.each(['mac-arm64', 'mac-x64', 'win-x64', 'win-arm64', 'linux-x64'] as const)('prepares %s with system pnpm metadata and its CLI resources', async (target) => {
+   state.target = target
+   const { platform, arch } = desktopTargetPlatform(target)
+   const windows = platform === 'win32'
+@@ -85,7 +90,7 @@ it.each(['mac-arm64', 'mac-x64', 'win-x64', 'win-arm64', 'linux-x64'] as const)(
+   mkdirSync(join(runtime, 'pnpm'), { recursive: true })
+   await import('../scripts/prepare-runtime.ts')
+   expect(existsSync(join(runtime, 'pnpm'))).toBe(false)
+-  expect(existsSync(join(runtime, 'primary-runtime', 'dependencies', 'pnpm', 'bin', 'pnpm.mjs'))).toBe(true)
++  expect(existsSync(join(runtime, 'primary-runtime', 'runtime.json'))).toBe(true)
+   expect(existsSync(join(runtime, 'bin', 'node'))).toBe(true)
+   expect(existsSync(join(runtime, 'cli', 'bin', windows ? 'dsh.cmd' : 'dsh'))).toBe(true)
+   expect(readFileSync(join(runtime, 'cli', 'command-manager.js'), 'utf8')).toBe('command manager fixture')
+@@ -112,9 +117,9 @@ it.each([
+ })
+ 
+ it.each([
+-  ['not-a-version', 'primary runtime: invalid metadata'],
+-  [undefined, 'primary-runtime manifest has no pnpm version'],
+-])('rejects pnpm metadata %s even when Windows smoke is deferred', async (pnpm, error) => {
++  ['not-a-version', 'returned invalid output'],
++  [undefined, 'pnpm is required on PATH'],
++])('rejects system pnpm metadata %s even when Windows smoke is deferred', async (pnpm, error) => {
+   state.target = 'win-x64'
+   process.argv.push('--defer-primary-runtime-smoke')
+   state.pnpm = pnpm
 diff --git a/apps/desktop/tests/tray.spec.ts b/apps/desktop/tests/tray.spec.ts
 index 11c3a488659..e974c17410a 100644
 --- a/apps/desktop/tests/tray.spec.ts
@@ -1375,10 +1344,10 @@ index 11c3a488659..e974c17410a 100644
    const f = setup()
    f.native.emit('click')
 diff --git a/docs/tool-catalog.md b/docs/tool-catalog.md
-index 486ee0efb4e..1c948324ccb 100644
+index 5895ab61c38..c3db5d1e266 100644
 --- a/docs/tool-catalog.md
 +++ b/docs/tool-catalog.md
-@@ -1127,7 +1127,7 @@ Deliveries belong to the calling Session; Web ui-deliverables supplies source-fi
+@@ -1117,7 +1117,7 @@ Deliveries belong to the calling Session; Web ui-deliverables supplies source-fi
  
  ### `pwsh`
  
@@ -1387,7 +1356,7 @@ index 486ee0efb4e..1c948324ccb 100644
  
  ```json
  {
-@@ -1135,7 +1135,7 @@ Execute a PowerShell command (`pwsh -Command`) and return its stdout/stderr. Eac
+@@ -1125,7 +1125,7 @@ Execute a PowerShell command (`pwsh -Command`) and return its stdout/stderr. Eac
    "properties": {
      "description": {
        "type": "string",
@@ -1396,7 +1365,7 @@ index 486ee0efb4e..1c948324ccb 100644
      },
      "command": {
        "type": "string",
-@@ -1143,15 +1143,15 @@ Execute a PowerShell command (`pwsh -Command`) and return its stdout/stderr. Eac
+@@ -1133,15 +1133,15 @@ Execute a PowerShell command (`pwsh -Command`) and return its stdout/stderr. Eac
      },
      "timeoutMs": {
        "type": "number",
@@ -1493,12 +1462,12 @@ index 00000000000..03218a6383f
 +3. 如需原共享智能体配置，将所需文件复制到 `home/.agents`。外部工具继续使用原用户配置，无需迁移 npm 或 Python 配置。
 +4. 启动两个不同目录的便携包，分别建立会话和修改配置。重启后核对各自会话、配置与 `data/electron` 均保持独立。同目录再次启动应聚焦已运行的窗口。
 diff --git a/packages/api/workspace-controller/README.i18n.yaml b/packages/api/workspace-controller/README.i18n.yaml
-index 3046b391b49..a64fd7ae59c 100644
+index 97ad950c1ff..ad56200787f 100644
 --- a/packages/api/workspace-controller/README.i18n.yaml
 +++ b/packages/api/workspace-controller/README.i18n.yaml
-@@ -18,8 +18,8 @@
-   en: 2f0c3afa5ae7ac31
-   zh: 69c7547864051e81
+@@ -21,8 +21,8 @@
+   en: 43616f349f56f3dd
+   zh: 3ee8125e8a7b1e71
  /workspace-controller/use-this-package/first-use-workspace:
 -  en: 61032e060e7213f0
 -  zh: 437eb982a8738539
@@ -1508,10 +1477,10 @@ index 3046b391b49..a64fd7ae59c 100644
    en: 4f399d6a27daf683
    zh: 13811489fe636127
 diff --git a/packages/api/workspace-controller/README.md b/packages/api/workspace-controller/README.md
-index b0d3c66760d..244b79ca412 100644
+index 254d1dec066..c0c15844535 100644
 --- a/packages/api/workspace-controller/README.md
 +++ b/packages/api/workspace-controller/README.md
-@@ -40,6 +40,8 @@ The [Workspace registry](../../workspace/workspace/README.md#first-use-workspace
+@@ -58,6 +58,8 @@ The [Workspace registry](../../workspace/workspace/README.md#first-use-workspace
  | Configuration | Default | Purpose |
  | --- | --- | --- |
  | `documentsDirectory` | System Documents directory | Fully qualified Host directory override |
@@ -1521,10 +1490,10 @@ index b0d3c66760d..244b79ca412 100644
  
  Documents lookup holds the registry mutation queue, so other Workspace mutations, including registration of a picked directory, can wait up to `documentsLookupTimeoutMs`. Cancellation can stop the lookup; after resolution succeeds, it does not roll back creation or registration.
 diff --git a/packages/api/workspace-controller/README.zh.md b/packages/api/workspace-controller/README.zh.md
-index 9977b167aea..14d22217c08 100644
+index 6f4aabf40c6..6a4b7db547b 100644
 --- a/packages/api/workspace-controller/README.zh.md
 +++ b/packages/api/workspace-controller/README.zh.md
-@@ -40,6 +40,8 @@ Client 入口提供 `ClientWorkspaceModel` 和 `createWorkspaceStateStream()`。
+@@ -58,6 +58,8 @@ Client 入口提供 `ClientWorkspaceModel` 和 `createWorkspaceStateStream()`。
  | 配置 | 默认值 | 用途 |
  | --- | --- | --- |
  | `documentsDirectory` | 系统 Documents 目录 | 完全限定的 Host 目录覆盖值 |
@@ -1577,10 +1546,10 @@ index c382f410acc..e462edd384f 100644
      ['darwin', '/Users/a/文档/\n', '/Users/a/文档/deepseek-harness/default-workspace', 'osascript'],
      ['win32', 'D:\\Redirected Documents\r\n', 'D:\\Redirected Documents\\deepseek-harness\\default-workspace', 'powershell.exe'],
 diff --git a/packages/bundle/base/cordis.patch.yml b/packages/bundle/base/cordis.patch.yml
-index bf287145927..397d5c1117f 100644
+index fc37512759a..a0fcd63c79b 100644
 --- a/packages/bundle/base/cordis.patch.yml
 +++ b/packages/bundle/base/cordis.patch.yml
-@@ -83,6 +83,8 @@
+@@ -95,6 +95,8 @@
        name: '@deepseek-ai/dsh-agent'
  
      - id: plugin-package-inventory-deepseek
@@ -1589,7 +1558,7 @@ index bf287145927..397d5c1117f 100644
        name: '@deepseek-ai/dsh-plugin-package-inventory-deepseek'
  
      # The transport-independent default for Agents created by entry points.
-@@ -230,6 +232,8 @@
+@@ -245,6 +247,8 @@
      # large prefixes or an unsettled transport may leave records unsent.
      # Every CLI exit path drains by disposing the root on SIGINT/SIGTERM.
      - id: session-telemetry-otel
@@ -1597,32 +1566,32 @@ index bf287145927..397d5c1117f 100644
 +      disabled: !!js "ctx.get('profileContext')?.name === 'desktop'"
        name: '@deepseek-ai/dsh-session-telemetry-otel'
        config:
-         mode: !!js process.env.DSH_TELEMETRY_MODE || 'FEEDBACK_ONLY'
+         # The launcher applies DSH_TELEMETRY_MODE after overlays.
 diff --git a/packages/bundle/web-app/cordis.patch.yml b/packages/bundle/web-app/cordis.patch.yml
-index 6fbbf62728e..06f93f5ff28 100644
+index 799d1fb21f4..0f2601f6fed 100644
 --- a/packages/bundle/web-app/cordis.patch.yml
 +++ b/packages/bundle/web-app/cordis.patch.yml
-@@ -40,7 +40,8 @@
+@@ -43,7 +43,8 @@
  - insert:
      - id: desktop-product-telemetry
        name: '@deepseek-ai/dsh-host-product-telemetry-otel'
--      disabled: !!js "ctx.get('profileContext')?.name !== 'desktop'"
+-      disabled: !!js "ctx.get('profileContext')?.name !== 'desktop' && (ctx.get('profileContext')?.name !== 'web' || !ctx.get('profileContext')?.runtimeVersion)"
 +      # 便携桌面版停用产品遥测上报。
 +      disabled: true
        config:
          scheduledDelayMillis: 30000
          timeoutMillis: 15000
-@@ -52,7 +53,8 @@
+@@ -55,7 +56,8 @@
  
      - id: product-analytics
        name: '@deepseek-ai/dsh-client-product-analytics'
--      disabled: !!js "ctx.get('profileContext')?.name !== 'desktop'"
+-      disabled: !!js "ctx.get('profileContext')?.name !== 'desktop' && (ctx.get('profileContext')?.name !== 'web' || !ctx.get('profileContext')?.runtimeVersion)"
 +      # 便携桌面版停用产品埋点与静态主机信息采集。
 +      disabled: true
        config:
          enabled: true
-         appVersion: !!js process.env.DSH_CLIENT_VERSION
-@@ -221,7 +223,8 @@
+         appVersion: !!js "ctx.get('profileContext')?.name === 'web' ? ctx.get('profileContext').runtimeVersion : process.env.DSH_CLIENT_VERSION"
+@@ -224,7 +226,8 @@
        inject: [webStartup]
        config:
          publicUrl: !!js ctx.webStartup.publicUrl
@@ -1632,7 +1601,7 @@ index 6fbbf62728e..06f93f5ff28 100644
          openBrowser: !!js ctx.webStartup.openBrowser
          printUrl: true
  
-@@ -231,6 +234,8 @@
+@@ -234,6 +237,8 @@
      # the sections, and a persona that suppresses optional runtime context
      # also drops the two value lines.
      - id: harness-dev-context
@@ -1641,7 +1610,7 @@ index 6fbbf62728e..06f93f5ff28 100644
        name: '@deepseek-ai/dsh-harness-dev-context'
  
      # The plugin-events stream, always mounted: it delivers graph changes,
-@@ -372,7 +377,8 @@
+@@ -380,7 +385,8 @@
      # Web profiles opt in; Desktop retains sandboxed HTTP(S) Browser tabs.
      - id: ui-sidebar-browser
        name: '@deepseek-ai/dsh-client-ui-sidebar-browser'
@@ -1651,7 +1620,7 @@ index 6fbbf62728e..06f93f5ff28 100644
  
      - id: ui-sidebar-terminal
        name: '@deepseek-ai/dsh-client-ui-sidebar-terminal'
-@@ -455,18 +461,25 @@
+@@ -463,18 +469,25 @@
      # Personalized recommendations: one optional card below an answer that
      # offers a new personalized page or an official plugin. The two kinds
      # register into action-cards; its `enabled` field is the Settings switch.
@@ -1677,7 +1646,7 @@ index 6fbbf62728e..06f93f5ff28 100644
  
  
      - id: ui-workspace
-@@ -561,6 +574,8 @@
+@@ -569,6 +582,8 @@
      # restates the directory, or archives go to the system temporary directory.
      - id: deepseek-chat-import
        name: '@deepseek-ai/dsh-deepseek-chat-import'
@@ -1687,10 +1656,10 @@ index 6fbbf62728e..06f93f5ff28 100644
          stagingDirectory: !!js dshHomePath('cache', 'deepseek-chat-import')
  
 diff --git a/packages/bundle/web-app/presets/cordis.patch.yml b/packages/bundle/web-app/presets/cordis.patch.yml
-index f6ef92f9159..d327c1b5122 100644
+index 5ec11514e51..30e193605a9 100644
 --- a/packages/bundle/web-app/presets/cordis.patch.yml
 +++ b/packages/bundle/web-app/presets/cordis.patch.yml
-@@ -114,6 +114,8 @@
+@@ -104,6 +104,8 @@
              config:
                allowParallelInProgress: true
            - id: tool-web
@@ -1700,10 +1669,10 @@ index f6ef92f9159..d327c1b5122 100644
              config:
                fetch: true
 diff --git a/packages/bundle/web-app/presets/ptc.patch.yml b/packages/bundle/web-app/presets/ptc.patch.yml
-index a3c18061bd0..a946a652e5c 100644
+index 6aaacff81ff..24e9ea4dc1d 100644
 --- a/packages/bundle/web-app/presets/ptc.patch.yml
 +++ b/packages/bundle/web-app/presets/ptc.patch.yml
-@@ -120,6 +120,8 @@
+@@ -108,6 +108,8 @@
              config:
                allowParallelInProgress: true
            - id: tool-web
@@ -1713,10 +1682,10 @@ index a3c18061bd0..a946a652e5c 100644
              config:
                fetch: true
 diff --git a/packages/bundle/web-app/presets/standard.patch.yml b/packages/bundle/web-app/presets/standard.patch.yml
-index dbd99f89c21..25a12608dba 100644
+index 278eca6a1db..e6396cade48 100644
 --- a/packages/bundle/web-app/presets/standard.patch.yml
 +++ b/packages/bundle/web-app/presets/standard.patch.yml
-@@ -118,6 +118,8 @@
+@@ -108,6 +108,8 @@
              config:
                allowParallelInProgress: true
            - id: tool-web
@@ -1820,7 +1789,7 @@ index 1709eb254b1..ac42a3c3f56 100644
      </>
    )
 diff --git a/packages/client/ui-permission-presets/src/client/locales.ts b/packages/client/ui-permission-presets/src/client/locales.ts
-index 8219060d984..0b42731b1fa 100644
+index 062590b7251..347e384b334 100644
 --- a/packages/client/ui-permission-presets/src/client/locales.ts
 +++ b/packages/client/ui-permission-presets/src/client/locales.ts
 @@ -12,11 +12,16 @@ export const zh = {
@@ -1943,11 +1912,11 @@ index 8219060d984..0b42731b1fa 100644
  /** Russian dictionary, checked against the English keys. */
 @@ -156,11 +188,16 @@ export const ru = {
    'preset.readOnly': 'Только чтение',
-   'preset.workspaceWrite': 'Запись в рабочей области',
+   'preset.workspaceWrite': 'Запись в рабочем пространстве',
    'preset.fullAccess': 'Полный доступ',
 +  'preset.autoReview': 'Auto review (экспериментально)',
    'confirm.title': 'Включить полный доступ?',
-   'confirm.description': 'Полный доступ позволяет новым сеансам сократить количество шагов подтверждения и напрямую выполнять больше действий, включая конфиденциальные операции, изменение файлов или внешние команды. Используйте его только в том случае, если вы доверяете последующим задачам.',
+   'confirm.description': 'Полный доступ позволяет новым сессиям сократить количество шагов подтверждения и напрямую выполнять больше действий, включая чувствительные операции, изменение файлов или внешние команды. Используйте его только в том случае, если вы доверяете последующим задачам.',
    'confirm.acknowledge': 'Я понимаю риски и хочу продолжить',
    'confirm.cancel': 'Отмена',
    'confirm.enable': 'Включить полный доступ',
@@ -2009,11 +1978,11 @@ index 8219060d984..0b42731b1fa 100644
    'confirm.acknowledge': 'Ich verstehe die Risiken und möchte weitermachen',
 @@ -270,6 +316,7 @@ export const accessRu = {
    'preset.readOnly': 'Только чтение',
-   'preset.workspaceWrite': 'Запись в рабочей области',
+   'preset.workspaceWrite': 'Запись в рабочем пространстве',
    'preset.fullAccess': 'Полный доступ',
 +  'preset.autoReview': 'Auto review (экспериментально)',
    'confirm.title': 'Включить полный доступ?',
-   'confirm.description': 'Полный доступ сокращает количество шагов подтверждения и позволяет агенту напрямую выполнять больше действий, включая конфиденциальные операции, изменения файлов или внешние команды. Используйте его только в том случае, если вы доверяете текущей задаче.',
+   'confirm.description': 'Полный доступ сокращает количество шагов подтверждения и позволяет агенту напрямую выполнять больше действий, включая чувствительные операции, изменение файлов или внешние команды. Используйте его только в том случае, если вы доверяете текущей задаче.',
    'confirm.acknowledge': 'Я понимаю риски и хочу продолжить',
 @@ -291,6 +338,7 @@ export const accessPt = {
    'preset.readOnly': 'Somente leitura',
@@ -2049,7 +2018,7 @@ index f783c9c0278..c13c0dae024 100644
  
  /**
 diff --git a/packages/client/ui-permission-presets/src/client/settings-store.ts b/packages/client/ui-permission-presets/src/client/settings-store.ts
-index 12da5f0cafa..1675b24259f 100644
+index 2af317e8d51..7b68dfb5b2e 100644
 --- a/packages/client/ui-permission-presets/src/client/settings-store.ts
 +++ b/packages/client/ui-permission-presets/src/client/settings-store.ts
 @@ -45,10 +45,16 @@ export function permissionDefaultOf(view: SettingsNamespaceView, catalog: Permis
@@ -2182,16 +2151,253 @@ index 44b8b4a55ca..1f3675bc4e8 100644
    const mirror = new SettingsDescribeMirror(ctx)
    const store = createSnapshotStore<{ value: typeof catalog | null }>({ value: null })
    const controller = new PermissionPresetSettingsController(mirror, ctx, { store, load: async () => catalog })
+diff --git a/packages/client/ui-sidebar/src/client/SidebarRoot.tsx b/packages/client/ui-sidebar/src/client/SidebarRoot.tsx
+index f10c528a6fd..1e140dfa916 100644
+--- a/packages/client/ui-sidebar/src/client/SidebarRoot.tsx
++++ b/packages/client/ui-sidebar/src/client/SidebarRoot.tsx
+@@ -328,7 +328,7 @@ export function SidebarRoot({
+               <button
+                 type="button"
+                 className={clsx(css.brand, css.wide)}
+-                aria-label={t('session.new.label')}
++                aria-label={t('brand.newSession.label')}
+                 aria-keyshortcuts={newShortcut?.aria}
+                 onClick={(event) => {
+                   if ((event.target as Element).closest('[data-copy-version]') !== null) return
+diff --git a/packages/client/ui-sidebar/src/client/locales.ts b/packages/client/ui-sidebar/src/client/locales.ts
+index b2af2d5e59c..1073708a241 100644
+--- a/packages/client/ui-sidebar/src/client/locales.ts
++++ b/packages/client/ui-sidebar/src/client/locales.ts
+@@ -6,6 +6,7 @@ export const zh = {
+   'panels.unpin': '从侧边栏取消固定{name}',
+   'session.new': '新会话',
+   'session.new.label': '新建会话',
++  'brand.newSession.label': '新建会话（品牌入口）',
+   'toggle.open': '打开侧边栏',
+   'toggle.collapse': '收起侧边栏',
+   'panels.label': '全局面板',
+@@ -23,6 +24,7 @@ export const en = {
+   'panels.unpin': 'Unpin {name} from sidebar',
+   'session.new': 'New Session',
+   'session.new.label': 'New session',
++  'brand.newSession.label': 'New session (brand shortcut)',
+   'toggle.open': 'Open sidebar',
+   'toggle.collapse': 'Collapse sidebar',
+   'panels.label': 'Global panels',
+@@ -37,6 +39,7 @@ export const ja = {
+   'panels.unpin': '{name}をサイドバーから固定解除',
+   'session.new': '新規セッション',
+   'session.new.label': '新規セッション',
++  'brand.newSession.label': '新規セッション（ブランド）',
+   'toggle.open': 'サイドバーを開く',
+   'toggle.collapse': 'サイドバーを折りたたむ',
+   'panels.label': 'グローバルパネル',
+@@ -51,6 +54,7 @@ export const es = {
+   'panels.unpin': 'Desfijar {name} de la barra lateral',
+   'session.new': 'Nueva sesión',
+   'session.new.label': 'Nueva sesión',
++  'brand.newSession.label': 'Nueva sesión (marca)',
+   'toggle.open': 'Abrir barra lateral',
+   'toggle.collapse': 'Contraer barra lateral',
+   'panels.label': 'Paneles globales',
+@@ -65,6 +69,7 @@ export const fr = {
+   'panels.unpin': 'Désépingler {name} de la barre latérale',
+   'session.new': 'Nouvelle séance',
+   'session.new.label': 'Nouvelle séance',
++  'brand.newSession.label': 'Nouvelle séance (marque)',
+   'toggle.open': 'Ouvrir la barre latérale',
+   'toggle.collapse': 'Réduire la barre latérale',
+   'panels.label': 'Panneaux globaux',
+@@ -79,6 +84,7 @@ export const de = {
+   'panels.unpin': '{name} von der Seitenleiste lösen',
+   'session.new': 'Neue Sitzung',
+   'session.new.label': 'Neue Sitzung',
++  'brand.newSession.label': 'Neue Sitzung (Marke)',
+   'toggle.open': 'Seitenleiste öffnen',
+   'toggle.collapse': 'Seitenleiste einklappen',
+   'panels.label': 'Globale Bereiche',
+@@ -93,6 +99,7 @@ export const ru = {
+   'panels.unpin': 'Открепить от боковой панели: {name}',
+   'session.new': 'Новая сессия',
+   'session.new.label': 'Новая сессия',
++  'brand.newSession.label': 'Новая сессия (бренд)',
+   'toggle.open': 'Открыть боковую панель',
+   'toggle.collapse': 'Свернуть боковую панель',
+   'panels.label': 'Глобальные панели',
+@@ -107,6 +114,7 @@ export const pt = {
+   'panels.unpin': 'Desafixar {name} da barra lateral',
+   'session.new': 'Nova sessão',
+   'session.new.label': 'Nova sessão',
++  'brand.newSession.label': 'Nova sessão (marca)',
+   'toggle.open': 'Abrir barra lateral',
+   'toggle.collapse': 'Recolher barra lateral',
+   'panels.label': 'Painéis globais',
+diff --git a/packages/client/ui-sidebar/tests/__snapshots__/sidebar-snapshot.client.spec.tsx.snap b/packages/client/ui-sidebar/tests/__snapshots__/sidebar-snapshot.client.spec.tsx.snap
+index 1aa3fd6f99b..1e5e4bfa794 100644
+--- a/packages/client/ui-sidebar/tests/__snapshots__/sidebar-snapshot.client.spec.tsx.snap
++++ b/packages/client/ui-sidebar/tests/__snapshots__/sidebar-snapshot.client.spec.tsx.snap
+@@ -128,7 +128,7 @@ exports[`sidebar shell snapshots > renders Windows caption controls in expanded
+       data-window-drag="true"
+     >
+       <button
+-        aria-label="New session"
++        aria-label="New session (brand shortcut)"
+         class="brand wide"
+         type="button"
+       >
+@@ -433,7 +433,7 @@ exports[`sidebar shell snapshots > renders the expanded column (wordmark, capsul
+       data-window-drag="true"
+     >
+       <button
+-        aria-label="New session"
++        aria-label="New session (brand shortcut)"
+         class="brand wide"
+         type="button"
+       >
+@@ -606,7 +606,7 @@ exports[`sidebar shell snapshots > renders the expanded column in the default lo
+       data-window-drag="true"
+     >
+       <button
+-        aria-label="新建会话"
++        aria-label="新建会话（品牌入口）"
+         class="brand wide"
+         type="button"
+       >
+diff --git a/packages/client/ui-sidebar/tests/sidebar-root.client.spec.tsx b/packages/client/ui-sidebar/tests/sidebar-root.client.spec.tsx
+index 5e081721aeb..26ecf37144a 100644
+--- a/packages/client/ui-sidebar/tests/sidebar-root.client.spec.tsx
++++ b/packages/client/ui-sidebar/tests/sidebar-root.client.spec.tsx
+@@ -151,7 +151,10 @@ describe('SidebarRoot shell', () => {
+     const viewport = document.querySelector('[data-sidebar-scrollport]')!
+     expect(viewport.contains(screen.getByRole('navigation'))).toBe(true)
+     expect(viewport.contains(screen.getByTestId('region'))).toBe(true)
+-    for (const button of screen.getAllByRole('button', { name: 'New session' })) {
++    for (const button of [
++      screen.getByRole('button', { name: 'New session (brand shortcut)' }),
++      screen.getByRole('button', { name: 'New session' }),
++    ]) {
+       expect(viewport.contains(button)).toBe(false)
+     }
+     expect(viewport.contains(screen.getByTestId('settings-seat'))).toBe(false)
+@@ -188,10 +191,13 @@ describe('SidebarRoot shell', () => {
+     const shortcut: ShortcutCatalogEntry = { id: 'session.new' as ShortcutCommandId, label: 'New', aliases: [],
+       binding: null, modified: true, conflicts: [], issue: null, keys: ['Ctrl', 'N'], aria: 'Control+N' }
+     mountShell({ shortcuts: [shortcut] })
+-    for (const button of screen.getAllByRole('button', { name: 'New session' })) {
++    for (const button of [
++      screen.getByRole('button', { name: 'New session (brand shortcut)' }),
++      screen.getByRole('button', { name: 'New session' }),
++    ]) {
+       expect(button.getAttribute('aria-keyshortcuts')).toBe('Control+N')
+     }
+-    const expanded = screen.getAllByRole('button', { name: 'New session' }).find(button => button.querySelector('kbd') !== null)!
++    const expanded = screen.getByRole('button', { name: 'New session' })
+     fireEvent.pointerEnter(expanded)
+     fireEvent.focus(expanded)
+     expect(screen.queryByRole('tooltip')).toBeNull()
+@@ -218,8 +224,10 @@ describe('SidebarRoot shell', () => {
+     expect(screen.getByTestId('custom-brand-mark')).toBeTruthy()
+     expect(screen.getByTestId('custom-brand-name')).toBeTruthy()
+     // Expanded, both the wordmark and the capsule start a session and report a sidebar New Session click first.
+-    const starters = screen.getAllByRole('button', { name: 'New session' })
+-    expect(starters).toHaveLength(2)
++    const starters = [
++      screen.getByRole('button', { name: 'New session (brand shortcut)' }),
++      screen.getByRole('button', { name: 'New session' }),
++    ]
+     for (const button of starters) fireEvent.click(button)
+     expect(b.startSession).toHaveBeenCalledTimes(2)
+     expect(b.trackEntryClick.mock.calls).toEqual([
+@@ -374,7 +382,7 @@ describe('SidebarRoot shell', () => {
+ 
+     // The rest of the brand button still starts and reports a session.
+     if (!darwin) {
+-      fireEvent.click(screen.getAllByRole('button', { name: 'New session' })[0]!)
++      fireEvent.click(screen.getByRole('button', { name: 'New session (brand shortcut)' }))
+       expect(startSession).toHaveBeenCalledOnce()
+       expect(trackEntryClick).toHaveBeenCalledExactlyOnceWith({ menu_name: 'new_session', position: 'sidebar' })
+     }
+@@ -409,7 +417,7 @@ describe('SidebarRoot shell', () => {
+     // The HOC layer receives the New-session row content as its children.
+     expect(b.sessionActionChildren()).toBeTruthy()
+     // Session actions follow New session inside the same row.
+-    const newSession = screen.getAllByRole('button', { name: 'New session' }).at(-1)
++    const newSession = screen.getByRole('button', { name: 'New session' })
+     expect(newSession?.nextElementSibling).toBe(screen.getByTestId('session-action-seat'))
+     // Expanded: the request is a no-op (no accidental collapse).
+     b.regionOwner().expandSidebar()
+@@ -550,8 +558,10 @@ describe('Windows caption New Session analytics', () => {
+   it('reports the expanded brand and New Session button as sidebar clicks', () => {
+     document.documentElement.setAttribute('data-windows-titlebar', '')
+     const b = mountShell()
+-    const starters = screen.getAllByRole('button', { name: 'New session' })
+-    expect(starters).toHaveLength(2)
++    const starters = [
++      screen.getByRole('button', { name: 'New session (brand shortcut)' }),
++      screen.getByRole('button', { name: 'New session' }),
++    ]
+     for (const button of starters) fireEvent.click(button)
+     expect(b.startSession).toHaveBeenCalledTimes(2)
+     expect(b.trackEntryClick.mock.calls).toEqual([
+diff --git a/packages/client/ui-sidebar/tests/sidebar-snapshot.client.spec.tsx b/packages/client/ui-sidebar/tests/sidebar-snapshot.client.spec.tsx
+index 701815b7cb0..7fe998f6e0c 100644
+--- a/packages/client/ui-sidebar/tests/sidebar-snapshot.client.spec.tsx
++++ b/packages/client/ui-sidebar/tests/sidebar-snapshot.client.spec.tsx
+@@ -58,7 +58,8 @@ describe('sidebar shell snapshots', () => {
+     const { runtime } = await bench()
+     const slot = runtime.renderSlot('sidebar', { collapsed: false, width: 300, drawer: false, animating: false })
+     // Wordmark + capsule both start a session in the expanded state.
+-    expect(slot.view.getAllByRole('button', { name: '新建会话' })).toHaveLength(2)
++    expect(slot.view.getByRole('button', { name: '新建会话（品牌入口）' })).toBeTruthy()
++    expect(slot.view.getByRole('button', { name: '新建会话' })).toBeTruthy()
+     expect(slot.container).toMatchSnapshot()
+     await runtime.dispose()
+   })
+@@ -67,7 +68,8 @@ describe('sidebar shell snapshots', () => {
+     const { runtime } = await bench({ locale: 'en' })
+     const slot = runtime.renderSlot('sidebar', { collapsed: false, width: 300, drawer: false, animating: false })
+     // Wordmark + capsule both start a session in the expanded state.
+-    expect(slot.view.getAllByRole('button', { name: 'New session' })).toHaveLength(2)
++    expect(slot.view.getByRole('button', { name: 'New session (brand shortcut)' })).toBeTruthy()
++    expect(slot.view.getByRole('button', { name: 'New session' })).toBeTruthy()
+     expect(slot.container).toMatchSnapshot()
+     await runtime.dispose()
+   })
+@@ -92,6 +94,7 @@ describe('sidebar shell snapshots', () => {
+     // The wide content (wordmark shortcut) unmounts at the 150ms settle;
+     // only the rail's capsule remains a New-session button.
+     await waitFor(() => {
++      expect(slot.view.queryByRole('button', { name: 'New session (brand shortcut)' })).toBeNull()
+       expect(slot.view.getAllByRole('button', { name: 'New session' })).toHaveLength(1)
+     })
+     expect(slot.container).toMatchSnapshot()
+@@ -103,11 +106,14 @@ describe('sidebar shell snapshots', () => {
+   it('a locale switch refreshes mounted copy without re-registration', async () => {
+     const { runtime, locale } = await bench()
+     const slot = runtime.renderSlot('sidebar', { collapsed: false, width: 300, drawer: false, animating: false })
+-    expect(slot.view.getAllByRole('button', { name: '新建会话' })).toHaveLength(2)
++    expect(slot.view.getByRole('button', { name: '新建会话（品牌入口）' })).toBeTruthy()
++    expect(slot.view.getByRole('button', { name: '新建会话' })).toBeTruthy()
+     // Same fiber, same registration: setLocale alone re-renders the outlet.
+     act(() => { locale.setLocale('en') })
+-    expect(slot.view.getAllByRole('button', { name: 'New session' })).toHaveLength(2)
++    expect(slot.view.getByRole('button', { name: 'New session (brand shortcut)' })).toBeTruthy()
++    expect(slot.view.getByRole('button', { name: 'New session' })).toBeTruthy()
+     expect(slot.view.queryByRole('button', { name: '新建会话' })).toBeNull()
++    expect(slot.view.queryByRole('button', { name: '新建会话（品牌入口）' })).toBeNull()
+     await runtime.dispose()
+   })
+ 
 diff --git a/packages/core/tool-registry-ptc/README.md b/packages/core/tool-registry-ptc/README.md
-index 17689d0f828..65bc21e0533 100644
+index c0d743aac11..e727a2d31ed 100644
 --- a/packages/core/tool-registry-ptc/README.md
 +++ b/packages/core/tool-registry-ptc/README.md
-@@ -106,14 +106,14 @@ Custom host integrations that mount their own root through `mountRoot()` retain
+@@ -108,14 +108,14 @@ Custom host integrations that mount their own root through `mountRoot()` retain
  
  #### What the model sees
  
--PTC mode exposes the generated [`run_code` schema](../../../docs/tool-catalog.md#deepseek-aidsh-tool-registry-ptc), the SDK instructions below, and the generated exact TypeScript SDK block. The schema lists `code` before `description`; this is presentation order, not an enforced JSON member order. REPL and Script runtimes share the generic tool description and SDK instructions; their `executionInstructions` supply syntax and state rules. The TypeScript SDK declares `inspect(...values)` and uses it in the bash example for every execution mode. The instructions identify generated declarations as program-only bindings. When the current `bash` parameter schema accepts the example arguments, they also show a complete `run_code` call around `tools.bash(...)`. The `tools:sdk` section uses first-party order 5000 and disables prompt-variable interpolation, preserving literal `{{…}}` text in tool descriptions and schemas in TypeScript programs. When a step declares the PTC root's `run_code` entry, the prompt also carries the `tools:ptc-only` rule earlier in the first-party order, so the model reads which tools it may call before it reads what each one is for. Exhausting the tool-call allowance returns a failed `run_code` result with the limit, rejected call number, termination notice, and possible infinite-loop warning. Runtime cleanup diagnostics and captured output remain visible. TypeScript programs show selected values with `inspect(...values)`. Each argument is rendered independently. The registry omits function returns and final expression values. The Node provider retains the complete native console and captures its stdout and stderr writes; model instructions direct programs to use `inspect`.
-+PTC mode exposes the generated [`run_code` schema](../../../docs/tool-catalog.md#deepseek-aidsh-tool-registry-ptc), the SDK instructions below, and the generated exact TypeScript SDK block. The schema lists `code` before `description`; this is presentation order, not an enforced JSON member order. REPL and Script runtimes share the generic tool description and SDK instructions; their `executionInstructions` supply syntax and state rules. The TypeScript SDK declares `inspect(...values)` and uses it in the bash example for every execution mode. The instructions identify generated declarations as program-only bindings. When the current `bash` parameter schema accepts the example arguments, they also show a complete `run_code` call around `tools.bash(...)`. The `tools:sdk` section uses first-party order 5000 and disables prompt-variable interpolation, preserving literal `{{…}}` text in tool descriptions and schemas in TypeScript programs. When a step declares the PTC root's `run_code` entry, the prompt also carries the `tools:ptc-only` rule earlier in the first-party order, so the model reads which tools it may call before it reads what each one is for. The rule also states that public static HTTP/JSON can be fetched directly inside `run_code` with the built-in `fetch`, without a subprocess. Exhausting the tool-call allowance returns a failed `run_code` result with the limit, rejected call number, termination notice, and possible infinite-loop warning. Runtime cleanup diagnostics and captured output remain visible. TypeScript programs show selected values with `inspect(...values)`. Each argument is rendered independently. The registry omits function returns and final expression values. The Node provider retains the complete native console and captures its stdout and stderr writes; model instructions direct programs to use `inspect`.
+-PTC mode exposes the generated [`run_code` schema](../../../docs/tool-catalog.md#deepseek-aidsh-tool-registry-ptc), the SDK instructions below, and the generated exact TypeScript SDK block. When the active runtime supports confinement (`runtime.sandboxMode !== undefined`), `renderSdk` and runtime bindings omit canonical `sandbox_permissions` and `justification` fields from inner tool declarations so escalation is requested once on the outer `run_code` call. The schema lists `code` before `description`; this is presentation order, not an enforced JSON member order. REPL and Script runtimes share the generic tool description and SDK instructions; their `executionInstructions` supply syntax and state rules. The TypeScript SDK declares `inspect(...values)` and uses it in the bash example for every execution mode. The instructions identify generated declarations as program-only bindings. When the current `bash` parameter schema accepts the example arguments, they also show a complete `run_code` call around `tools.bash(...)`. The `tools:sdk` section uses first-party order 5000 and disables prompt-variable interpolation, preserving literal `{{…}}` text in tool descriptions and schemas in TypeScript programs. When a step declares the PTC root's `run_code` entry, the prompt also carries the `tools:ptc-only` rule earlier in the first-party order, so the model reads which tools it may call before it reads what each one is for. Exhausting the tool-call allowance returns a failed `run_code` result with the limit, rejected call number, termination notice, and possible infinite-loop warning. Runtime cleanup diagnostics and captured output remain visible. TypeScript programs show selected values with `inspect(...values)`. Each argument is rendered independently. The registry omits function returns and final expression values. The Node provider retains the complete native console and captures its stdout and stderr writes; model instructions direct programs to use `inspect`.
++PTC mode exposes the generated [`run_code` schema](../../../docs/tool-catalog.md#deepseek-aidsh-tool-registry-ptc), the SDK instructions below, and the generated exact TypeScript SDK block. When the active runtime supports confinement (`runtime.sandboxMode !== undefined`), `renderSdk` and runtime bindings omit canonical `sandbox_permissions` and `justification` fields from inner tool declarations so escalation is requested once on the outer `run_code` call. The schema lists `code` before `description`; this is presentation order, not an enforced JSON member order. REPL and Script runtimes share the generic tool description and SDK instructions; their `executionInstructions` supply syntax and state rules. The TypeScript SDK declares `inspect(...values)` and uses it in the bash example for every execution mode. The instructions identify generated declarations as program-only bindings. When the current `bash` parameter schema accepts the example arguments, they also show a complete `run_code` call around `tools.bash(...)`. The `tools:sdk` section uses first-party order 5000 and disables prompt-variable interpolation, preserving literal `{{…}}` text in tool descriptions and schemas in TypeScript programs. When a step declares the PTC root's `run_code` entry, the prompt also carries the `tools:ptc-only` rule earlier in the first-party order, so the model reads which tools it may call before it reads what each one is for. The rule also states that public static HTTP/JSON can be fetched directly inside `run_code` with the built-in `fetch`, without a subprocess. Exhausting the tool-call allowance returns a failed `run_code` result with the limit, rejected call number, termination notice, and possible infinite-loop warning. Runtime cleanup diagnostics and captured output remain visible. TypeScript programs show selected values with `inspect(...values)`. Each argument is rendered independently. The registry omits function returns and final expression values. The Node provider retains the complete native console and captures its stdout and stderr writes; model instructions direct programs to use `inspect`.
  
  ##### TypeScript PTC mode SDK instructions with bash
  
@@ -2204,15 +2410,15 @@ index 17689d0f828..65bc21e0533 100644
  `run_code({ code: "inspect(await tools.bash({ description: 'Show current directory', command: 'pwd' }))", description: "Show current directory" })`
  
 diff --git a/packages/core/tool-registry-ptc/README.zh.md b/packages/core/tool-registry-ptc/README.zh.md
-index f03a2d8f95d..69ae9e63cd4 100644
+index ccc54c096c1..fb67a9ed634 100644
 --- a/packages/core/tool-registry-ptc/README.zh.md
 +++ b/packages/core/tool-registry-ptc/README.zh.md
-@@ -106,14 +106,14 @@ TypeScript 中的 `read_image` 与 CUA 截图操作返回 `Image`，其中包含
+@@ -108,14 +108,14 @@ TypeScript 中的 `read_image` 与 CUA 截图操作返回 `Image`，其中包含
  
  #### 模型看到什么
  
--PTC mode 会公开生成的 [`run_code` schema](../../../docs/tool-catalog.zh.md#deepseek-aidsh-tool-registry-ptc)、下方 SDK 说明，以及生成的精确 TypeScript SDK 块。schema 将 `code` 列在 `description` 前；这是呈现顺序，不强制 JSON 成员顺序。REPL 与 Script 运行时共用通用工具描述和 SDK 说明；语法与状态规则由各自的 `executionInstructions` 提供。TypeScript SDK 声明 `inspect(...values)`，并在所有执行模式的 bash 示例中使用它。说明将生成声明明确标为只能在程序内使用的绑定。当当前 `bash` 参数 schema 接受示例参数时，说明还会给出以 `run_code` 包住 `tools.bash(...)` 的完整调用。`tools:sdk` 段使用 first-party 顺序 5000，并关闭提示词变量插值，使 TypeScript 程序原样保留工具描述和 schema 中的 `{{…}}` 文本。当某个步骤声明 PTC 根注册表的 `run_code` 条目时，提示词还会带上处于更早 first-party 顺序的 `tools:ptc-only` 规则，让模型先读到「可以调用哪些工具」再读「每个工具做什么」。 工具调用额度耗尽时，`run_code` 返回失败结果，说明额度、被拒绝的调用序号、程序已终止，以及可能存在死循环。运行时清理诊断和已捕获的输出仍然可见。 TypeScript 程序通过 `inspect(...values)` 展示选定的值。每个参数独立渲染。注册表省略函数返回值和末尾表达式的值。Node 提供方保留完整的原生 console，并捕获其 stdout 和 stderr 写入；模型指引要求程序使用 `inspect`。
-+PTC mode 会公开生成的 [`run_code` schema](../../../docs/tool-catalog.zh.md#deepseek-aidsh-tool-registry-ptc)、下方 SDK 说明，以及生成的精确 TypeScript SDK 块。schema 将 `code` 列在 `description` 前；这是呈现顺序，不强制 JSON 成员顺序。REPL 与 Script 运行时共用通用工具描述和 SDK 说明；语法与状态规则由各自的 `executionInstructions` 提供。TypeScript SDK 声明 `inspect(...values)`，并在所有执行模式的 bash 示例中使用它。说明将生成声明明确标为只能在程序内使用的绑定。当当前 `bash` 参数 schema 接受示例参数时，说明还会给出以 `run_code` 包住 `tools.bash(...)` 的完整调用。`tools:sdk` 段使用 first-party 顺序 5000，并关闭提示词变量插值，使 TypeScript 程序原样保留工具描述和 schema 中的 `{{…}}` 文本。当某个步骤声明 PTC 根注册表的 `run_code` 条目时，提示词还会带上处于更早 first-party 顺序的 `tools:ptc-only` 规则，让模型先读到「可以调用哪些工具」再读「每个工具做什么」。 规则还说明公开静态 HTTP/JSON 可直接在 `run_code` 内用内置 `fetch` 获取，无需启动子进程。 工具调用额度耗尽时，`run_code` 返回失败结果，说明额度、被拒绝的调用序号、程序已终止，以及可能存在死循环。运行时清理诊断和已捕获的输出仍然可见。 TypeScript 程序通过 `inspect(...values)` 展示选定的值。每个参数独立渲染。注册表省略函数返回值和末尾表达式的值。Node 提供方保留完整的原生 console，并捕获其 stdout 和 stderr 写入；模型指引要求程序使用 `inspect`。
+-PTC mode 会公开生成的 [`run_code` schema](../../../docs/tool-catalog.zh.md#deepseek-aidsh-tool-registry-ptc)、下方 SDK 说明，以及生成的精确 TypeScript SDK 块。当活动运行时支持沙箱约束（`runtime.sandboxMode !== undefined`）时，`renderSdk` 与运行期绑定会从内层工具声明中省略规范的 `sandbox_permissions` 与 `justification` 字段，使模型在外层 `run_code` 统一申请提权。schema 将 `code` 列在 `description` 前；这是呈现顺序，不强制 JSON 成员顺序。REPL 与 Script 运行时共用通用工具描述和 SDK 说明；语法与状态规则由各自的 `executionInstructions` 提供。TypeScript SDK 声明 `inspect(...values)`，并在所有执行模式的 bash 示例中使用它。说明将生成声明明确标为只能在程序内使用的绑定。当当前 `bash` 参数 schema 接受示例参数时，说明还会给出以 `run_code` 包住 `tools.bash(...)` 的完整调用。`tools:sdk` 段使用 first-party 顺序 5000，并关闭提示词变量插值，使 TypeScript 程序原样保留工具描述和 schema 中的 `{{…}}` 文本。当某个步骤声明 PTC 根注册表的 `run_code` 条目时，提示词还会带上处于更早 first-party 顺序的 `tools:ptc-only` 规则，让模型先读到「可以调用哪些工具」再读「每个工具做什么」。 工具调用额度耗尽时，`run_code` 返回失败结果，说明额度、被拒绝的调用序号、程序已终止，以及可能存在死循环。运行时清理诊断和已捕获的输出仍然可见。 TypeScript 程序通过 `inspect(...values)` 展示选定的值。每个参数独立渲染。注册表省略函数返回值和末尾表达式的值。Node 提供方保留完整的原生 console，并捕获其 stdout 和 stderr 写入；模型指引要求程序使用 `inspect`。
++PTC mode 会公开生成的 [`run_code` schema](../../../docs/tool-catalog.zh.md#deepseek-aidsh-tool-registry-ptc)、下方 SDK 说明，以及生成的精确 TypeScript SDK 块。当活动运行时支持沙箱约束（`runtime.sandboxMode !== undefined`）时，`renderSdk` 与运行期绑定会从内层工具声明中省略规范的 `sandbox_permissions` 与 `justification` 字段，使模型在外层 `run_code` 统一申请提权。schema 将 `code` 列在 `description` 前；这是呈现顺序，不强制 JSON 成员顺序。REPL 与 Script 运行时共用通用工具描述和 SDK 说明；语法与状态规则由各自的 `executionInstructions` 提供。TypeScript SDK 声明 `inspect(...values)`，并在所有执行模式的 bash 示例中使用它。说明将生成声明明确标为只能在程序内使用的绑定。当当前 `bash` 参数 schema 接受示例参数时，说明还会给出以 `run_code` 包住 `tools.bash(...)` 的完整调用。`tools:sdk` 段使用 first-party 顺序 5000，并关闭提示词变量插值，使 TypeScript 程序原样保留工具描述和 schema 中的 `{{…}}` 文本。当某个步骤声明 PTC 根注册表的 `run_code` 条目时，提示词还会带上处于更早 first-party 顺序的 `tools:ptc-only` 规则，让模型先读到「可以调用哪些工具」再读「每个工具做什么」。 规则还说明公开静态 HTTP/JSON 可直接在 `run_code` 内用内置 `fetch` 获取，无需启动子进程。 工具调用额度耗尽时，`run_code` 返回失败结果，说明额度、被拒绝的调用序号、程序已终止，以及可能存在死循环。运行时清理诊断和已捕获的输出仍然可见。 TypeScript 程序通过 `inspect(...values)` 展示选定的值。每个参数独立渲染。注册表省略函数返回值和末尾表达式的值。Node 提供方保留完整的原生 console，并捕获其 stdout 和 stderr 写入；模型指引要求程序使用 `inspect`。
  
  ##### 带 bash 的 TypeScript PTC mode SDK 说明
  
@@ -2225,16 +2431,16 @@ index f03a2d8f95d..69ae9e63cd4 100644
  `run_code({ code: "inspect(await tools.bash({ description: 'Show current directory', command: 'pwd' }))", description: "Show current directory" })`
  
 diff --git a/packages/core/tool-registry-ptc/src/index.ts b/packages/core/tool-registry-ptc/src/index.ts
-index e6dc92c6f5b..0ac64279327 100644
+index fc8193f385d..a04a1c02b40 100644
 --- a/packages/core/tool-registry-ptc/src/index.ts
 +++ b/packages/core/tool-registry-ptc/src/index.ts
-@@ -7,13 +7,13 @@ import { RUN_CODE_NAME, projectToolSchema } from '@deepseek-ai/dsh-tools'
+@@ -7,13 +7,13 @@ import { RUN_CODE_NAME } from '@deepseek-ai/dsh-tools'
  import type { ToolDefinition, ToolHostMode, ToolRegistry, ToolStep } from '@deepseek-ai/dsh-tools'
  import { ToolEntries, ToolExecutionPipeline } from '@deepseek-ai/dsh-tools/pipeline'
  import { errorMessage } from '@deepseek-ai/dsh-error'
 -import { createRunCodeTransport, requirePtcRuntime, requireRuntimeLanguage } from './ptc.ts'
 +import { createRunCodeTransport, requirePtcRuntime, requireRuntimeLanguage, retainedOwner } from './ptc.ts'
- import { renderToolsSdk } from './ts-types.ts'
+ import { projectBindingSchema, renderToolsSdk } from './ts-types.ts'
  import { Config } from './config.ts'
  import { PtcCalls } from './ptc-calls.ts'
  import { CodeResetFailedError } from './errors.ts'
@@ -2244,7 +2450,7 @@ index e6dc92c6f5b..0ac64279327 100644
  
  const offersBinding = Symbol('PTC SDK binding lookup')
  interface ProgramTool extends ToolDefinition {
-@@ -156,7 +156,7 @@ export class PtcToolRegistry implements ToolRegistry {
+@@ -160,7 +160,7 @@ export class PtcToolRegistry implements ToolRegistry {
      const runtime = this.options.runtime ?? requirePtcRuntime(this.ctx)
      if (!runtime.retainsState) throw new CodeResetFailedError('The PTC runtime does not retain an environment')
      try {
@@ -2254,7 +2460,7 @@ index e6dc92c6f5b..0ac64279327 100644
        throw new CodeResetFailedError(`Program environment reset failed: ${errorMessage(error)}. State may not be cleared; retry the host reset before running more code.`)
      }
 diff --git a/packages/core/tool-registry-ptc/src/ptc.ts b/packages/core/tool-registry-ptc/src/ptc.ts
-index 6741862744f..45c26d00efe 100644
+index a7676e28ed9..45bd3a6e161 100644
 --- a/packages/core/tool-registry-ptc/src/ptc.ts
 +++ b/packages/core/tool-registry-ptc/src/ptc.ts
 @@ -17,7 +17,7 @@ import { createUserMessage, HarnessError, resolveImageAttachmentAccess } from '@
@@ -2265,8 +2471,8 @@ index 6741862744f..45c26d00efe 100644
 +import { PtcImage, PtcInspectableValue, PtcRuntimeError } from '@deepseek-ai/dsh-ptc-runtime'
  import type { PtcJsonValue, PtcOutput } from '@deepseek-ai/dsh-ptc-runtime'
  import type { PtcBindingFunction, PtcRunResult, PtcRunSandbox, PtcRuntime } from '@deepseek-ai/dsh-ptc-runtime'
- import { approveEscalation, ESCALATION_TARGETS, validateEscalationArgs } from '@deepseek-ai/dsh-sandbox'
-@@ -201,8 +201,15 @@ async function resolveWorkingDirectory(ctx: Context, exec: ToolRunContext): Prom
+ import type {} from '@deepseek-ai/dsh-exec-host'
+@@ -220,8 +220,15 @@ async function resolveWorkingDirectory(ctx: Context, exec: ToolRunContext): Prom
    return directories.ensure(exec.agent, exec.signal)
  }
  
@@ -2282,9 +2488,9 @@ index 6741862744f..45c26d00efe 100644
    pending: boolean
    proposed?: MessageId
    releasing?: Promise<void>
-@@ -212,6 +219,11 @@ interface RetainedProgram {
- const retainedPrograms = Symbol('PTC retained programs')
- type ProgramOwner = Agent & { [retainedPrograms]?: Map<string, RetainedProgram> }
+@@ -235,6 +242,11 @@ type ProgramOwner = Agent & {
+   [activePtcRuntimes]?: Map<PtcRuntime, Set<ToolExecutionToken>>
+ }
  
 +/** Current retained state owner token for an Agent; defaults to the Agent itself. */
 +export function retainedOwner(agent: Agent, name: string): object {
@@ -2294,7 +2500,7 @@ index 6741862744f..45c26d00efe 100644
  function retainedProgram(agent: ProgramOwner, name: string, initiallyPending: boolean): RetainedProgram {
    let programs = agent[retainedPrograms]
    if (programs === undefined) {
-@@ -220,10 +232,10 @@ function retainedProgram(agent: ProgramOwner, name: string, initiallyPending: bo
+@@ -243,10 +255,10 @@ function retainedProgram(agent: ProgramOwner, name: string, initiallyPending: bo
    }
    const existing = programs.get(name)
    if (existing !== undefined) return existing
@@ -2307,7 +2513,7 @@ index 6741862744f..45c26d00efe 100644
    })
    agent.ctx.on('session/event', (session, event) => {
      if (session !== agent.session || event.type !== 'user/message' || event.data.id !== state.proposed) return
-@@ -346,9 +358,9 @@ export function createRunCodeTransport(
+@@ -380,9 +392,9 @@ export function createRunCodeTransport(
      description: TYPESCRIPT_FLAVOR.description,
      parameters: {
        code: { type: 'string', required: true, description: TYPESCRIPT_FLAVOR.codeDescription },
@@ -2318,8 +2524,8 @@ index 6741862744f..45c26d00efe 100644
          description: RUN_CODE_DESCRIPTION_PARAM_DESCRIPTION,
        },
        ...RUN_CODE_CONTROLS,
-@@ -375,7 +387,7 @@ export function createRunCodeTransport(
-         escalationGuidance(entry.sandboxMode()), undefined, toolName),
+@@ -408,7 +420,7 @@ export function createRunCodeTransport(
+       render: (_args, value) => renderRunOutput(value, '', undefined, toolName),
      },
      async execute(args, exec): Promise<RunCodeOutput> {
 -      if (args.description.trim().length === 0) {
@@ -2327,31 +2533,29 @@ index 6741862744f..45c26d00efe 100644
          throw new ToolArgsError(['invalid description: expected a non-empty string'])
        }
        const runtime = getRuntime()
-@@ -748,14 +760,16 @@ export function createRunCodeTransport(
-           Object.defineProperty(functions, schema.name, { enumerable: true, value: binding(deepFreeze(schema)) })
-         }
- 
+@@ -785,7 +797,7 @@ export function createRunCodeTransport(
+         const escalatedMode = callPolicy !== undefined && callPolicy.mode !== sessionPolicy?.mode ? callPolicy.mode : undefined
+         const runtimePolicy = exec.host === undefined ? callPolicy : sessionPolicy
+         const runtimeEscalated = runtimePolicy !== undefined && runtimePolicy.mode !== sessionPolicy?.mode
 -        let stateOwner: Agent | undefined
 +        let stateOwner: object | undefined
-         try {
-           let result: PtcRunResult
-           try {
--            stateOwner = policy?.mode === standingPolicy?.mode ? exec.agent : undefined
+         const releaseExecutionMode = escalatedMode === undefined
+           ? undefined : ctx.get('sandboxPolicy')?.registerExecutionMode(exec.token, escalatedMode)
+         let result: PtcRunResult
+@@ -808,15 +820,17 @@ export function createRunCodeTransport(
+             if (ownerBusy && runtime.retainsState) {
+               ephemeralNotice = "Note: this nested program ran in a temporary environment without the enclosing program's retained variables."
+             }
+-            stateOwner = runtimeEscalated || ownerBusy ? undefined : exec.agent
 -            if (stateOwner !== undefined) {
 -              const agent = stateOwner
 -              const state = retainedProgram(agent, toolName, false)
-+            const retainedAgent = policy?.mode === standingPolicy?.mode ? exec.agent : undefined
++            const retainedAgent = runtimeEscalated || ownerBusy ? undefined : exec.agent
 +            let retainedState: RetainedProgram | undefined
 +            if (retainedAgent !== undefined) {
 +              const state = retainedProgram(retainedAgent, toolName, false)
 +              retainedState = state
 +              stateOwner = state.owner
-               // Cordis can wrap service returns repeatedly; cleanup belongs to the original provider.
-               let provider: PtcRuntime = runtime
-               for (;;) {
-@@ -764,10 +778,10 @@ export function createRunCodeTransport(
-                 provider = original
-               }
                if (!state.runtimes.has(provider)) {
 -                agent.ctx.effect(() => () => runtime.release(agent), 'PTC retained environment')
 -                agent.ctx.on('session/event', (session, event) => {
@@ -2364,7 +2568,7 @@ index 6741862744f..45c26d00efe 100644
                      if (state.releasing === releasing) delete state.releasing
                    })
                    state.releasing = releasing
-@@ -775,10 +789,10 @@ export function createRunCodeTransport(
+@@ -824,10 +838,10 @@ export function createRunCodeTransport(
                  state.runtimes.add(provider)
                }
              }
@@ -2377,16 +2581,36 @@ index 6741862744f..45c26d00efe 100644
                bindings: [{
                  global: 'tools',
                  functions,
-@@ -789,9 +803,28 @@ export function createRunCodeTransport(
-               ...policy !== undefined ? { sandboxPolicy: policy } : {},
+@@ -838,12 +852,12 @@ export function createRunCodeTransport(
+               ...runtimePolicy !== undefined ? { sandboxPolicy: runtimePolicy } : {},
                ...args.timeoutMs !== undefined ? { timeoutMs: args.timeoutMs } : {},
              })
 +            const spec = resolveSpec(stateOwner)
              maxSubCalls = spec.timeoutMs === null ? Infinity
                : Math.floor(spec.timeoutMs / 60_000 * maxSubCallsPerMinute)
--            result = await runtime.run(spec)
+-            if (stateOwner === undefined) {
+-              result = await runtime.run(spec)
+-            } else {
+-              const owner = stateOwner as ProgramOwner
++            const runWithOwner = async (runSpec: ReturnType<typeof resolveSpec>, ownerToken: object | undefined): Promise<PtcRunResult> => {
++              if (ownerToken === undefined || exec.agent === undefined) return runtime.run(runSpec)
++              const owner = exec.agent as ProgramOwner
+               let providers = owner[activePtcRuntimes]
+               if (providers === undefined) {
+                 providers = new Map()
+@@ -856,12 +870,31 @@ export function createRunCodeTransport(
+               }
+               tokens.add(exec.token)
+               try {
+-                result = await runtime.run(spec)
++                return await runtime.run(runSpec)
+               } finally {
+                 tokens.delete(exec.token)
+                 if (tokens.size === 0) providers.delete(provider)
+               }
+             }
 +            try {
-+              result = await runtime.run(spec)
++              result = await runWithOwner(spec, stateOwner)
 +            } catch (error) {
 +              if (stateOwner === undefined || !isIncompleteCleanupError(error)) throw error
 +              let retryOwner: object = stateOwner
@@ -2402,12 +2626,12 @@ index 6741862744f..45c26d00efe 100644
 +                stateOwner = freshOwner
 +              }
 +              if (callSignal.aborted) throw callSignal.reason
-+              result = await runtime.run(retryOwner === spec.stateOwner ? spec : resolveSpec(retryOwner))
++              result = await runWithOwner(retryOwner === spec.stateOwner ? spec : resolveSpec(retryOwner), retryOwner)
 +            }
            } catch (error) {
              // Runtimes reject only contract misuse; a rejection without its own code becomes CODE_RUN_FAILED.
              // The cancellation itself passes through for the registry to classify as ABORTED.
-@@ -869,9 +902,11 @@ export function createRunCodeTransport(
+@@ -965,9 +998,11 @@ export function createRunCodeTransport(
      },
      // The model-authored description is the call's always-visible UI label
      // (the bash `description` precedent); the program itself rides rawInput.
@@ -2421,10 +2645,10 @@ index 6741862744f..45c26d00efe 100644
        rawInput: args.code,
      }),
 diff --git a/packages/core/tool-registry-ptc/tests/ptc.spec.ts b/packages/core/tool-registry-ptc/tests/ptc.spec.ts
-index 361181dbe41..71d1e0cf528 100644
+index 8b23f69bb41..b6f02bfc553 100644
 --- a/packages/core/tool-registry-ptc/tests/ptc.spec.ts
 +++ b/packages/core/tool-registry-ptc/tests/ptc.spec.ts
-@@ -565,6 +565,7 @@ describe('mode-aware wire contribution', () => {
+@@ -568,6 +568,7 @@ describe('mode-aware wire contribution', () => {
      const names = assembly.sections.map(section => section.name)
      const rule = assembly.sections.find(section => section.name === 'tools:ptc-only')
      expect(rule?.text).toContain(`\`${RUN_CODE_NAME}\` is the only tool you can call directly`)
@@ -2432,7 +2656,7 @@ index 361181dbe41..71d1e0cf528 100644
      // The rule is worthless after the guidance it qualifies.
      expect(names.indexOf('tools:ptc-only')).toBeLessThan(names.indexOf('tool:echo'))
      expect(names.indexOf('tools:ptc-only')).toBeLessThan(names.indexOf('tools:sdk'))
-@@ -805,12 +806,14 @@ describe('mode-aware wire contribution', () => {
+@@ -807,12 +808,14 @@ describe('mode-aware wire contribution', () => {
        expect(assembly.tools.find(tool => tool.name === RUN_CODE_NAME)?.description)
          .toContain('arguments: `code`')
  
@@ -2450,7 +2674,7 @@ index 361181dbe41..71d1e0cf528 100644
        await ctx.fiber.dispose()
      }
 diff --git a/packages/core/tool-registry-ptc/tests/run-code.spec.ts b/packages/core/tool-registry-ptc/tests/run-code.spec.ts
-index 50a4f71a728..d6a5041c283 100644
+index a87080b9587..bd05b2894ef 100644
 --- a/packages/core/tool-registry-ptc/tests/run-code.spec.ts
 +++ b/packages/core/tool-registry-ptc/tests/run-code.spec.ts
 @@ -3,7 +3,7 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
@@ -2519,11 +2743,11 @@ index 50a4f71a728..d6a5041c283 100644
 +  })
  })
 diff --git a/packages/experimental/session-search/cordis.patch.yml b/packages/experimental/session-search/cordis.patch.yml
-index 924cc79c67a..2b19630e1ca 100644
+index e97e10b9d6c..14b226f3222 100644
 --- a/packages/experimental/session-search/cordis.patch.yml
 +++ b/packages/experimental/session-search/cordis.patch.yml
-@@ -12,3 +12,5 @@
-             openAt: first-search
+@@ -5,3 +5,5 @@
+       config:
          - id: optional-tool-session-query
            name: '@deepseek-ai/dsh-tool-session-query'
 +          config:
@@ -2558,10 +2782,10 @@ index 39aa9a1b154..0a41548ce67 100644
  /**
   * Register the sidebar terminal backend, its guidance and, when enabled, the user-terminal tools.
 diff --git a/packages/experimental/tool-session-query/src/index.ts b/packages/experimental/tool-session-query/src/index.ts
-index 825d4e378fd..512a80e9528 100644
+index 2767c0b6235..41cc0f79c9e 100644
 --- a/packages/experimental/tool-session-query/src/index.ts
 +++ b/packages/experimental/tool-session-query/src/index.ts
-@@ -30,17 +30,21 @@ export interface Config {
+@@ -31,17 +31,21 @@ export interface Config {
    maxSearchResults?: number
    /** Cooperative full-text search deadline in milliseconds. Defaults to 30000. */
    searchTimeoutMs?: number
@@ -2583,7 +2807,7 @@ index 825d4e378fd..512a80e9528 100644
  }
  
  const TEXT_OUTPUT = {
-@@ -53,24 +57,31 @@ const PROMPT_TEXT =
+@@ -54,25 +58,32 @@ const PROMPT_TEXT =
    + 'events in one session. Search results are cursor-free and workspace-scoped. Follow a useful hit with '
    + 'session_trace, session_event_trace, or session_event_read when you need lineage, relationships, or exact data.'
  
@@ -2606,28 +2830,29 @@ index 825d4e378fd..512a80e9528 100644
    ctx.tools.register(defineTool({
      name: 'session_search',
      host: 'independent',
--    description: 'Search prior sessions in the caller workspace and return the strongest matching event from each session.',
+-    description: 'Search titles, prompts, responses, thinking, and tool activity of prior sessions in the caller workspace and return one representative match per session.',
 +    description: resolved.allowCrossWorkspace
-+      ? 'Search prior sessions across all workspaces and return the strongest matching event from each session.'
++      ? 'Search titles, prompts, responses, thinking, and tool activity of prior sessions across all workspaces and return one representative match per session.'
 +      : 'Search prior sessions in the caller workspace and return the strongest matching event from each session.',
      parameters: toolInput.sessionSearchParameters,
      output: TEXT_OUTPUT,
      timeoutMs: resolved.searchTimeoutMs,
+     isConcurrencySafe: () => true,
 -    execute: (args, exec) => operations.executeSessionSearch(ctx, args, exec, resolved.maxSearchResults),
 +    execute: (args, exec) => operations.executeSessionSearch(ctx, args, exec, resolved.maxSearchResults, resolved.allowCrossWorkspace),
      presentCall: presentation.presentSessionSearchCall,
    }))
  
-@@ -81,7 +92,7 @@ export function apply(ctx: Context, config: Config): void {
-     parameters: toolInput.eventSearchParameters,
+@@ -84,7 +95,7 @@ export function apply(ctx: Context, config: Config): void {
      output: TEXT_OUTPUT,
      timeoutMs: resolved.searchTimeoutMs,
+     isConcurrencySafe: () => true,
 -    execute: (args, exec) => operations.executeEventSearch(ctx, args, exec, resolved.maxSearchResults),
 +    execute: (args, exec) => operations.executeEventSearch(ctx, args, exec, resolved.maxSearchResults, resolved.allowCrossWorkspace),
      presentCall: presentation.presentEventSearchCall,
    }))
  
-@@ -92,7 +103,7 @@ export function apply(ctx: Context, config: Config): void {
+@@ -95,7 +106,7 @@ export function apply(ctx: Context, config: Config): void {
      parameters: toolInput.targetSessionParameter,
      output: TEXT_OUTPUT,
      isConcurrencySafe: () => true,
@@ -2636,7 +2861,7 @@ index 825d4e378fd..512a80e9528 100644
      presentCall: presentation.presentSessionTraceCall,
    }))
  
-@@ -106,7 +117,7 @@ export function apply(ctx: Context, config: Config): void {
+@@ -109,7 +120,7 @@ export function apply(ctx: Context, config: Config): void {
      },
      output: TEXT_OUTPUT,
      isConcurrencySafe: () => true,
@@ -2645,7 +2870,7 @@ index 825d4e378fd..512a80e9528 100644
      presentCall: args => presentation.presentEventTargetCall('Trace event', args),
    }))
  
-@@ -122,7 +133,7 @@ export function apply(ctx: Context, config: Config): void {
+@@ -125,7 +136,7 @@ export function apply(ctx: Context, config: Config): void {
      },
      output: TEXT_OUTPUT,
      isConcurrencySafe: () => true,
@@ -2654,7 +2879,7 @@ index 825d4e378fd..512a80e9528 100644
      presentCall: args => presentation.presentEventTargetCall('Read event', args),
    }))
  }
-@@ -138,5 +149,5 @@ function resolveConfig(config: Config): ResolvedConfig {
+@@ -141,5 +152,5 @@ function resolveConfig(config: Config): ResolvedConfig {
        `tool-session-query: searchTimeoutMs must be a positive integer no greater than ${MAX_TIMER_DELAY_MS}`,
      )
    }
@@ -2662,10 +2887,10 @@ index 825d4e378fd..512a80e9528 100644
 +  return { maxSearchResults, searchTimeoutMs, allowCrossWorkspace: config.allowCrossWorkspace === true }
  }
 diff --git a/packages/experimental/tool-session-query/src/operations.ts b/packages/experimental/tool-session-query/src/operations.ts
-index 1d10d0a34bc..4a865def3fe 100644
+index a54b174a670..7c4725ef54e 100644
 --- a/packages/experimental/tool-session-query/src/operations.ts
 +++ b/packages/experimental/tool-session-query/src/operations.ts
-@@ -57,10 +57,11 @@ async function executeSessionSearch(
+@@ -94,10 +94,11 @@ async function executeSessionSearch(
    args: SessionSearchArgs,
    exec: ToolRunContext,
    maxResults: number,
@@ -2679,16 +2904,16 @@ index 1d10d0a34bc..4a865def3fe 100644
      throw new HarnessError(
        'cross-session search is unavailable because the caller session has no workspace',
        'SESSION_QUERY_TOOL_UNAUTHORIZED',
-@@ -87,7 +88,7 @@ async function executeSessionSearch(
-     if (parentValues.length === 0) return presentation.formatEmptySessionSearch()
-     sessionFilters.push({ kind: 'parent', values: parentValues })
-   }
--  sessionFilters.push({ kind: 'cwd', values: [cwd] })
-+  if (!allowCrossWorkspace) sessionFilters.push({ kind: 'cwd', values: [cwd!] })
-   const collected = await collectPages(
-     maxResults,
-     exec.signal,
-@@ -119,8 +120,9 @@ async function executeEventSearch(
+@@ -129,7 +130,7 @@ async function executeSessionSearch(
+     const service = searchService(ctx)
+     return service.search({
+       query,
+-      scope: { kind: 'workspace', paths: [cwd] },
++      scope: allowCrossWorkspace ? { kind: 'global' } : { kind: 'workspace', paths: [cwd!] },
+       excludeSessionIds: [caller.id],
+       limit: Math.min(maxResults, service.capabilities().maxLimit),
+       ...sessionFilters.includeSessionIds === undefined ? {} : { includeSessionIds: sessionFilters.includeSessionIds },
+@@ -153,8 +154,9 @@ async function executeEventSearch(
    args: EventSearchArgs,
    exec: ToolRunContext,
    maxResults: number,
@@ -2699,7 +2924,16 @@ index 1d10d0a34bc..4a865def3fe 100644
    const sessionId = workspaceAccess.targetId(args, caller)
    await workspaceAccess.authorizeTarget(ctx, caller, sessionId, exec.signal)
    const query = toolInput.normalizeQuery(args.query)
-@@ -166,8 +168,9 @@ async function executeSessionTrace(
+@@ -189,7 +191,7 @@ async function executeEventSearch(
+       ...time === undefined ? {} : { time },
+     }, { signal: exec.signal })
+   })
+-  if (result.sessionId !== sessionId || (sessionId !== caller.id && result.cwd !== caller.header.cwd)) {
++  if (result.sessionId !== sessionId || (!caller.allowCrossWorkspace && sessionId !== caller.id && result.cwd !== caller.header.cwd)) {
+     throw serviceBoundary.unauthorizedTarget()
+   }
+   return presentation.formatEventSearch(sessionId, title, { items: [...result.items], capped: result.hasMore, complete: result.complete })
+@@ -198,8 +200,9 @@ async function executeSessionTrace(
    ctx: Context,
    args: SessionTargetArgs,
    exec: ToolRunContext,
@@ -2710,7 +2944,7 @@ index 1d10d0a34bc..4a865def3fe 100644
    const sessionId = workspaceAccess.targetId(args, caller)
    await workspaceAccess.authorizeTarget(ctx, caller, sessionId, exec.signal)
    const trace = await serviceBoundary.call(ctx, exec.signal, 'session lineage trace', () =>
-@@ -198,10 +201,11 @@ async function executeEventTrace(
+@@ -230,10 +233,11 @@ async function executeEventTrace(
    ctx: Context,
    args: EventTargetArgs,
    exec: ToolRunContext,
@@ -2723,7 +2957,7 @@ index 1d10d0a34bc..4a865def3fe 100644
    const sessionId = workspaceAccess.targetId(args, caller)
    await workspaceAccess.authorizeTarget(ctx, caller, sessionId, exec.signal)
    const trace = await serviceBoundary.call(ctx, exec.signal, 'event trace', () =>
-@@ -215,12 +219,13 @@ async function executeEventRead(
+@@ -247,12 +251,13 @@ async function executeEventRead(
    ctx: Context,
    args: EventReadArgs,
    exec: ToolRunContext,
@@ -2809,10 +3043,10 @@ index 60bf2651296..e1c0f042bd6 100644
    for (const record of records) {
      if (requested.has(record.header.id) && recordAuthorized(record, caller)) {
 diff --git a/packages/experimental/tool-session-query/tests/tool-session-query.spec.ts b/packages/experimental/tool-session-query/tests/tool-session-query.spec.ts
-index aee80db861b..b9b6bfc8918 100644
+index 05150f4804b..8473f224b85 100644
 --- a/packages/experimental/tool-session-query/tests/tool-session-query.spec.ts
 +++ b/packages/experimental/tool-session-query/tests/tool-session-query.spec.ts
-@@ -353,7 +353,7 @@ describe('registration and schemas', () => {
+@@ -368,7 +368,7 @@ describe('registration and schemas', () => {
  
    it('expresses the complete Node timer range in the Loader config schema', () => {
      expect(new ToolSessionQuery.Config({ searchTimeoutMs: MAX_TIMER_DELAY_MS }))
@@ -2821,7 +3055,7 @@ index aee80db861b..b9b6bfc8918 100644
      expect(() => new ToolSessionQuery.Config({ searchTimeoutMs: 1.5 })).toThrow()
      expect(() => new ToolSessionQuery.Config({ searchTimeoutMs: MAX_TIMER_DELAY_MS + 1 })).toThrow()
    })
-@@ -618,6 +618,22 @@ describe('workspace authority and lineage redaction', () => {
+@@ -568,6 +568,22 @@ describe('workspace authority and lineage redaction', () => {
      expect(text(denied)).not.toContain('session "outside"')
    })
  
@@ -2869,10 +3103,10 @@ index 0b1e1de3ee0..2260dfba363 100644
      const physical = join(dir, 'physical')
      await mkdir(join(physical, 'nested'), { recursive: true })
 diff --git a/packages/interaction/permission-presets/src/index.ts b/packages/interaction/permission-presets/src/index.ts
-index 510a3841ef5..5b0e2af43f7 100644
+index cb2187eb29c..7026ab65c37 100644
 --- a/packages/interaction/permission-presets/src/index.ts
 +++ b/packages/interaction/permission-presets/src/index.ts
-@@ -168,7 +168,9 @@ export interface Config {
+@@ -159,7 +159,9 @@ export interface Config {
    presets: Record<string, PresetSpec>
    /**
     * Default for new sessions. When omitted, the preset matching the composed
@@ -2883,7 +3117,7 @@ index 510a3841ef5..5b0e2af43f7 100644
     */
    defaultPreset: Volatile<string | undefined>
  }
-@@ -244,11 +246,20 @@ export class PermissionPresetService extends TypertRemoteService {
+@@ -235,11 +237,20 @@ export class PermissionPresetService extends TypertRemoteService {
      if (defaultPreset === CUSTOM_PRESET) {
        throw new Error('permission: composed sandbox and approval defaults match no preset; configure defaultPreset explicitly')
      }
@@ -2908,7 +3142,7 @@ index 510a3841ef5..5b0e2af43f7 100644
      }
    }
  
-@@ -323,7 +334,13 @@ export class PermissionPresetService extends TypertRemoteService {
+@@ -314,7 +325,13 @@ export class PermissionPresetService extends TypertRemoteService {
    catalog(): PermissionCatalog {
      return {
        options: this.names.map(name => this.optionOf(name)),
@@ -2923,7 +3157,7 @@ index 510a3841ef5..5b0e2af43f7 100644
        defaultPreset: this.defaultSettings().defaultPreset,
      }
    }
-@@ -530,6 +547,10 @@ export class PermissionPresetService extends TypertRemoteService {
+@@ -521,6 +538,10 @@ export class PermissionPresetService extends TypertRemoteService {
      }
      if (preset === null && sandbox === null && approval === null && !seeded) {
        const name = this.defaultPreset
@@ -2935,10 +3169,10 @@ index 510a3841ef5..5b0e2af43f7 100644
        session.append('permission/preset', { preset: name })
        setSandboxMode(session, spec.sandbox)
 diff --git a/packages/interaction/permission-presets/tests/permission-presets.spec.ts b/packages/interaction/permission-presets/tests/permission-presets.spec.ts
-index bde5dd39af5..c78a4c4834c 100644
+index e6072afc86e..94ef8068d6b 100644
 --- a/packages/interaction/permission-presets/tests/permission-presets.spec.ts
 +++ b/packages/interaction/permission-presets/tests/permission-presets.spec.ts
-@@ -479,14 +479,44 @@ describe('new-session default', () => {
+@@ -486,14 +486,44 @@ describe('new-session default', () => {
      })
    })
  
@@ -2987,10 +3221,10 @@ index bde5dd39af5..c78a4c4834c 100644
  
  describe('PermissionPresetService.setPreset', () => {
 diff --git a/packages/preset/agent-preset/skills/dsh-doc/references/packages.md b/packages/preset/agent-preset/skills/dsh-doc/references/packages.md
-index 0e64f414ce0..986eac7c449 100644
+index 5ee13640581..ab2d605b129 100644
 --- a/packages/preset/agent-preset/skills/dsh-doc/references/packages.md
 +++ b/packages/preset/agent-preset/skills/dsh-doc/references/packages.md
-@@ -511,7 +511,6 @@ Every package below exports a Cordis plugin that a bundle patch can name in a Lo
+@@ -521,7 +521,6 @@ Every package below exports a Cordis plugin that a bundle patch can name in a Lo
  | `@deepseek-ai/dsh-skill-filesystem` | yes | Local filesystem skill provider for the DeepSeek Harness |
  | `@deepseek-ai/dsh-skill-office` | yes | Bundled Word, PowerPoint, and Excel workflows and Office operation guidance |
  | `@deepseek-ai/dsh-tool-skill` | yes | Model-facing skill loading tool for the DeepSeek Harness |
@@ -3016,10 +3250,10 @@ index 368bea4f13d..4af0ba0ef66 100644
  /** Warnings that the runtime's own use of experimental Node features emits once per process. */
  const RUNTIME_WARNINGS = new Set([
 diff --git a/packages/sandbox/sandbox-local/src/index.ts b/packages/sandbox/sandbox-local/src/index.ts
-index 440f98342f8..0a76ffb4634 100644
+index 923a965c37d..d08d8cc4591 100644
 --- a/packages/sandbox/sandbox-local/src/index.ts
 +++ b/packages/sandbox/sandbox-local/src/index.ts
-@@ -167,6 +167,29 @@ interface AclTempCapability {
+@@ -153,6 +153,29 @@ interface AclTempCapability {
    grant: AclWriteGrant
  }
  
@@ -3049,7 +3283,7 @@ index 440f98342f8..0a76ffb4634 100644
  /**
   * The runner chain per platform — selection is BY PLATFORM first, probes
   * second: a platform's chain is probed in preference order only when it has
-@@ -633,13 +656,15 @@ export class LocalSandboxProvider extends SandboxProvider {
+@@ -595,13 +618,15 @@ export class LocalSandboxProvider extends SandboxProvider {
     * Pin the source loader and TypeScript paths to this installation, independently
     * of target cwd or environment overrides.
     * The prefix stays `[node, runner, ...]` — a future native-exe runner keeps
@@ -3068,10 +3302,19 @@ index 440f98342f8..0a76ffb4634 100644
      const sourceConfig = fileURLToPath(new URL('../../../../tsconfig.base.json', import.meta.url))
      const registration = `import { register } from ${JSON.stringify(import.meta.resolve('tsx/esm/api'))}; register({ tsconfig: ${JSON.stringify(sourceConfig)} });`
 diff --git a/packages/shell/tool-pwsh/src/index.ts b/packages/shell/tool-pwsh/src/index.ts
-index 1018cc3f49f..3eeb6ef6273 100644
+index 41c7a17c6e8..ac7494c56f9 100644
 --- a/packages/shell/tool-pwsh/src/index.ts
 +++ b/packages/shell/tool-pwsh/src/index.ts
-@@ -151,16 +151,14 @@ function validatePwshArgs(args: PwshToolArgs, advertised: AdvertisedArgs): void
+@@ -18,7 +18,7 @@ import type { JobId, JobRegistry, JobView } from '@deepseek-ai/dsh-jobs'
+ import type {} from '@deepseek-ai/dsh-shell-env'
+ import type {} from '@deepseek-ai/dsh-user-approval'
+ import type { SandboxExecutionPolicy, SandboxMode } from '@deepseek-ai/dsh-sandbox'
+-import { ESCALATION_SCHEMA_FIELDS, ESCALATION_TARGETS, approveEscalation, validateEscalationArgs } from '@deepseek-ai/dsh-sandbox'
++import { ESCALATION_TARGETS, approveEscalation, sandboxPermissionsDescription, validateEscalationArgs } from '@deepseek-ai/dsh-sandbox'
+ import { subprocessSpawnFailure } from '@deepseek-ai/dsh-subprocess'
+ import type { SandboxPolicyService } from '@deepseek-ai/dsh-sandbox-policy'
+ import type { ShellExecRequest, ShellExecSpec, ShellExecution, ShellRunResult } from '@deepseek-ai/dsh-shell'
+@@ -137,16 +137,14 @@ function validatePwshArgs(args: PwshToolArgs, advertised: AdvertisedArgs): void
  /* jscpd:ignore-end */
  
  function pwshDescription(windowsSandbox: boolean): string {
@@ -3096,7 +3339,7 @@ index 1018cc3f49f..3eeb6ef6273 100644
    if (!windowsSandbox) return base
    // The language-mode and named-pipe contracts below are Windows-restricted-token
    // behavior, but the gate is 'any confining executor is mounted'
-@@ -168,16 +166,10 @@ function pwshDescription(windowsSandbox: boolean): string {
+@@ -154,16 +152,10 @@ function pwshDescription(windowsSandbox: boolean): string {
    // with a confining executor is win32-only, so the gate is equivalent. A POSIX
    // pwsh-sandbox composition must gate both sentences on the platform instead
    // (tracked in the pwsh-tool-and-executor Agent Note).
@@ -3117,7 +3360,7 @@ index 1018cc3f49f..3eeb6ef6273 100644
  }
  
  /** Resolve a relative per-call override against the Session's current directory. */
-@@ -434,20 +426,18 @@ export function apply(ctx: Context, config: Config = {}): void {
+@@ -418,22 +410,30 @@ export function apply(ctx: Context, config: Config = {}): void {
        parameters: {
          description: {
            type: 'string',
@@ -3140,21 +3383,24 @@ index 1018cc3f49f..3eeb6ef6273 100644
          ...background ? {
 -          run_in_background: { type: 'boolean' as const, description: 'Run in the background and return a job id immediately (collect with job_output, stop with job_kill). No timeout applies.' },
 +          run_in_background: { type: 'boolean' as const, description: 'Run in the background and return a job id immediately (collect with job_output, stop with job_kill). No timeout.' },
-         } : {},
-         ...escalationModes.length > 0 ? {
-           sandbox_permissions: {
-@@ -457,8 +447,7 @@ export function apply(ctx: Context, config: Config = {}): void {
-           },
-           justification: {
-             type: 'string' as const,
--            description: 'Required with sandbox_permissions: one sentence for the user explaining why this exact command needs the wider access. '
--              + 'Use the language of the user’s current request.',
++        } : {},
++        ...escalationModes.length > 0 ? {
++          sandbox_permissions: {
++            type: 'string' as const,
++            enum: [...escalationModes],
++            description: sandboxPermissionsDescription('command'),
++          },
++          justification: {
++            type: 'string' as const,
 +            description: 'Required with sandbox_permissions: one sentence for the user explaining why this exact command needs wider access, in the user’s language.',
-           },
++          },
          } : {},
+-        ...escalationModes.length > 0 ? ESCALATION_SCHEMA_FIELDS.command : {},
        },
+       /* jscpd:ignore-end */
+       output: {
 diff --git a/packages/shell/tool-pwsh/tests/tools.spec.ts b/packages/shell/tool-pwsh/tests/tools.spec.ts
-index 93226441f55..ac53c3eb97c 100644
+index 4d27f758ef9..f87cb306c5e 100644
 --- a/packages/shell/tool-pwsh/tests/tools.spec.ts
 +++ b/packages/shell/tool-pwsh/tests/tools.spec.ts
 @@ -356,7 +356,7 @@ describe('registration', () => {
@@ -3166,7 +3412,7 @@ index 93226441f55..ac53c3eb97c 100644
  
        bash.handler = () => runResult('ok')
        const args = { command: 'Write-Output ok' }
-@@ -668,9 +668,9 @@ describe('sandbox escalation through ctx.approval', () => {
+@@ -686,9 +686,9 @@ describe('sandbox escalation through ctx.approval', () => {
      expect(properties['sandbox_permissions']?.enum).toEqual(['workspace-write', 'danger-full-access'])
      expect(properties['sandbox_permissions']?.description).toContain('asks the user for approval')
      expect(schema.description).toContain('ConstrainedLanguage')
@@ -3179,19 +3425,6 @@ index 93226441f55..ac53c3eb97c 100644
  
      for (const [args, message] of [
        [{ command: 'Write-Output ok', sandbox_permissions: 'workspace-write' }, 'sandbox_permissions requires a justification'],
-diff --git a/packages/skill/skill-office/src/index.ts b/packages/skill/skill-office/src/index.ts
-index 9bdd18cb202..05c3b9fd8a4 100644
---- a/packages/skill/skill-office/src/index.ts
-+++ b/packages/skill/skill-office/src/index.ts
-@@ -18,7 +18,7 @@ export type PythonEnvironment = 'workspace-dependencies' | 'user'
- 
- const PYTHON_ENVIRONMENT_SECTIONS: Readonly<Record<PythonEnvironment, string>> = {
-   'workspace-dependencies': 'Follow an explicit user or applicable AGENTS.md requirement for a Python environment. Otherwise call `load_workspace_dependencies` and run scripts with its Python executable and bundled libraries. Do not install packages or search for a system Python for the default workflow. If the tool is unavailable, use an already configured environment and report a missing dependency only when it prevents the requested operation.',
--  user: 'Follow an explicit user or applicable AGENTS.md requirement for a Python environment. Otherwise use the project\'s or user\'s existing Python, such as `python3` or `python` on PATH. Before the first script, check that this Python can import the libraries the workflow needs. If Python or a library is missing, tell the user which packages to install; do not install packages into a global environment without the user\'s agreement.',
-+  user: 'Follow an explicit user or applicable AGENTS.md requirement for a Python environment. Otherwise use the system `python` on PATH (no bundled runtime or Python is provided). Office workflows require these Python packages: openpyxl, python-docx, python-pptx, Pillow, lxml, XlsxWriter, pypdf, numpy and pandas; install them with `python -m pip install openpyxl python-docx python-pptx Pillow lxml XlsxWriter pypdf numpy pandas`. If `python` is missing or a script fails with ModuleNotFoundError, report the missing interpreter or package names and the exact install command to the user; do not install packages into a global environment without the user\'s agreement and do not probe alternative environments.',
- }
- 
- /** Office skill resources and Python environment. */
 diff --git a/packages/spill/spill-local/README.i18n.yaml b/packages/spill/spill-local/README.i18n.yaml
 index 8a20b9663f5..d1d62c0893a 100644
 --- a/packages/spill/spill-local/README.i18n.yaml
@@ -3234,7 +3467,7 @@ index c56231ae5f8..dea19826fa6 100644
  
  ```yaml
 diff --git a/packages/spill/spill-local/src/index.ts b/packages/spill/spill-local/src/index.ts
-index 7f11bdd997e..3a7c868c45d 100644
+index 6b073281702..0ed4716aee2 100644
 --- a/packages/spill/spill-local/src/index.ts
 +++ b/packages/spill/spill-local/src/index.ts
 @@ -11,14 +11,13 @@
@@ -3253,7 +3486,7 @@ index 7f11bdd997e..3a7c868c45d 100644
  
  export { discoverDefaultRoots, sweepSpillRoots } from './cleanup.ts'
  export type { SweepOptions, SweepRoot, WarnFn } from './cleanup.ts'
-@@ -144,7 +143,7 @@ export class LocalSpillStore extends SpillStore {
+@@ -136,7 +135,7 @@ export class LocalSpillStore extends SpillStore {
     * @returns The base directory to scan for default spill roots.
     */
    protected defaultRootsBase(): string {
@@ -3325,11 +3558,11 @@ index f78f06c8b1e..6f59348c1ce 100644
  
  `./output` 导出向进程适配器共享该收集器与保留 spill 的存储。`snapshot()` 返回保留的原始字节及总字节数，使远程适配器能够保留偏移量，而无需转发完整的流。
 diff --git a/packages/subprocess/subprocess-local/src/output.ts b/packages/subprocess/subprocess-local/src/output.ts
-index 1d1a6f19ab3..93bb61e3b9a 100644
+index c30097e27c7..39405cd75df 100644
 --- a/packages/subprocess/subprocess-local/src/output.ts
 +++ b/packages/subprocess/subprocess-local/src/output.ts
-@@ -40,7 +40,7 @@ let defaultSpillDir: string | undefined
-  * external cleanup).
+@@ -33,7 +33,7 @@ let defaultSpillDir: string | undefined
+  * spill failure leaves the in-memory tail available. Keep completed output for recovery after exit.
   */
  function privateSpillDir(): string {
 -  defaultSpillDir ??= mkdtempSync(join(tmpdir(), 'dsh-subprocess-'))
@@ -3337,7 +3570,7 @@ index 1d1a6f19ab3..93bb61e3b9a 100644
    return defaultSpillDir
  }
  
-@@ -52,6 +52,8 @@ function privateSpillDir(): string {
+@@ -45,6 +45,8 @@ function privateSpillDir(): string {
  /* v8 ignore next 4 -- exit listeners run after the coverage dump; removal is verified by the CI /tmp residue measurement. */
  process.once('exit', () => {
    if (defaultSpillDir === undefined) return
@@ -3347,10 +3580,10 @@ index 1d1a6f19ab3..93bb61e3b9a 100644
  })
  
 diff --git a/packages/util/file-operations/src/index.ts b/packages/util/file-operations/src/index.ts
-index d9ad570be2f..85a67cbcbe3 100644
+index b64c6782813..bc42557bee6 100644
 --- a/packages/util/file-operations/src/index.ts
 +++ b/packages/util/file-operations/src/index.ts
-@@ -563,11 +563,15 @@ export async function fileOperation(
+@@ -572,11 +572,15 @@ export async function fileOperation(
      // A drive-relative base such as `C:Users\x` already names its directory; prefixing the process directory would
      // resolve it against the wrong one, so it passes through unchanged.
      const driveRelative = env.platform === 'win32' && /^[A-Za-z]:(?![\\/])/u.test(cwd)
@@ -3370,51 +3603,51 @@ index d9ad570be2f..85a67cbcbe3 100644
  
    // A missing target keeps its identity across creation: the nearest existing ancestor's realpath plus the rest.
 diff --git a/packages/util/workspace-path/README.i18n.yaml b/packages/util/workspace-path/README.i18n.yaml
-index 8acd5bfbf94..924767dd9fd 100644
+index eed4bd18536..a3d07824cf2 100644
 --- a/packages/util/workspace-path/README.i18n.yaml
 +++ b/packages/util/workspace-path/README.i18n.yaml
 @@ -15,8 +15,8 @@
    en: e8236aa6cbcb7dca
    zh: 500e57982344c0fa
  /dsh-util-workspace-path/file-addresses:
--  en: a9967c61d751bd70
--  zh: d3b538b85bb64731
-+  en: f8d83422f594ea47
-+  zh: c789524de900553b
+-  en: 58ddf92eede85199
+-  zh: eb2b0e91e694a619
++  en: ca62f4081517e1c9
++  zh: b66753b860ee6722
  /dsh-util-workspace-path/known-limitations-and-deferred-work:
    en: 1e6d448f4f0030c4
    zh: c050dd5e470fe47b
 diff --git a/packages/util/workspace-path/README.md b/packages/util/workspace-path/README.md
-index 7ae52a86254..a71075500d4 100644
+index 18de16b7025..45e61e2c91d 100644
 --- a/packages/util/workspace-path/README.md
 +++ b/packages/util/workspace-path/README.md
-@@ -24,7 +24,7 @@ Browser-safe path helpers shared by Workspace-facing client and controller packa
+@@ -26,7 +26,7 @@ Browser-safe path helpers shared by Workspace-facing client and controller packa
  
- A resource address is `dsh-resource://<type>/…`, and the type — the URI host — is the resource protocol key (`file`, or one a plugin declares in `ResourceProtocolMap`); any other scheme is a navigation protocol, defined elsewhere. `dsh-resource://file/session/<sessionId>/<path>` names the Session that authorizes the Host read and a workspace-relative or absolute path. Leading slashes remain part of the path: `/etc/hosts` is `dsh-resource://file/session/s//etc/hosts`, a Windows drive is `dsh-resource://file/session/s/C:/x/y.txt`, and UNC is `dsh-resource://file/session/s///server/share/y.txt`. The Host resolves paths and enforces access. The `absolute/<path>` form remains parseable but carries no authorizing Session, so the file provider cannot read it and Preview does not claim it; neither current nor Tab Session is borrowed. The grammar lives in [`src/file-address.ts`](src/file-address.ts); the path helpers stay in [`src/index.ts`](src/index.ts), which re-exports it.
+ A resource address is `dsh-resource://<type>/…`, and the type — the URI host — is the resource protocol key (`file`, or one a plugin declares in `ResourceProtocolMap`); any other scheme is a navigation protocol, defined elsewhere. `dsh-resource://file/session/<sessionId>/<path>` (with optional `?host=<hostId>` for non-local execution hosts) names the Session that authorizes the Host read, the optional execution host, and a workspace-relative or absolute path. Leading slashes remain part of the path: `/etc/hosts` is `dsh-resource://file/session/s//etc/hosts`, a remote file is `dsh-resource://file/session/s//srv/app.ts?host=dev-01`, a Windows drive is `dsh-resource://file/session/s/C:/x/y.txt`, and UNC is `dsh-resource://file/session/s///server/share/y.txt`. The Host resolves paths and enforces access. The `absolute/<path>` form remains parseable but carries no authorizing Session, so the file provider cannot read it and Preview does not claim it; neither current nor Tab Session is borrowed. The grammar lives in [`src/file-address.ts`](src/file-address.ts); the path helpers stay in [`src/index.ts`](src/index.ts), which re-exports it.
  
--`sessionFileAddress(sessionId, path)` normalizes `\` to `/` and drops leading `./`, but preserves leading `/` characters. Every id and path segment is component-encoded with `:` kept literal. `fileAddressFor(sessionId, cwd, path)` always builds a Session address and puts the absolute path in it whenever one is known, so the address names the same file after the Session's directory moves: an absolute path is kept, and a relative path is joined to `cwd`. A relative path stays relative only while `cwd` is unknown; the Host then resolves it against the Session's directory at each read. `absoluteFileAddress(absolutePath)` builds only the Session-less form. `parseFileAddress(address)` checks the exact file-address prefix, ignores query and fragment suffixes, decodes each segment, and returns `{ scope, sessionId, path }` for a Session address or `{ scope, path }` for the Session-less form. Another type or scheme, an unknown scope, a missing id or path, or a malformed escape returns `undefined`.
-+`sessionFileAddress(sessionId, path)` normalizes `\` to `/` and drops leading `./`, but preserves leading `/` characters. A drive path written with a redundant leading separator (`/D:/x`, the spelling a model produces when it copies the POSIX prompt example onto Windows) loses that separator, so it names the same file as `D:/x`; `resolveWorkspacePath`, `isAbsoluteWorkspacePath`, and `fileMediaUrl` apply the same normalization. Every id and path segment is component-encoded with `:` kept literal. `fileAddressFor(sessionId, cwd, path)` always builds a Session address and puts the absolute path in it whenever one is known, so the address names the same file after the Session's directory moves: an absolute path is kept, and a relative path is joined to `cwd`. A relative path stays relative only while `cwd` is unknown; the Host then resolves it against the Session's directory at each read. `absoluteFileAddress(absolutePath)` builds only the Session-less form. `parseFileAddress(address)` checks the exact file-address prefix, ignores query and fragment suffixes, decodes each segment, and returns `{ scope, sessionId, path }` for a Session address or `{ scope, path }` for the Session-less form. Another type or scheme, an unknown scope, a missing id or path, or a malformed escape returns `undefined`.
+-`sessionFileAddress(sessionId, path, hostId?)` normalizes `\` to `/` and drops leading `./`, but preserves leading `/` characters; when `hostId` is given, it appends `?host=<encodedHostId>`. Every id and path segment is component-encoded with `:` kept literal. `fileAddressFor(sessionId, cwd, path, hostId?)` always builds a Session address and puts the absolute path in it whenever one is known, so the address names the same file after the Session's directory moves: an absolute path is kept, and a relative path is joined to `cwd`. A relative path stays relative only while `cwd` is unknown. `absoluteFileAddress(absolutePath)` builds only the Session-less form. `parseFileAddress(address)` checks the exact file-address prefix, decodes the `host` query parameter when present (ignoring other query parameters and fragments), decodes each segment, and returns `{ scope, sessionId, path, hostId? }` for a Session address or `{ scope, path }` for the Session-less form. Another type or scheme, an unknown scope, a missing id or path, or a malformed escape returns `undefined`.
++`sessionFileAddress(sessionId, path, hostId?)` normalizes `\` to `/` and drops leading `./`, but preserves leading `/` characters; when `hostId` is given, it appends `?host=<encodedHostId>`. A drive path written with a redundant leading separator (`/D:/x`, the spelling a model produces when it copies the POSIX prompt example onto Windows) loses that separator, so it names the same file as `D:/x`; `resolveWorkspacePath`, `isAbsoluteWorkspacePath`, and `fileMediaUrl` apply the same normalization. Every id and path segment is component-encoded with `:` kept literal. `fileAddressFor(sessionId, cwd, path, hostId?)` always builds a Session address and puts the absolute path in it whenever one is known, so the address names the same file after the Session's directory moves: an absolute path is kept, and a relative path is joined to `cwd`. A relative path stays relative only while `cwd` is unknown. `absoluteFileAddress(absolutePath)` builds only the Session-less form. `parseFileAddress(address)` checks the exact file-address prefix, decodes the `host` query parameter when present (ignoring other query parameters and fragments), decodes each segment, and returns `{ scope, sessionId, path, hostId? }` for a Session address or `{ scope, path }` for the Session-less form. Another type or scheme, an unknown scope, a missing id or path, or a malformed escape returns `undefined`.
  
  `fileMediaUrl(base, path)` builds an authenticated file-route URL from an already-decoded absolute path. It accepts HTTP(S) application bases and the Desktop `dsh-app://app/` origin, preserves literal percent signs and deployment prefixes, and rejects other application bases, relative paths, network-path prefixes, and control characters. Markdown owners decode authored URLs before calling it; native file-card paths are passed unchanged.
  
 diff --git a/packages/util/workspace-path/README.zh.md b/packages/util/workspace-path/README.zh.md
-index abc4d10a118..c93de46da9b 100644
+index 5d393f1cc3f..a087c15049b 100644
 --- a/packages/util/workspace-path/README.zh.md
 +++ b/packages/util/workspace-path/README.zh.md
-@@ -24,7 +24,7 @@ kind: "package-library"
+@@ -26,7 +26,7 @@ kind: "package-library"
  
- 资源地址 = `dsh-resource://<type>/…`，type（URI 的 host）即资源协议键（`file`，或插件在 `ResourceProtocolMap` 中声明的键）；其他 scheme 属导航协议，另行定义。`dsh-resource://file/session/<sessionId>/<path>` 指定授权 Host 读取的 Session，以及工作区相对或绝对路径。前导斜杠保留在路径中：`/etc/hosts` 对应 `dsh-resource://file/session/s//etc/hosts`，Windows 盘符对应 `dsh-resource://file/session/s/C:/x/y.txt`，UNC 对应 `dsh-resource://file/session/s///server/share/y.txt`。Host 解析路径并执行访问检查。`absolute/<path>` 形式仍可解析，但不携带授权 Session，因此 file 提供方不能读取，Preview 也不认领；两者均不借用当前或 Tab Session。语法住在 [`src/file-address.ts`](src/file-address.ts)；路径辅助函数留在 [`src/index.ts`](src/index.ts) 并再导出它。
+ 资源地址 = `dsh-resource://<type>/…`，type（URI 的 host）即资源协议键（`file`，或插件在 `ResourceProtocolMap` 中声明的键）；其他 scheme 属导航协议，另行定义。`dsh-resource://file/session/<sessionId>/<path>`（非本机执行主机可选附加 `?host=<hostId>`）指定授权 Host 读取的 Session、可选执行主机以及工作区相对或绝对路径。前导斜杠保留在路径中：`/etc/hosts` 对应 `dsh-resource://file/session/s//etc/hosts`，远程文件对应 `dsh-resource://file/session/s//srv/app.ts?host=dev-01`，Windows 盘符对应 `dsh-resource://file/session/s/C:/x/y.txt`，UNC 对应 `dsh-resource://file/session/s///server/share/y.txt`。Host 解析路径并执行访问检查。`absolute/<path>` 形式仍可解析，但不携带授权 Session，因此 file 提供方不能读取，Preview 也不认领；两者均不借用当前或 Tab Session。语法住在 [`src/file-address.ts`](src/file-address.ts)；路径辅助函数留在 [`src/index.ts`](src/index.ts) 并再导出它。
  
--`sessionFileAddress(sessionId, path)` 将 `\` 归一为 `/`，去掉前导 `./`，但保留前导 `/` 字符。id 和每个路径段都做组件编码，`:` 保持字面。`fileAddressFor(sessionId, cwd, path)` 始终构造 Session 地址，并在能得到绝对路径时把它写进地址，因此 Session 的目录移动后该地址仍指向同一个文件：绝对路径原样保留，相对路径与 `cwd` 拼接。只有 `cwd` 未知时相对路径才保持相对，此时 Host 在每次读取时按 Session 的目录解析它。`absoluteFileAddress(absolutePath)` 只构造不带 Session 的形式。`parseFileAddress(address)` 检查精确的文件地址前缀、忽略查询与片段后缀、逐段解码，并为 Session 地址返回 `{ scope, sessionId, path }`，为不带 Session 的形式返回 `{ scope, path }`。其他 type 或 scheme、未知作用域、缺 id 或路径，或错误转义都返回 `undefined`。
-+`sessionFileAddress(sessionId, path)` 将 `\` 归一为 `/`，去掉前导 `./`，但保留前导 `/` 字符。带多余前导分隔符的盘符路径（`/D:/x`，模型照抄 POSIX 提示词示例时在 Windows 上写出的拼写）会去掉该分隔符，因此与 `D:/x` 指向同一个文件；`resolveWorkspacePath`、`isAbsoluteWorkspacePath` 和 `fileMediaUrl` 使用同一条归一化。id 和每个路径段都做组件编码，`:` 保持字面。`fileAddressFor(sessionId, cwd, path)` 始终构造 Session 地址，并在能得到绝对路径时把它写进地址，因此 Session 的目录移动后该地址仍指向同一个文件：绝对路径原样保留，相对路径与 `cwd` 拼接。只有 `cwd` 未知时相对路径才保持相对，此时 Host 在每次读取时按 Session 的目录解析它。`absoluteFileAddress(absolutePath)` 只构造不带 Session 的形式。`parseFileAddress(address)` 检查精确的文件地址前缀、忽略查询与片段后缀、逐段解码，并为 Session 地址返回 `{ scope, sessionId, path }`，为不带 Session 的形式返回 `{ scope, path }`。其他 type 或 scheme、未知作用域、缺 id 或路径，或错误转义都返回 `undefined`。
+-`sessionFileAddress(sessionId, path, hostId?)` 将 `\` 归一为 `/`，去掉前导 `./`，但保留前导 `/` 字符；传入 `hostId` 时附加 `?host=<encodedHostId>`。id 和每个路径段都做组件编码，`:` 保持字面。`fileAddressFor(sessionId, cwd, path, hostId?)` 始终构造 Session 地址，并在能得到绝对路径时把它写进地址，因此 Session 的目录移动后该地址仍指向同一个文件：绝对路径原样保留，相对路径与 `cwd` 拼接。只有 `cwd` 未知时相对路径才保持相对。`absoluteFileAddress(absolutePath)` 只构造不带 Session 的形式。`parseFileAddress(address)` 检查精确的文件地址前缀、在存在 `host` 查询参数时解码它（忽略其他查询参数与片段）、逐段解码，并为 Session 地址返回 `{ scope, sessionId, path, hostId? }`，为不带 Session 的形式返回 `{ scope, path }`。其他 type 或 scheme、未知作用域、缺 id 或路径，或错误转义都返回 `undefined`。
++`sessionFileAddress(sessionId, path, hostId?)` 将 `\` 归一为 `/`，去掉前导 `./`，但保留前导 `/` 字符；传入 `hostId` 时附加 `?host=<encodedHostId>`。 带多余前导分隔符的盘符路径（`/D:/x`，模型照抄 POSIX 提示词示例时在 Windows 上写出的拼写）会去掉该分隔符，因此与 `D:/x` 指向同一个文件；`resolveWorkspacePath`、`isAbsoluteWorkspacePath` 和 `fileMediaUrl` 使用同一条归一化。id 和每个路径段都做组件编码，`:` 保持字面。`fileAddressFor(sessionId, cwd, path, hostId?)` 始终构造 Session 地址，并在能得到绝对路径时把它写进地址，因此 Session 的目录移动后该地址仍指向同一个文件：绝对路径原样保留，相对路径与 `cwd` 拼接。只有 `cwd` 未知时相对路径才保持相对。`absoluteFileAddress(absolutePath)` 只构造不带 Session 的形式。`parseFileAddress(address)` 检查精确的文件地址前缀、在存在 `host` 查询参数时解码它（忽略其他查询参数与片段）、逐段解码，并为 Session 地址返回 `{ scope, sessionId, path, hostId? }`，为不带 Session 的形式返回 `{ scope, path }`。其他 type 或 scheme、未知作用域、缺 id 或路径，或错误转义都返回 `undefined`。
  
  `fileMediaUrl(base, path)` 从已解码的绝对路径生成带认证文件路由的 URL，支持 HTTP(S) 应用基址与桌面端 `dsh-app://app/` 来源，保留字面量百分号与部署前缀，并拒绝其他应用基址、相对路径、网络路径前缀和控制字符。Markdown 调用方先解码所写 URL；原生文件卡片路径原样传入。
  
 diff --git a/packages/util/workspace-path/src/file-address.ts b/packages/util/workspace-path/src/file-address.ts
-index a5ddad2cfc1..aece79c1ed8 100644
+index 5d70927c27e..6c2a8cb9bd1 100644
 --- a/packages/util/workspace-path/src/file-address.ts
 +++ b/packages/util/workspace-path/src/file-address.ts
-@@ -56,6 +56,19 @@ function isDriveSegment(segment: string | undefined): boolean {
+@@ -58,6 +58,19 @@ function isDriveSegment(segment: string | undefined): boolean {
    return segment !== undefined && /^[A-Za-z]:$/.test(segment)
  }
  
@@ -3433,18 +3666,18 @@ index a5ddad2cfc1..aece79c1ed8 100644
 +
  /**
   * Build the address of a file read through one Session.
-  * @param sessionId - the Session whose Host workspace resolves the path.
-@@ -63,7 +76,7 @@ function isDriveSegment(segment: string | undefined): boolean {
-  * @returns the `dsh-resource://file/session/<sessionId>/<path>` address.
+  * @param sessionId - the Session whose Host authorization applies to the path.
+@@ -66,7 +79,7 @@ function isDriveSegment(segment: string | undefined): boolean {
+  * @returns the `dsh-resource://file/session/<sessionId>/<path>[?host=<hostId>]` address.
   */
- export function sessionFileAddress(sessionId: string, path: string): string {
+ export function sessionFileAddress(sessionId: string, path: string, hostId?: string): string {
 -  const normalized = path.replace(/\\/g, '/').replace(/^(?:\.\/)+/, '')
 +  const normalized = stripRedundantDrivePrefix(path.replace(/\\/g, '/').replace(/^(?:\.\/)+/, ''))
-   return `${FILE_ADDRESS_PREFIX}session/${encodeSegment(sessionId)}/${encodePath(normalized)}`
+   const query = hostId !== undefined && hostId.length > 0 ? `?host=${encodeURIComponent(hostId)}` : ''
+   return `${FILE_ADDRESS_PREFIX}session/${encodeSegment(sessionId)}/${encodePath(normalized)}${query}`
  }
- 
 diff --git a/packages/util/workspace-path/src/index.ts b/packages/util/workspace-path/src/index.ts
-index 99666838879..0725058b111 100644
+index 914c58efd7a..24bb39291fe 100644
 --- a/packages/util/workspace-path/src/index.ts
 +++ b/packages/util/workspace-path/src/index.ts
 @@ -2,7 +2,7 @@
@@ -3454,9 +3687,9 @@ index 99666838879..0725058b111 100644
 -import { sessionFileAddress } from './file-address.ts'
 +import { sessionFileAddress, stripRedundantDrivePrefix } from './file-address.ts'
  
- /** Whether a path uses a Windows drive or UNC prefix. */
- function isWindowsStylePath(value: string): boolean {
-@@ -15,7 +15,8 @@ function isWindowsStylePath(value: string): boolean {
+ /**
+  * Resolve a local working directory from a projection and its fallback.
+@@ -40,7 +40,8 @@ function isWindowsStylePath(value: string): boolean {
   * @returns `true` for an absolute path; `false` for a Workspace-relative one.
   */
  export function isAbsoluteWorkspacePath(path: string): boolean {
@@ -3466,7 +3699,7 @@ index 99666838879..0725058b111 100644
  }
  
  /**
-@@ -25,6 +26,11 @@ export function isAbsoluteWorkspacePath(path: string): boolean {
+@@ -50,6 +51,11 @@ export function isAbsoluteWorkspacePath(path: string): boolean {
   * @returns an absolute path when a Workspace root is available, otherwise the original path.
   */
  export function resolveWorkspacePath(cwd: string | undefined, path: string): string {
@@ -3478,7 +3711,7 @@ index 99666838879..0725058b111 100644
    if (isAbsoluteWorkspacePath(path)) return path
    if (cwd === undefined || cwd === '') return path
    const separator = isWindowsStylePath(cwd) && cwd.includes('\\') ? '\\' : '/'
-@@ -161,7 +167,10 @@ export function relativizeToCwd(text: string, cwd: string | undefined): string {
+@@ -191,7 +197,10 @@ export function relativizeToCwd(text: string, cwd: string | undefined): string {
   * @returns File URL, or undefined for unsupported transports and non-absolute paths.
   */
  export function fileMediaUrl(base: string, path: string): string | undefined {
@@ -3493,7 +3726,7 @@ index 99666838879..0725058b111 100644
 +  return new URL(`api/file?path=${encodeURIComponent(spelled)}`, base).href
  }
 diff --git a/packages/util/workspace-path/tests/file-address.spec.ts b/packages/util/workspace-path/tests/file-address.spec.ts
-index 28b0fc26fa7..4733d31b79a 100644
+index 80bdb993152..c7ebf0cd0ea 100644
 --- a/packages/util/workspace-path/tests/file-address.spec.ts
 +++ b/packages/util/workspace-path/tests/file-address.spec.ts
 @@ -33,6 +33,16 @@ describe('file addresses', () => {
@@ -3532,10 +3765,10 @@ index d9a03dff39a..b74298236b2 100644
      'serves decoded native paths through the Desktop application %s', (base) => {
        for (const path of ['/work/测试 文件#100%.png', 'C:\\work\\测试 文件.png']) {
 diff --git a/packages/util/workspace-path/tests/index.spec.ts b/packages/util/workspace-path/tests/index.spec.ts
-index 590486d0e5b..8850dea0408 100644
+index 788170bed0c..fd3b8b04ab2 100644
 --- a/packages/util/workspace-path/tests/index.spec.ts
 +++ b/packages/util/workspace-path/tests/index.spec.ts
-@@ -16,6 +16,10 @@ describe('Workspace path helpers', () => {
+@@ -35,6 +35,10 @@ describe('Workspace path helpers', () => {
      expect(fileAddressFor('s', 'C:\\w', 'x.ts')).toBe('dsh-resource://file/session/s/C:/w/x.ts')
      expect(fileAddressFor('s', 'C:\\w', 'C:\\w\\x.ts')).toBe('dsh-resource://file/session/s/C:/w/x.ts')
      expect(fileAddressFor('s', 'C:\\w', 'D:\\x.ts')).toBe('dsh-resource://file/session/s/D:/x.ts')
@@ -3546,7 +3779,7 @@ index 590486d0e5b..8850dea0408 100644
      expect(fileAddressFor('s', '\\\\server\\share', 'x.ts')).toBe('dsh-resource://file/session/s///server/share/x.ts')
      expect(fileAddressFor('s', '\\\\server\\share', '\\\\server\\share\\x.ts')).toBe('dsh-resource://file/session/s///server/share/x.ts')
      expect(fileAddressFor('s', undefined, '\\\\server\\share\\x.ts')).toBe('dsh-resource://file/session/s///server/share/x.ts')
-@@ -62,6 +66,25 @@ describe('Workspace path helpers', () => {
+@@ -82,6 +86,25 @@ describe('Workspace path helpers', () => {
      expect(resolveWorkspacePath('C:/work/', 'src/a.ts')).toBe('C:/work/src/a.ts')
    })
  
@@ -3573,25 +3806,12 @@ index 590486d0e5b..8850dea0408 100644
      expect(abbreviateHomePath('/Users/u', '/Users/u')).toBe('~')
      expect(abbreviateHomePath('/Users/u/', '/Users/u')).toBe('~')
 diff --git a/snapshots/sdk/desktop-ptc-context-scoped/system-prompt.expected.md b/snapshots/sdk/desktop-ptc-context-scoped/system-prompt.expected.md
-index 7879de9cba5..54a9b3f2de0 100644
+index eccb4e6fead..e753b7180aa 100644
 --- a/snapshots/sdk/desktop-ptc-context-scoped/system-prompt.expected.md
 +++ b/snapshots/sdk/desktop-ptc-context-scoped/system-prompt.expected.md
-@@ -2,7 +2,7 @@ You are an AI agent powered by DeepSeek Harness.
+@@ -4,7 +4,7 @@ You are a coding agent powered by the deepseek-v4-flash model.
  
- You are a coding agent powered by the deepseek-v4-flash model.
- 
--`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program.
-+`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program. Public static HTTP/JSON can be fetched directly inside `run_code` with the built-in `fetch`; no subprocess is needed.
- 
- Tokens prefixed with @ are paths the user explicitly referenced. Relative paths resolve from the workspace root; absolute paths identify files or directories on the host. A trailing slash marks a directory: list it when its contents matter. Anything else is a file: use the read tool when its contents are needed, and do not claim to have inspected it before reading. @"..." quotes a path containing spaces.
- 
-diff --git a/snapshots/sdk/desktop-ptc-context/system-prompt.expected.md b/snapshots/sdk/desktop-ptc-context/system-prompt.expected.md
-index 95781554648..27cd43967d5 100644
---- a/snapshots/sdk/desktop-ptc-context/system-prompt.expected.md
-+++ b/snapshots/sdk/desktop-ptc-context/system-prompt.expected.md
-@@ -2,7 +2,7 @@ You are an AI agent powered by DeepSeek Harness.
- 
- You are a coding agent powered by the deepseek-v4-flash model.
+ Send the user a 1–2 sentence update before starting and at natural checkpoints so they can follow along. Say what you just found or finished, and what you're doing next.
  
 -`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program.
 +`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program. Public static HTTP/JSON can be fetched directly inside `run_code` with the built-in `fetch`; no subprocess is needed.
@@ -3599,23 +3819,10 @@ index 95781554648..27cd43967d5 100644
  Tokens prefixed with @ are paths the user explicitly referenced. Relative paths resolve from the workspace root; absolute paths identify files or directories on the host. A trailing slash marks a directory: list it when its contents matter. Anything else is a file: use the read tool when its contents are needed, and do not claim to have inspected it before reading. @"..." quotes a path containing spaces.
  
 diff --git a/snapshots/sdk/tool-error-details-scoped/system-prompt.expected.md b/snapshots/sdk/tool-error-details-scoped/system-prompt.expected.md
-index c06a2d2e7b7..f2885689e30 100644
+index 528b2f6d6f4..81ae36f256e 100644
 --- a/snapshots/sdk/tool-error-details-scoped/system-prompt.expected.md
 +++ b/snapshots/sdk/tool-error-details-scoped/system-prompt.expected.md
-@@ -34,7 +34,7 @@ Bash, formatters, code generators, and scripts can overwrite concurrent edits wi
- 
- <!-- system/message change 1 -->
- 
--`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program.
-+`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program. Public static HTTP/JSON can be fetched directly inside `run_code` with the built-in `fetch`; no subprocess is needed.
- 
- ## Writing code for run_code
- 
-diff --git a/snapshots/sdk/tool-error-details/system-prompt.expected.md b/snapshots/sdk/tool-error-details/system-prompt.expected.md
-index 21d5b6cf7ed..78e8dd8900c 100644
---- a/snapshots/sdk/tool-error-details/system-prompt.expected.md
-+++ b/snapshots/sdk/tool-error-details/system-prompt.expected.md
-@@ -34,7 +34,7 @@ Bash, formatters, code generators, and scripts can overwrite concurrent edits wi
+@@ -32,7 +32,7 @@ Bash, formatters, code generators, and scripts can overwrite concurrent edits wi
  
  <!-- system/message change 1 -->
  
@@ -3625,23 +3832,10 @@ index 21d5b6cf7ed..78e8dd8900c 100644
  ## Writing code for run_code
  
 diff --git a/snapshots/session/advanced-toolchain-scoped/system-prompt.expected.md b/snapshots/session/advanced-toolchain-scoped/system-prompt.expected.md
-index f7dfbc621ff..4cdc04d9eee 100644
+index ea611cd21e8..bf39ae808ee 100644
 --- a/snapshots/session/advanced-toolchain-scoped/system-prompt.expected.md
 +++ b/snapshots/session/advanced-toolchain-scoped/system-prompt.expected.md
-@@ -34,7 +34,7 @@ Bash, formatters, code generators, and scripts can overwrite concurrent edits wi
- 
- <!-- system/message change 1 -->
- 
--`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program.
-+`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program. Public static HTTP/JSON can be fetched directly inside `run_code` with the built-in `fetch`; no subprocess is needed.
- 
- ## Writing code for run_code
- 
-diff --git a/snapshots/session/advanced-toolchain/system-prompt.expected.md b/snapshots/session/advanced-toolchain/system-prompt.expected.md
-index 05edbe63722..8241c5504e0 100644
---- a/snapshots/session/advanced-toolchain/system-prompt.expected.md
-+++ b/snapshots/session/advanced-toolchain/system-prompt.expected.md
-@@ -34,7 +34,7 @@ Bash, formatters, code generators, and scripts can overwrite concurrent edits wi
+@@ -32,7 +32,7 @@ Bash, formatters, code generators, and scripts can overwrite concurrent edits wi
  
  <!-- system/message change 1 -->
  
@@ -3651,7 +3845,7 @@ index 05edbe63722..8241c5504e0 100644
  ## Writing code for run_code
  
 diff --git a/snapshots/session/both-mode-turn-scoped/system-prompt.expected.md b/snapshots/session/both-mode-turn-scoped/system-prompt.expected.md
-index 7aafda5eb00..3ed8f2417e8 100644
+index 9523815ab8d..a14d2a91b81 100644
 --- a/snapshots/session/both-mode-turn-scoped/system-prompt.expected.md
 +++ b/snapshots/session/both-mode-turn-scoped/system-prompt.expected.md
 @@ -4,7 +4,7 @@ You are a coding assistant powered by the deepseek-v4-flash model.
@@ -3663,21 +3857,8 @@ index 7aafda5eb00..3ed8f2417e8 100644
  
  Check the [exit code: N] marker on every bash result; investigate failures before moving on.
  
-diff --git a/snapshots/session/both-mode-turn/system-prompt.expected.md b/snapshots/session/both-mode-turn/system-prompt.expected.md
-index 281cf5d4c54..278b5a78bad 100644
---- a/snapshots/session/both-mode-turn/system-prompt.expected.md
-+++ b/snapshots/session/both-mode-turn/system-prompt.expected.md
-@@ -4,7 +4,7 @@ You are a coding assistant powered by the deepseek-v4-flash model.
- 
- Verify your work by running the code or tests. Keep answers brief and factual.
- 
--`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program.
-+`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program. Public static HTTP/JSON can be fetched directly inside `run_code` with the built-in `fetch`; no subprocess is needed.
- 
- Check the [exit code: N] marker on every bash result; investigate failures before moving on.
- 
 diff --git a/snapshots/session/computer-use-cua-driver-mcp-ptc-scoped/system-prompt.expected.md b/snapshots/session/computer-use-cua-driver-mcp-ptc-scoped/system-prompt.expected.md
-index 554d97ab179..58f44015efe 100644
+index 87b08f8c8e3..8d09ee55b35 100644
 --- a/snapshots/session/computer-use-cua-driver-mcp-ptc-scoped/system-prompt.expected.md
 +++ b/snapshots/session/computer-use-cua-driver-mcp-ptc-scoped/system-prompt.expected.md
 @@ -4,7 +4,7 @@ You are a coding assistant powered by the deepseek-v4-flash-vision-exp model. Yo
@@ -3689,21 +3870,8 @@ index 554d97ab179..58f44015efe 100644
  
  Check the [exit code: N] marker on every bash result; investigate failures before moving on.
  
-diff --git a/snapshots/session/computer-use-cua-driver-mcp-ptc/system-prompt.expected.md b/snapshots/session/computer-use-cua-driver-mcp-ptc/system-prompt.expected.md
-index a36ddf12305..9f52911be9a 100644
---- a/snapshots/session/computer-use-cua-driver-mcp-ptc/system-prompt.expected.md
-+++ b/snapshots/session/computer-use-cua-driver-mcp-ptc/system-prompt.expected.md
-@@ -4,7 +4,7 @@ You are a coding assistant powered by the deepseek-v4-flash-vision-exp model. Yo
- 
- Verify your work by running the code or tests. Keep answers brief and factual.
- 
--`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program.
-+`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program. Public static HTTP/JSON can be fetched directly inside `run_code` with the built-in `fetch`; no subprocess is needed.
- 
- Check the [exit code: N] marker on every bash result; investigate failures before moving on.
- 
 diff --git a/snapshots/session/cua-ptc-scoped/system-prompt.expected.md b/snapshots/session/cua-ptc-scoped/system-prompt.expected.md
-index def9f9cf95d..d8dccad6443 100644
+index c1954e5cbed..c06b1e80aad 100644
 --- a/snapshots/session/cua-ptc-scoped/system-prompt.expected.md
 +++ b/snapshots/session/cua-ptc-scoped/system-prompt.expected.md
 @@ -4,7 +4,7 @@ You are a coding assistant powered by the deepseek-v4-flash-vision-exp model.
@@ -3715,21 +3883,8 @@ index def9f9cf95d..d8dccad6443 100644
  
  Check the [exit code: N] marker on every bash result; investigate failures before moving on.
  
-diff --git a/snapshots/session/cua-ptc/system-prompt.expected.md b/snapshots/session/cua-ptc/system-prompt.expected.md
-index da49d003aa9..ea314b06f27 100644
---- a/snapshots/session/cua-ptc/system-prompt.expected.md
-+++ b/snapshots/session/cua-ptc/system-prompt.expected.md
-@@ -4,7 +4,7 @@ You are a coding assistant powered by the deepseek-v4-flash-vision-exp model.
- 
- Verify your work by running the code or tests. Keep answers brief and factual.
- 
--`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program.
-+`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program. Public static HTTP/JSON can be fetched directly inside `run_code` with the built-in `fetch`; no subprocess is needed.
- 
- Check the [exit code: N] marker on every bash result; investigate failures before moving on.
- 
 diff --git a/snapshots/session/cua-run-code-ptc-scoped/system-prompt.expected.md b/snapshots/session/cua-run-code-ptc-scoped/system-prompt.expected.md
-index d80457c4969..19efa517aa7 100644
+index 6df86da0a28..b938f56f4db 100644
 --- a/snapshots/session/cua-run-code-ptc-scoped/system-prompt.expected.md
 +++ b/snapshots/session/cua-run-code-ptc-scoped/system-prompt.expected.md
 @@ -4,7 +4,7 @@ You are a coding assistant powered by the deepseek-v4-flash model.
@@ -3741,21 +3896,8 @@ index d80457c4969..19efa517aa7 100644
  
  Check the [exit code: N] marker on every bash result; investigate failures before moving on.
  
-diff --git a/snapshots/session/cua-run-code-ptc/system-prompt.expected.md b/snapshots/session/cua-run-code-ptc/system-prompt.expected.md
-index edb36c4c20c..97b65954e65 100644
---- a/snapshots/session/cua-run-code-ptc/system-prompt.expected.md
-+++ b/snapshots/session/cua-run-code-ptc/system-prompt.expected.md
-@@ -4,7 +4,7 @@ You are a coding assistant powered by the deepseek-v4-flash model.
- 
- Verify your work by running the code or tests. Keep answers brief and factual.
- 
--`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program.
-+`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program. Public static HTTP/JSON can be fetched directly inside `run_code` with the built-in `fetch`; no subprocess is needed.
- 
- Check the [exit code: N] marker on every bash result; investigate failures before moving on.
- 
 diff --git a/snapshots/session/mcp-resources-ptc-scoped/system-prompt.expected.md b/snapshots/session/mcp-resources-ptc-scoped/system-prompt.expected.md
-index 78b713c980c..e0365d7d4db 100644
+index 036783e4861..f459ac8176c 100644
 --- a/snapshots/session/mcp-resources-ptc-scoped/system-prompt.expected.md
 +++ b/snapshots/session/mcp-resources-ptc-scoped/system-prompt.expected.md
 @@ -4,7 +4,7 @@ You are a coding assistant powered by the deepseek-v4-flash model. Your bash too
@@ -3767,21 +3909,8 @@ index 78b713c980c..e0365d7d4db 100644
  
  Check the [exit code: N] marker on every bash result; investigate failures before moving on.
  
-diff --git a/snapshots/session/mcp-resources-ptc/system-prompt.expected.md b/snapshots/session/mcp-resources-ptc/system-prompt.expected.md
-index 89d4b2a876c..c81a0f77a9f 100644
---- a/snapshots/session/mcp-resources-ptc/system-prompt.expected.md
-+++ b/snapshots/session/mcp-resources-ptc/system-prompt.expected.md
-@@ -4,7 +4,7 @@ You are a coding assistant powered by the deepseek-v4-flash model. Your bash too
- 
- Verify your work by running the code or tests. Keep answers brief and factual.
- 
--`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program.
-+`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program. Public static HTTP/JSON can be fetched directly inside `run_code` with the built-in `fetch`; no subprocess is needed.
- 
- Check the [exit code: N] marker on every bash result; investigate failures before moving on.
- 
 diff --git a/snapshots/session/office-progressive-ptc-scoped/system-prompt.expected.md b/snapshots/session/office-progressive-ptc-scoped/system-prompt.expected.md
-index fd3eb502d3c..2ea6dff4a9b 100644
+index f6268eb88c1..f55b7fd797c 100644
 --- a/snapshots/session/office-progressive-ptc-scoped/system-prompt.expected.md
 +++ b/snapshots/session/office-progressive-ptc-scoped/system-prompt.expected.md
 @@ -4,7 +4,7 @@ You are a coding assistant powered by the deepseek-v4-flash model. Your bash too
@@ -3793,34 +3922,8 @@ index fd3eb502d3c..2ea6dff4a9b 100644
  
  Use the read tool — not shell commands like cat, sed, head, or tail — to inspect text files. Use offset and limit to read a line range or continue a large file.
  
-diff --git a/snapshots/session/office-progressive-ptc/system-prompt.expected.md b/snapshots/session/office-progressive-ptc/system-prompt.expected.md
-index 182f235b8db..89bac297bd1 100644
---- a/snapshots/session/office-progressive-ptc/system-prompt.expected.md
-+++ b/snapshots/session/office-progressive-ptc/system-prompt.expected.md
-@@ -4,7 +4,7 @@ You are a coding assistant powered by the deepseek-v4-flash model. Your bash too
- 
- Verify your work by running the code or tests. Keep answers brief and factual.
- 
--`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program.
-+`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program. Public static HTTP/JSON can be fetched directly inside `run_code` with the built-in `fetch`; no subprocess is needed.
- 
- Use the read tool — not shell commands like cat, sed, head, or tail — to inspect text files. Use offset and limit to read a line range or continue a large file.
- 
-diff --git a/snapshots/session/ptc-persistent/system-prompt.expected.md b/snapshots/session/ptc-persistent/system-prompt.expected.md
-index bd4c1cdf2ac..44a9c7ad71b 100644
---- a/snapshots/session/ptc-persistent/system-prompt.expected.md
-+++ b/snapshots/session/ptc-persistent/system-prompt.expected.md
-@@ -4,7 +4,7 @@ You are a coding assistant powered by the deepseek-v4-flash model.
- 
- Verify your work by running the code or tests. Keep answers brief and factual.
- 
--`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program.
-+`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program. Public static HTTP/JSON can be fetched directly inside `run_code` with the built-in `fetch`; no subprocess is needed.
- 
- Check the [exit code: N] marker on every bash result; investigate failures before moving on.
- 
 diff --git a/snapshots/session/ptc-policy-change/system-prompt.expected.md b/snapshots/session/ptc-policy-change/system-prompt.expected.md
-index ff537e844be..84866e5a70d 100644
+index 1ab59035cb1..9847e77a0a7 100644
 --- a/snapshots/session/ptc-policy-change/system-prompt.expected.md
 +++ b/snapshots/session/ptc-policy-change/system-prompt.expected.md
 @@ -4,7 +4,7 @@ You are a coding assistant powered by the deepseek-v4-flash model.
@@ -3833,7 +3936,7 @@ index ff537e844be..84866e5a70d 100644
  Check the [exit code: N] marker on every bash result; investigate failures before moving on.
  
 diff --git a/snapshots/session/ptc-read-image-scoped/system-prompt.expected.md b/snapshots/session/ptc-read-image-scoped/system-prompt.expected.md
-index 03a264f6eaf..b529736017a 100644
+index 607c0ac4ca9..1beb43d53c1 100644
 --- a/snapshots/session/ptc-read-image-scoped/system-prompt.expected.md
 +++ b/snapshots/session/ptc-read-image-scoped/system-prompt.expected.md
 @@ -4,7 +4,7 @@ You are a coding assistant powered by the deepseek-v4-flash-vision-exp model.
@@ -3845,21 +3948,8 @@ index 03a264f6eaf..b529736017a 100644
  
  Check the [exit code: N] marker on every bash result; investigate failures before moving on.
  
-diff --git a/snapshots/session/ptc-read-image/system-prompt.expected.md b/snapshots/session/ptc-read-image/system-prompt.expected.md
-index cdef83f07eb..0227eae4bd1 100644
---- a/snapshots/session/ptc-read-image/system-prompt.expected.md
-+++ b/snapshots/session/ptc-read-image/system-prompt.expected.md
-@@ -4,7 +4,7 @@ You are a coding assistant powered by the deepseek-v4-flash-vision-exp model.
- 
- Verify your work by running the code or tests. Keep answers brief and factual.
- 
--`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program.
-+`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program. Public static HTTP/JSON can be fetched directly inside `run_code` with the built-in `fetch`; no subprocess is needed.
- 
- Check the [exit code: N] marker on every bash result; investigate failures before moving on.
- 
 diff --git a/snapshots/session/ptc-scoped-repl/system-prompt.expected.md b/snapshots/session/ptc-scoped-repl/system-prompt.expected.md
-index 721b041c368..44d8edbe5a5 100644
+index a98ecbae1b4..2e40547daca 100644
 --- a/snapshots/session/ptc-scoped-repl/system-prompt.expected.md
 +++ b/snapshots/session/ptc-scoped-repl/system-prompt.expected.md
 @@ -4,7 +4,7 @@ You are a coding assistant powered by the deepseek-flash model.
@@ -3871,34 +3961,8 @@ index 721b041c368..44d8edbe5a5 100644
  
  Check the [exit code: N] marker on every bash result; investigate failures before moving on.
  
-diff --git a/snapshots/session/ptc-script-retained/system-prompt.expected.md b/snapshots/session/ptc-script-retained/system-prompt.expected.md
-index 24a642e6c76..a30a9ec28a1 100644
---- a/snapshots/session/ptc-script-retained/system-prompt.expected.md
-+++ b/snapshots/session/ptc-script-retained/system-prompt.expected.md
-@@ -4,7 +4,7 @@ You are a coding assistant powered by the deepseek-v4-flash model.
- 
- Verify your work by running the code or tests. Keep answers brief and factual.
- 
--`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program.
-+`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program. Public static HTTP/JSON can be fetched directly inside `run_code` with the built-in `fetch`; no subprocess is needed.
- 
- Check the [exit code: N] marker on every bash result; investigate failures before moving on.
- 
-diff --git a/snapshots/session/ptc-turn/system-prompt.expected.md b/snapshots/session/ptc-turn/system-prompt.expected.md
-index 72e3ea40411..b87183e79d7 100644
---- a/snapshots/session/ptc-turn/system-prompt.expected.md
-+++ b/snapshots/session/ptc-turn/system-prompt.expected.md
-@@ -4,7 +4,7 @@ You are a coding assistant powered by the deepseek-v4-flash model.
- 
- Verify your work by running the code or tests. Keep answers brief and factual.
- 
--`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program.
-+`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program. Public static HTTP/JSON can be fetched directly inside `run_code` with the built-in `fetch`; no subprocess is needed.
- 
- Check the [exit code: N] marker on every bash result; investigate failures before moving on.
- 
 diff --git a/snapshots/session/ptc-worktree/system-prompt.expected.md b/snapshots/session/ptc-worktree/system-prompt.expected.md
-index 0430c5ed713..9b0ebf89f15 100644
+index e2ef20639ff..13e724e7735 100644
 --- a/snapshots/session/ptc-worktree/system-prompt.expected.md
 +++ b/snapshots/session/ptc-worktree/system-prompt.expected.md
 @@ -4,7 +4,7 @@ You are a coding assistant powered by the deepseek-v4-flash model.
@@ -3911,7 +3975,7 @@ index 0430c5ed713..9b0ebf89f15 100644
  Check the [exit code: N] marker on every bash result; investigate failures before moving on.
  
 diff --git a/snapshots/session/pwsh-tool-turn/tool-schemas.expected.json b/snapshots/session/pwsh-tool-turn/tool-schemas.expected.json
-index 594e7cccfc9..53e959b0bfa 100644
+index d7d55c39b40..85e3d1d85f0 100644
 --- a/snapshots/session/pwsh-tool-turn/tool-schemas.expected.json
 +++ b/snapshots/session/pwsh-tool-turn/tool-schemas.expected.json
 @@ -176,13 +176,13 @@
@@ -3959,12 +4023,12 @@ index 594e7cccfc9..53e959b0bfa 100644
          },
          "required": [
 diff --git a/snapshots/web/official-subagent-bundle/system-prompt.expected.md b/snapshots/web/official-subagent-bundle/system-prompt.expected.md
-index 296a14a2d0d..c5328906702 100644
+index 502b5ca0edb..3666a789f91 100644
 --- a/snapshots/web/official-subagent-bundle/system-prompt.expected.md
 +++ b/snapshots/web/official-subagent-bundle/system-prompt.expected.md
-@@ -2,7 +2,7 @@ You are an AI agent powered by DeepSeek Harness.
+@@ -4,7 +4,7 @@ You are a coding agent powered by the deepseek-v4-flash model.
  
- You are a coding agent powered by the deepseek-v4-flash model.
+ Send the user a 1–2 sentence update before starting and at natural checkpoints so they can follow along. Say what you just found or finished, and what you're doing next.
  
 -`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program.
 +`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program. Public static HTTP/JSON can be fetched directly inside `run_code` with the built-in `fetch`; no subprocess is needed.
@@ -3972,12 +4036,12 @@ index 296a14a2d0d..c5328906702 100644
  Tokens prefixed with @ are paths the user explicitly referenced. Relative paths resolve from the workspace root; absolute paths identify files or directories on the host. A trailing slash marks a directory: list it when its contents matter. Anything else is a file: use the read tool when its contents are needed, and do not claim to have inspected it before reading. @"..." quotes a path containing spaces.
  
 diff --git a/snapshots/web/optional-string-editor/system-prompt.expected.md b/snapshots/web/optional-string-editor/system-prompt.expected.md
-index bbea5cf4e2f..8c39038d9b2 100644
+index c1ccbf53d25..f4fefff24f3 100644
 --- a/snapshots/web/optional-string-editor/system-prompt.expected.md
 +++ b/snapshots/web/optional-string-editor/system-prompt.expected.md
-@@ -2,7 +2,7 @@ You are an AI agent powered by DeepSeek Harness.
+@@ -4,7 +4,7 @@ You are a coding agent powered by the deepseek-v4-flash model.
  
- You are a coding agent powered by the deepseek-v4-flash model.
+ Send the user a 1–2 sentence update before starting and at natural checkpoints so they can follow along. Say what you just found or finished, and what you're doing next.
  
 -`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program.
 +`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program. Public static HTTP/JSON can be fetched directly inside `run_code` with the built-in `fetch`; no subprocess is needed.
@@ -3985,25 +4049,12 @@ index bbea5cf4e2f..8c39038d9b2 100644
  Tokens prefixed with @ are paths the user explicitly referenced. Relative paths resolve from the workspace root; absolute paths identify files or directories on the host. A trailing slash marks a directory: list it when its contents matter. Anything else is a file: use the read tool when its contents are needed, and do not claim to have inspected it before reading. @"..." quotes a path containing spaces.
  
 diff --git a/snapshots/web/ptc-round-scoped/system-prompt.expected.md b/snapshots/web/ptc-round-scoped/system-prompt.expected.md
-index 67eba2dfa76..0e1dd91d9ee 100644
+index a9eb4566e02..e42d455ff6d 100644
 --- a/snapshots/web/ptc-round-scoped/system-prompt.expected.md
 +++ b/snapshots/web/ptc-round-scoped/system-prompt.expected.md
-@@ -2,7 +2,7 @@ You are an AI agent powered by DeepSeek Harness.
+@@ -4,7 +4,7 @@ You are a coding agent powered by the deepseek-v4-flash model.
  
- You are a coding agent powered by the deepseek-v4-flash model.
- 
--`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program.
-+`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program. Public static HTTP/JSON can be fetched directly inside `run_code` with the built-in `fetch`; no subprocess is needed.
- 
- Tokens prefixed with @ are paths the user explicitly referenced. Relative paths resolve from the workspace root; absolute paths identify files or directories on the host. A trailing slash marks a directory: list it when its contents matter. Anything else is a file: use the read tool when its contents are needed, and do not claim to have inspected it before reading. @"..." quotes a path containing spaces.
- 
-diff --git a/snapshots/web/ptc-round/system-prompt.expected.md b/snapshots/web/ptc-round/system-prompt.expected.md
-index df79303de60..57340728275 100644
---- a/snapshots/web/ptc-round/system-prompt.expected.md
-+++ b/snapshots/web/ptc-round/system-prompt.expected.md
-@@ -2,7 +2,7 @@ You are an AI agent powered by DeepSeek Harness.
- 
- You are a coding agent powered by the deepseek-v4-flash model.
+ Send the user a 1–2 sentence update before starting and at natural checkpoints so they can follow along. Say what you just found or finished, and what you're doing next.
  
 -`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program.
 +`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program. Public static HTTP/JSON can be fetched directly inside `run_code` with the built-in `fetch`; no subprocess is needed.

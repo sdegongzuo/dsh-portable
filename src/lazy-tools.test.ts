@@ -1904,3 +1904,16 @@ describe('dsh-lazy-tools', () => {
     h.dispose()
   })
 })
+
+describe('dsh-lazy-tools bundle patch', () => {
+  it('disables upstream CUA progressive disclosure while preserving agentPreset', async () => {
+    const { readFileSync } = await import('node:fs')
+    const patch = readFileSync(new URL('../packages/dsh-lazy-tools/cordis.patch.yml', import.meta.url), 'utf8')
+    for (const id of ['cua-macos', 'cua-windows']) {
+      const block = patch.match(new RegExp(`- id: ${id}\\n([\\s\\S]*?)(?=\\n- id:|\\n#|$)`))
+      expect(block, id).not.toBeNull()
+      expect(block![1]).toContain('agentPreset: ptc')
+      expect(block![1]).toContain('progressiveDisclosure: false')
+    }
+  })
+})

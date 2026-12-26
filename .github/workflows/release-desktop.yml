@@ -66,10 +66,10 @@ concurrency:
 
 env:
   # 默认 pin 到与本机 checkout 一致的提交，避免上游 main 漂移把构建搞挂。
-  # 22a53e17f6b → 42235f1263a = tag `dsh-v0.3.0-rc.5`（2026-12-23 核对）。之所以必须跟着上游走：
+  # e018ed8b99e → 22f5e5ba5 = tag `dsh-v0.4.0-alpha.2`（2026-12-26 核对）。之所以必须跟着上游走：
   # `docs/harness-desktop-build.patch` 的上下文行取自这个提交，pin 旧 ref 会直接 apply 失败。
   # 换 ref 会让本体缓存 key 失效，CI 得全量重建一次（~18min），属预期。
-  HARNESS_REF: ${{ inputs.harness_ref || '42235f1263a2e7bd2e07617d27f498dcbb77a261' }}
+  HARNESS_REF: ${{ inputs.harness_ref || '22f5e5ba5fe4990824a6d5101e75d752763d9ac0' }}
   TAG: ${{ github.event_name == 'workflow_dispatch' && format('desktop-v{0}', inputs.version) || github.ref_name }}
   # ⚠️ 这一条**不生效**：dsh 0.1.6-alpha.2 起 `loadDesktopPackageEnvironment()` 会把环境变量里的
   # release 设置全部过滤掉（`AMBIENT_RELEASE_SETTING`），`DSH_DESKTOP_APP_ID` 只能由

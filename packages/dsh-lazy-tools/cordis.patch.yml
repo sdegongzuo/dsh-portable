@@ -10,3 +10,16 @@
 - id: webpage-tools
   config:
     progressiveDisclosure: false
+
+# DSH 0.4.0-alpha.2 起 CUA 默认开启 progressiveDisclosure（API 说明移入 computer-use skill），
+# 由 dsh-lazy-tools 统一折叠 computer-use:dsh-cua 段落并按需投递完整说明。
+# 注意：Cordis patch 命中行会整块替换 config，必须保留原有 agentPreset。
+- id: cua-macos
+  config:
+    agentPreset: ptc
+    progressiveDisclosure: false
+
+- id: cua-windows
+  config:
+    agentPreset: ptc
+    progressiveDisclosure: false
