@@ -2152,10 +2152,10 @@ index 44b8b4a55ca..1f3675bc4e8 100644
    const store = createSnapshotStore<{ value: typeof catalog | null }>({ value: null })
    const controller = new PermissionPresetSettingsController(mirror, ctx, { store, load: async () => catalog })
 diff --git a/packages/client/ui-sidebar/src/client/SidebarRoot.tsx b/packages/client/ui-sidebar/src/client/SidebarRoot.tsx
-index f10c528a6fd..1e140dfa916 100644
+index c29dda8c037..c26d340ec00 100644
 --- a/packages/client/ui-sidebar/src/client/SidebarRoot.tsx
 +++ b/packages/client/ui-sidebar/src/client/SidebarRoot.tsx
-@@ -328,7 +328,7 @@ export function SidebarRoot({
+@@ -324,7 +324,7 @@ export function SidebarRoot({
                <button
                  type="button"
                  className={clsx(css.brand, css.wide)}
@@ -2233,7 +2233,7 @@ index b2af2d5e59c..1073708a241 100644
    'toggle.collapse': 'Recolher barra lateral',
    'panels.label': 'Painéis globais',
 diff --git a/packages/client/ui-sidebar/tests/__snapshots__/sidebar-snapshot.client.spec.tsx.snap b/packages/client/ui-sidebar/tests/__snapshots__/sidebar-snapshot.client.spec.tsx.snap
-index 1aa3fd6f99b..1e5e4bfa794 100644
+index b6b591e3e7b..3d8ffae5750 100644
 --- a/packages/client/ui-sidebar/tests/__snapshots__/sidebar-snapshot.client.spec.tsx.snap
 +++ b/packages/client/ui-sidebar/tests/__snapshots__/sidebar-snapshot.client.spec.tsx.snap
 @@ -128,7 +128,7 @@ exports[`sidebar shell snapshots > renders Windows caption controls in expanded
@@ -2645,7 +2645,7 @@ index a7676e28ed9..45bd3a6e161 100644
        rawInput: args.code,
      }),
 diff --git a/packages/core/tool-registry-ptc/tests/ptc.spec.ts b/packages/core/tool-registry-ptc/tests/ptc.spec.ts
-index 8b23f69bb41..b6f02bfc553 100644
+index 301f02aedf6..64c8224642f 100644
 --- a/packages/core/tool-registry-ptc/tests/ptc.spec.ts
 +++ b/packages/core/tool-registry-ptc/tests/ptc.spec.ts
 @@ -568,6 +568,7 @@ describe('mode-aware wire contribution', () => {
@@ -3043,7 +3043,7 @@ index 60bf2651296..e1c0f042bd6 100644
    for (const record of records) {
      if (requested.has(record.header.id) && recordAuthorized(record, caller)) {
 diff --git a/packages/experimental/tool-session-query/tests/tool-session-query.spec.ts b/packages/experimental/tool-session-query/tests/tool-session-query.spec.ts
-index 05150f4804b..3c00310619a 100644
+index c1538882e91..2f8a3433bf7 100644
 --- a/packages/experimental/tool-session-query/tests/tool-session-query.spec.ts
 +++ b/packages/experimental/tool-session-query/tests/tool-session-query.spec.ts
 @@ -368,7 +368,7 @@ describe('registration and schemas', () => {
