@@ -80,7 +80,7 @@ function probeLoopbackAccept(port) {
  * @returns `{ pid?, name? }`；没人监听则 `undefined`。非 Windows 一律返回 `undefined`。
  * 兜底命中时 PID 未知（返回 `{}`）—— 此时调用方的消息要能容忍缺失的 PID。
  */
-export function findPortListener(port = HOST_PORT) {
+export function findPortListener(port = HOST_PORT, { pidOnly = false } = {}) {
   if (process.platform !== 'win32') return undefined
   const netstat = spawnSync(systemExe('netstat.exe'), ['-ano'], { encoding: 'utf8', windowsHide: true })
   if (netstat.error === undefined && netstat.stdout !== null) {
@@ -92,6 +92,7 @@ export function findPortListener(port = HOST_PORT) {
       if (!fields[1].endsWith(`:${String(port)}`)) continue
       const pid = Number.parseInt(fields[fields.length - 1], 10)
       if (Number.isNaN(pid)) return {}
+      if (pidOnly) return { pid }
       const tasklist = spawnSync(systemExe('tasklist.exe'), ['/FI', `PID eq ${String(pid)}`, '/FO', 'CSV', '/NH'], {
         encoding: 'utf8',
         windowsHide: true,

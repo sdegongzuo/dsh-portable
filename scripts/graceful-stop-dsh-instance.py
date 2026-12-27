@@ -18,7 +18,7 @@ WAIT_TIMEOUT = 258
 GW_OWNER = 4
 SMTO_BLOCK_ABORT_ERROR = 0x0023
 PROCESS_QUERY_AND_WAIT = 0x101000
-CHILD_MARKERS = ('--type=', '--expose-internals', '--user-data-dir=', 'runner.js')
+CHILD_MARKERS = ('--type=', '--expose-internals', '--user-data-dir=', 'runner.js', 'dsh-ptc-runtime-node')
 
 
 def canonical_path(path):
@@ -187,10 +187,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('exe', help='便携包 app 目录下桌面 exe 的路径')
     parser.add_argument('--end-session', action='store_true', help='普通关窗未退出时，向已核验窗口请求结束会话，可能跳过 DSH 的退出确认')
+    parser.add_argument('--pid', type=int, help='调用方已核验的主进程 PID')
     args = parser.parse_args()
     try:
         exe = check_target(args.exe)
         pid, created = find_main(exe)
+        if args.pid is not None and args.pid != pid:
+            raise RuntimeError(f'主进程已变化：预期 PID {args.pid}，实际 PID {pid}')
         if request_exit(exe, pid, created, args.end_session):
             print('原主进程已退出')
             return 0

@@ -406,17 +406,29 @@ export function injectCredentials(dir, credentialsPath) {
  *
  * @returns {Array<{ pid: number, ppid: number, exePath: string, createdAt: number, commandLine: string }>}
  */
-export function listProcesses() {
+export function listProcesses(root) {
   if (process.platform !== 'win32') throw new Error('listProcesses 只在 Windows 上实现（CIM Win32_Process）')
   const script = [
     "$ErrorActionPreference = 'Stop'",
     '[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)',
-    '$processes = @(Get-CimInstance Win32_Process -Filter "Name = \'DeepSeek Harness.exe\'" |',
+    root === undefined
+      ? '$processes = @(Get-CimInstance Win32_Process -Filter "Name = \'DeepSeek Harness.exe\'" |'
+      : '$all = Get-CimInstance Win32_Process; $processes = @($all | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($env:DSH_STOP_PREFIX, [StringComparison]::OrdinalIgnoreCase) } |',
     "  Select-Object ProcessId,ParentProcessId,ExecutablePath,CommandLine,@{Name='CreatedAt';Expression={([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds()}})",
+    ...(root === undefined ? [] : [
+      '$ancestor = $PID',
+      'for ($depth = 0; $ancestor -and $depth -lt 32; $depth++) {',
+      '  if ($ancestor -in $processes.ProcessId) { throw "退出命令由目标实例承载，请从独立终端执行" }',
+      '  $ancestor = ($all | Where-Object ProcessId -eq $ancestor).ParentProcessId',
+      '}',
+    ]),
     '[Console]::WriteLine((ConvertTo-Json -Compress -InputObject $processes))',
   ].join('\n')
   const encoded = Buffer.from(script, 'utf16le').toString('base64')
-  const result = spawnSync(systemExe('powershell.exe', 'WindowsPowerShell', 'v1.0'), ['-NoProfile', '-NonInteractive', '-EncodedCommand', encoded], { encoding: 'utf8', windowsHide: true })
+  const result = spawnSync('pwsh.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', encoded], {
+    encoding: 'utf8', windowsHide: true, timeout: 10_000,
+    env: root === undefined ? process.env : { ...process.env, DSH_STOP_PREFIX: join(root, win32.sep) },
+  })
   if (result.status !== 0) {
     throw new Error(`PowerShell 进程清单失败：${(result.stderr ?? '').trim().slice(0, 200) || `exit ${String(result.status)}`}`)
   }
@@ -442,7 +454,7 @@ export function findInstanceProcesses(exePath, processes = listProcesses()) {
   const expectedPath = pathKey(exePath)
   const own = processes.filter((entry) => entry.exePath && pathKey(entry.exePath) === expectedPath)
   const mains = own.filter(({ commandLine }) => commandLine !== ''
-    && !/(?:^|\s)"?--(?:type|expose-internals|user-data-dir)(?:[="\s]|$)|[\\/]runner\.js(?:["\s]|$)/iu.test(commandLine))
+    && !/(?:^|\s)"?--(?:type|expose-internals|user-data-dir)(?:[="\s]|$)|[\\/]runner\.js(?:["\s]|$)|dsh-ptc-runtime-node/iu.test(commandLine))
   const [main] = mains
   const host = own.find(({ commandLine }) => commandLine.includes('--expose-internals') && commandLine.includes('dsh-desktop-host'))
   const cdpMatch = main?.commandLine.match(/(?:^|\s)(?:"--remote-debugging-port=(\d+)"|--remote-debugging-port=(\d+))(?=\s|$)/u)

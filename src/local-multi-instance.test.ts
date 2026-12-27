@@ -322,11 +322,12 @@ describe('进程与端口解析', () => {
       { pid: 11, ppid: 10, name: 'DeepSeek Harness.exe', exePath: exe, commandLine: `"${exe}" --type=gpu-process --user-data-dir="D:/instances/A/data/electron"` },
       { pid: 12, ppid: 10, name: 'DeepSeek Harness.exe', exePath: exe, commandLine: `"${exe}" --expose-internals D:/instances/A/app/resources/dsh/node_modules/@deepseek-ai/dsh-desktop-host/lib/index.js D:/instances/A/app/resources/dsh D:/instances/A/home/profiles/desktop` },
     ]
+    processes.push({ pid: 14, ppid: 13, name: 'DeepSeek Harness.exe', exePath: exe, commandLine: `"${exe}" "D:/instances/A/tmp/dsh-ptc-runtime-node/index.js"` })
     const found = lib.findInstanceProcesses(exe, processes)
     expect(found.main?.pid).toBe(10)
     expect(found.host?.pid).toBe(12)
     expect(found.cdpPort).toBe(9333)
-    expect(found.others.map((entry) => entry.pid)).toEqual([13, 11])
+    expect(found.others.map((entry) => entry.pid)).toEqual([13, 11, 14])
   })
 
   it('netstat LISTENING 行解析出 PID→端口，忽略非 LISTENING 与 IPv6 之外的噪声', () => {

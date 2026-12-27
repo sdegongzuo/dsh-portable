@@ -30,6 +30,7 @@
  * node scripts/portable-dev.mjs refresh --skip-build    # 已 build 过，只重打包（慢的是 build 不是它）
  * node scripts/portable-dev.mjs verify                  # 三轮起宿主自检（只读，不动目录）
  * node scripts/portable-dev.mjs launch --cdp 9333       # 起 GUI（WMI，脱离 job，带 CDP）
+ * node scripts/portable-dev.mjs stop                    # 正常退出并等待实例进程结束
  * node scripts/portable-dev.mjs clean --yes             # 删掉整个固定目录
  * ```
  *
@@ -46,11 +47,12 @@
  */
 import { spawnSync } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { buildRoot, describeLocalEnv, pluginRoot, portableTestDir } from './local-env.mjs'
 import { PORTABLE_LAUNCHER_NAME } from './portable-launcher.mjs'
 import { launchPortableProcess } from './portable-process.mjs'
+import { stopPortable } from './stop-portable.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const PLUGIN = pluginRoot()
@@ -411,7 +413,22 @@ function clean() {
 
 /* ---------- 派发 ---------- */
 
-const commands = { status, env: showEnv, seed, refresh, setApp, verify, launch, clean }
+async function stop() {
+  const options = args.slice(1)
+  const dir = readArg('dir')
+  if (dir && isAbsolute(dir)) options.splice(options.indexOf('--dir'), 2)
+  if (options.length > 1 || options.some(option => option !== '--end-session')) {
+    fail('用法：stop [--dir <绝对路径>] [--end-session]')
+  }
+  try {
+    const stopped = await stopPortable(exePath, { endSession: has('end-session') })
+    console.log(stopped ? `实例已退出：${testDir}` : `实例已停止：${testDir}`)
+  } catch (error) {
+    fail(error.message)
+  }
+}
+
+const commands = { status, env: showEnv, seed, refresh, setApp, verify, launch, stop, clean }
 /** 命令行用连字符，函数名用驼峰。 */
 const aliases = { 'set-app': 'setApp' }
 const resolved = command === undefined ? undefined : (aliases[command] ?? command)
@@ -427,6 +444,7 @@ if (resolved === undefined || !(resolved in commands)) {
                              不给 --from/--zip 就用 <BUILD_ROOT>/.desktop-base 里版本最高的槽
   verify [--in-place]        起宿主三轮自检（默认只读，不动目录）
   launch [--cdp 9333]        起 GUI（WMI，脱离 job）
+  stop [--end-session]       正常退出，等待实例进程全部结束；无 CDP 时显式选用结束会话
   clean  --yes               删掉整个固定目录
 
 当前目录: ${testDir}

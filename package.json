@@ -27,6 +27,7 @@
     "portable:set-app": "node scripts/portable-dev.mjs set-app",
     "portable:verify": "node scripts/portable-dev.mjs verify",
     "portable:launch": "node scripts/portable-dev.mjs launch",
+    "portable:stop": "node scripts/portable-dev.mjs stop",
     "portable:clean": "node scripts/portable-dev.mjs clean",
     "mi:env": "node scripts/local-multi-instance.mjs env",
     "mi:artifact": "node scripts/local-multi-instance.mjs artifact",

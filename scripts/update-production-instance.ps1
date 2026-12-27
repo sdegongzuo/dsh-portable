@@ -10,7 +10,6 @@ param(
 $ErrorActionPreference = 'Stop'
 $repo = 'D:\dev\cli\dsh-portable'
 $node = 'D:\app\nvm4w\nodejs\node.exe'
-$python = 'D:\app\Python\Python311\python.exe'
 $workbuddyPatch = Join-Path $repo 'scripts\workbuddy-context-300k.mjs'
 # 随包升级的预置第三方插件；用户自定义 link: 插件不在列表里，永远保留。
 $syncPluginNames = @('dsh-context', 'dsh-better-sidebar', 'dsh-connect-workbuddy', 'dsh-auto-memory', 'meow-memory', 'dsh-windows-mcp')
@@ -171,22 +170,11 @@ try {
   }
   # 2. stop prod
   Log 'step 1: stop target processes'
-  $ptc = @(Get-CimInstance Win32_Process -Filter "Name = 'DeepSeek Harness.exe'" | Where-Object { $_.ExecutablePath -and ($_.ExecutablePath -ieq $exe) -and $_.CommandLine -and ($_.CommandLine -match 'dsh-ptc-runtime-node') })
-  foreach ($p in $ptc) { Log "stop ptc child PID=$($p.ProcessId)"; Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue }
-  if ($ptc.Count -gt 0) { Start-Sleep -Seconds 2 }
-  & $python (Join-Path $repo 'scripts\graceful-stop-dsh-instance.py') $exe --end-session 2>&1 | ForEach-Object { Log ("stop: " + $_) }
-  $stopCode = $LASTEXITCODE
-  Log "graceful-stop exit=$stopCode"
-  if ($stopCode -ne 0) { throw "graceful-stop failed exit=$stopCode" }
-  for ($i = 0; $i -lt 45; $i++) { if ((InstanceProcs).Count -eq 0) { break }; Start-Sleep -Seconds 1 }
-  $left = InstanceProcs
-  if ($left.Count -gt 0) {
-    Log ("leftover instance processes: " + (($left | ForEach-Object { "$($_.ProcessId):$($_.Name)" }) -join ', ') + "; stopping them")
-    foreach ($p in $left) { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue }
-    Start-Sleep -Seconds 3
-    $left = InstanceProcs
+  & $node (Join-Path $PSScriptRoot 'portable-dev.mjs') stop --dir $ProdRoot --end-session 2>&1 | ForEach-Object { Log ("stop: " + $_) }
+  if ($LASTEXITCODE -ne 0) {
+    Log "portable stop failed exit=$LASTEXITCODE"
+    exit 1
   }
-  if ($left.Count -gt 0) { throw 'target processes still alive' }
   Log 'target fully stopped'
   # 3. backup & swap app
   if (Test-Path -LiteralPath $backup) { throw "backup exists: $backup" }

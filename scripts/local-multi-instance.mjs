@@ -36,6 +36,7 @@ import {
   writeCompletion,
 } from './local-multi-instance-lib.mjs'
 import { assertPortableCallerHome, launchPortableProcess, portableRootForExecutable } from './portable-process.mjs'
+import { stopPortable } from './stop-portable.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const PLUGIN = pluginRoot()
@@ -418,119 +419,14 @@ async function stop() {
   const instance = readManifest(dir, INSTANCE_MANIFEST)
   if (instance === undefined) fail(`实例清单缺失：${dir}`)
   const exePath = executableForInstance(dir)
-  const processes = findInstanceProcesses(exePath)
-  if (processes.mains.length > 1) fail(`实例 ${instanceId} 对应多个主进程，无法唯一定位退出目标：${processes.mains.map(({ pid }) => pid).join(', ')}`)
-  if (processes.main === undefined) {
-    console.log(`实例 ${instanceId} 没有在跑（主进程不存在）。`)
-    if (processes.host !== undefined) console.log(`  但其 desktop-host 子进程还在（PID ${String(processes.host.pid)}）—— 异常，请人工核对后处理。`)
-    return
-  }
-  const target = processes.main
-  if (!Number.isSafeInteger(target.createdAt) || target.createdAt <= 0) fail(`无法核验退出目标的创建时间：PID ${String(target.pid)}`)
-  const audit = (phase, method) => appendRun(dir, { at: new Date().toISOString(), action: 'stop', phase, method, pid: target.pid, createdAt: target.createdAt, exe: target.exePath })
-  const settled = (method) => {
-    audit('exited', method)
-    console.log(`实例 ${instanceId} 已退出；home/data 保留（重启可读回）。`)
-  }
-  console.log(`请求关闭实例 ${instanceId} 的主窗口（PID ${String(target.pid)}）`)
-  audit('requested', 'CloseMainWindow')
-  const requested = nativeStop(target, false)
-  if (await waitUntilGone(exePath, target, requested ? 15_000 : 0)) return settled('CloseMainWindow')
-
-  // DSH 普通关窗可以只隐藏到托盘。CDP 启用时，核验监听归属后请求应用退出。
-  const cdpPort = processes.cdpPort
-  if (cdpPort !== undefined) {
-    console.log('  主进程仍在，尝试经 CDP 请求退出')
-    try {
-      await closeViaCdp(exePath, target, cdpPort, () => audit('requested', 'Browser.close'))
-    } catch (error) {
-      console.log(`  Browser.close 失败：${error.message}`)
-    }
-    if (await waitUntilGone(exePath, target, 20_000)) return settled('Browser.close')
-  }
-  if (!has('force')) fail(`实例仍未退出（PID ${String(target.pid)}）。请从该实例托盘退出，或确认后使用 --force。`)
-  audit('requested', 'force')
-  nativeStop(target, true)
-  if (await waitUntilGone(exePath, target, 10_000)) return settled('force')
-  fail(`强制请求后实例仍未退出：PID ${String(target.pid)}`)
-}
-
-/** 同一个 Process 持有句柄，先核验映像与创建时间，再发送关窗请求或执行明确授权的强退。 */
-function nativeStop(target, force) {
-  const script = [
-    "$ErrorActionPreference = 'Stop'",
-    '[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)',
-    '$target = Get-Process -Id ([int]$env:MI_TARGET_PID) -ErrorAction SilentlyContinue',
-    'if ($null -eq $target) { [Console]::WriteLine($false); exit 0 }',
-    'try {',
-    '  $null = $target.Handle',
-    '  if ($target.HasExited) { [Console]::WriteLine($false); exit 0 }',
-    '  if (![string]::Equals($target.Path, $env:MI_TARGET_EXE, [StringComparison]::OrdinalIgnoreCase) -or',
-    '      ([DateTimeOffset]$target.StartTime).ToUnixTimeMilliseconds() -ne [long]$env:MI_TARGET_CREATED_AT) {',
-    '    throw "退出目标身份已变化（PID $($target.Id)，当前映像 $($target.Path)），拒绝操作"',
-    '  }',
-    force ? '  $target.Kill(); [Console]::WriteLine($true)' : '  [Console]::WriteLine($target.CloseMainWindow())',
-    '} finally { $target.Dispose() }',
-  ].join('\n')
-  const encoded = Buffer.from(script, 'utf16le').toString('base64')
-  const result = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', encoded], {
-    encoding: 'utf8', windowsHide: true,
-    env: { ...process.env, MI_TARGET_PID: String(target.pid), MI_TARGET_EXE: target.exePath, MI_TARGET_CREATED_AT: String(target.createdAt) },
+  const stopped = await stopPortable(exePath, {
+    force: has('force'),
+    audit: (phase, method, target) => appendRun(dir, {
+      at: new Date().toISOString(), action: 'stop', phase, method,
+      pid: target.pid, createdAt: target.createdAt, exe: target.exePath,
+    }),
   })
-  if (result.error) throw result.error
-  if (result.status !== 0) throw Error(`退出请求失败：${result.stderr.trim() || `exit=${result.status}`}`)
-  return result.stdout.trim() === 'True'
-}
-
-function findOriginalMain(exePath, target) {
-  const { main, mains } = findInstanceProcesses(exePath)
-  if (mains.length > 1 || (main !== undefined && (main.pid !== target.pid || main.createdAt !== target.createdAt))) {
-    throw Error(`实例主进程已变化（原 PID ${String(target.pid)}，当前候选 ${mains.map(({ pid }) => pid).join(', ')}），拒绝继续退出`)
-  }
-  return main
-}
-
-async function closeViaCdp(exePath, target, port, onRequest) {
-  function assertCdpOwner() {
-    if (findOriginalMain(exePath, target) === undefined || findPortListener(port)?.pid !== target.pid) {
-      throw Error(`无法核验 CDP 端口 ${String(port)} 归属 PID ${String(target.pid)}，拒绝发送退出请求`)
-    }
-  }
-  assertCdpOwner()
-  const base = `127.0.0.1:${String(port)}`
-  const response = await fetch(`http://${base}/json/version`, { redirect: 'error', signal: AbortSignal.timeout(5_000) })
-  if (!response.ok) throw Error(`CDP /json/version 返回 HTTP ${String(response.status)}`)
-  const version = await response.json()
-  const debuggerUrl = new URL(version.webSocketDebuggerUrl)
-  if (debuggerUrl.protocol !== 'ws:' || debuggerUrl.host !== base || !debuggerUrl.pathname.startsWith('/devtools/browser/')) {
-    throw Error('CDP 返回的 WebSocket 地址不属于目标实例')
-  }
-  assertCdpOwner()
-  const socket = new WebSocket(debuggerUrl)
-  let timer
-  try {
-    await new Promise((resolvePromise, reject) => {
-      timer = setTimeout(() => reject(Error('CDP WebSocket 连接超时')), 5_000)
-      socket.onopen = resolvePromise
-      socket.onerror = () => reject(Error('CDP WebSocket 连接失败'))
-    })
-    assertCdpOwner()
-    onRequest()
-    socket.send(JSON.stringify({ id: 1, method: 'Browser.close' }))
-  } finally {
-    clearTimeout(timer)
-    socket.close()
-  }
-}
-
-/** 等待本次定位的进程退出，遇到替代进程时立即停止操作。 */
-async function waitUntilGone(exePath, target, timeoutMs) {
-  const deadline = Date.now() + timeoutMs
-  for (;;) {
-    if (findOriginalMain(exePath, target) === undefined) return true
-    if (Date.now() >= deadline) return false
-    await new Promise((resolvePromise) => setTimeout(resolvePromise, 1000))
-  }
+  console.log(stopped ? `实例 ${instanceId} 已退出` : `实例 ${instanceId} 没有在跑`)
 }
 
 /* ---------------------------------------------------------------- chat（阶段 B：真实对话） */
