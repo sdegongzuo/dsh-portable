@@ -44,7 +44,7 @@ const PLUGIN_FILES = new Set([
   'cordis.fake-llm.patch.yml',
   'src/browser-electron/index.ts',
   'src/browser-electron/bridge.ts',
-  'scripts/package-portable.mjs',
+  'scripts/build/package-portable.mjs',
   'docs/release-notes.md',
 ])
 
@@ -796,7 +796,7 @@ describe('发版工作流的保留式打包（不删除、不覆盖）', () => {
 })
 
 describe('package-portable 的保留安全模式', () => {
-  const script = readRepoFile('scripts/package-portable.mjs')
+  const script = readRepoFile('scripts/build/package-portable.mjs')
 
   it('提供 --lib-dir / --stage-root / --out / --keep-stage，任一传入即进安全模式', () => {
     for (const flag of ["'--lib-dir'", "'--stage-root'", "'--out'", "'--keep-stage'"]) {
