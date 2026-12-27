@@ -24,11 +24,7 @@ DSH 自身和外部 Agent 在本仓维护 Windows 桌面便携版。按任务查
 
 ## 自维护与交付
 
-**DSH 实例识别与正常退出**（在 `dsh-portable` 仓库的独立终端执行）
-
-1. 先看任务指定的实例。正式实例根目录是 `D:\app\dsh`，固定测试实例由 `DSH_PORTABLE_TEST_DIR` 指定（本机 `D:\dsh-build\portable-test`）。用 `Get-Process -Name 'DeepSeek Harness' | Select-Object Id,Path` 核对完整路径，目标主进程的映像是对应根目录下的 `app\DeepSeek Harness.exe`。窗口标题末尾的 `· dsh` 和 `· portable-test` 可辅助识别。进程名相同，CDP 端口随启动参数变化。
-2. 若当前会话由 DSH 承载，先核对 `DSH_HOME` 对应的实例根目录。禁止跨实例停启或退出承载当前会话的实例。需要退出该实例时，交由用户从独立终端执行。
-3. **固定测试实例优先用 `pnpm portable:stop`**。命令自动核验主进程和 CDP 归属，等目标目录下的进程全部退出才返回 0。多实例用 `pnpm mi:stop --instance <id>`。仅在明确指定正式实例正常退出时用 `pnpm portable:stop --dir D:\app\dsh`。无 CDP 时关窗可能只隐藏到托盘，优先用目标窗口的「应用 → 退出」补救。只有确认允许跳过退出确认时才加 `--end-session`。
+[DSH 实例停启](docs/本机打包与验收.md#4-固定测试目录与真实-gui-验收) 按 EXE 路径区分正式 `D:\app\dsh` 和测试 `DSH_PORTABLE_TEST_DIR`。在 `dsh-portable` 独立终端用 `pnpm portable:stop` 退出固定测试实例。禁止跨实例停启。
 
 更新正式实例或固定测试实例时，按上表对应的项目 skill 执行，保留用户数据和会话。
 
