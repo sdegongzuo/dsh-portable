@@ -2152,7 +2152,7 @@ index 44b8b4a55ca..1f3675bc4e8 100644
    const store = createSnapshotStore<{ value: typeof catalog | null }>({ value: null })
    const controller = new PermissionPresetSettingsController(mirror, ctx, { store, load: async () => catalog })
 diff --git a/packages/client/ui-sidebar/src/client/SidebarRoot.tsx b/packages/client/ui-sidebar/src/client/SidebarRoot.tsx
-index c29dda8c037..c26d340ec00 100644
+index f9641590a2f..5526bff4343 100644
 --- a/packages/client/ui-sidebar/src/client/SidebarRoot.tsx
 +++ b/packages/client/ui-sidebar/src/client/SidebarRoot.tsx
 @@ -324,7 +324,7 @@ export function SidebarRoot({
@@ -2233,7 +2233,7 @@ index b2af2d5e59c..1073708a241 100644
    'toggle.collapse': 'Recolher barra lateral',
    'panels.label': 'Painéis globais',
 diff --git a/packages/client/ui-sidebar/tests/__snapshots__/sidebar-snapshot.client.spec.tsx.snap b/packages/client/ui-sidebar/tests/__snapshots__/sidebar-snapshot.client.spec.tsx.snap
-index b6b591e3e7b..3d8ffae5750 100644
+index 9d5c9d31d43..d203b42f3b0 100644
 --- a/packages/client/ui-sidebar/tests/__snapshots__/sidebar-snapshot.client.spec.tsx.snap
 +++ b/packages/client/ui-sidebar/tests/__snapshots__/sidebar-snapshot.client.spec.tsx.snap
 @@ -128,7 +128,7 @@ exports[`sidebar shell snapshots > renders Windows caption controls in expanded
@@ -3081,7 +3081,7 @@ index c1538882e91..2f8a3433bf7 100644
      const mounted = await mount({}, null)
      const own = await mounted.call('session_trace', {})
 diff --git a/packages/fs/fs-local/tests/fsio.spec.ts b/packages/fs/fs-local/tests/fsio.spec.ts
-index 0b1e1de3ee0..2260dfba363 100644
+index 258cdf92cf7..a7db5e6d499 100644
 --- a/packages/fs/fs-local/tests/fsio.spec.ts
 +++ b/packages/fs/fs-local/tests/fsio.spec.ts
 @@ -146,6 +146,19 @@ describe('resolveLocalTarget', () => {
@@ -3582,10 +3582,10 @@ index c30097e27c7..39405cd75df 100644
  })
  
 diff --git a/packages/util/file-operations/src/index.ts b/packages/util/file-operations/src/index.ts
-index b64c6782813..bc42557bee6 100644
+index 31bfc8f38e9..4434f5f9820 100644
 --- a/packages/util/file-operations/src/index.ts
 +++ b/packages/util/file-operations/src/index.ts
-@@ -572,11 +572,15 @@ export async function fileOperation(
+@@ -578,11 +578,15 @@ export async function fileOperation(
      // A drive-relative base such as `C:Users\x` already names its directory; prefixing the process directory would
      // resolve it against the wrong one, so it passes through unchanged.
      const driveRelative = env.platform === 'win32' && /^[A-Za-z]:(?![\\/])/u.test(cwd)
