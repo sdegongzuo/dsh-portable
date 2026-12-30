@@ -1,6 +1,6 @@
 ---
 name: upgrade-dsh-upstream
-description: 当用户说「同步上游更新」「升级 DSH」「把本体升到新版」「跟进上游 tag」时使用。固定最短流程：确认目标 tag → 重定桌面补丁 → 更新两仓版本引用 → 刷新运行时锁并完整重编 → 打包与打包态验收 → 只提交本轮改动；不要先通读文档、查会话历史或重新试探构建环境。
+description: 当用户说「同步上游更新」「升级 DSH」「把本体升到新版」「跟进上游 tag」时使用。固定最短流程：确认目标 tag → 重定桌面补丁 → 更新两仓版本引用 → 同步检查并升级预置第三方插件 → 刷新运行时锁并完整重编 → 打包与打包态验收 → 只提交本轮改动；不要先通读文档、查会话历史或重新试探构建环境。
 ---
 
 # 升级 DSH 上游版本（最短流程）
@@ -89,6 +89,17 @@ git -C D:\dev\cli\dsh-webops-plugin status -sb
 
 插件仓 `docs/records`、测试夹具里可能有历史版本号，不要全局替换。
 
+## 2.5 同步检查并升级预置第三方插件
+
+升级 DSH 本体时预置插件**不会自动跟升**：版本固定在 `vendor/plugins/manifest.json`，旧流程只改 `portableNote` 的宿主版本说明。每次升本体都要顺带把有 `source`（npm 官方包）的预置插件检查一遍，能升的随本轮一起升：
+
+1. 对 `manifest.plugins` 中带 `source` 的条目查 `https://registry.npmjs.org/<name>/latest`，与 `version` 比对；带 `sourceCommit` 的本地源码包（如 `@sdegongzuo/dsh-rtk`、`dsh-elevate-plugin`）无 npm 来源，保持不动。
+2. 下载新 tarball 到 `vendor/plugins/`（按 `tarball` 命名，旧 tgz 保留），用 `dist.integrity` 核对 sha512，再核对新包的 `engines.dsh`、`dependencies` 与 `@deepseek-ai/dsh-*` peer 是否仍由本仓 `runtimeDependencies` / 宿主共享包满足（见 `scripts/materialize-vendored-plugins.mjs`）。准入判定必须用宿主自己的 `evaluatePluginCompatibility`（`D:\app\dsh\app\resources\dsh\node_modules\@deepseek-ai\dsh-app-boot\lib\index.js`）；不满足且需豁免的由 `writeProfileExemptions` 写 `compatibility.json`，不要手写。
+3. 逐项复核随包兼容补丁在新版上是否仍命中：`workbuddy-context-300k-v1`（`scripts/workbuddy-context-300k.mjs`）、`sidebar-surface-migration-alpha4-v1`、`workbuddy-runtime.lock.json` 隔离运行时；并核对 `src/package-portable.test.ts` 里对新版产物字面量的断言（如 `dsh-better-sidebar` 的注入键）。
+4. 更新 `manifest.json` 的 `version`/`tarball`/`source`/`integrity`/`portableNote` 和 `dependencies` 里 `satisfies` 引用的插件版本，然后 `node scripts/materialize-vendored-plugins.mjs --check`、`pnpm typecheck`、`pnpm test`。
+
+这一步与步骤 5 的重编打包、步骤 6 的提交一起完成：新 tgz 和 manifest 同属本轮文件，别只提交 manifest 漏带 tarball。
+
 ## 3. 切换主上游工作区
 
 ```powershell
@@ -153,7 +164,7 @@ node scripts\verify-browser-host.mjs --dir "D:\dsh-build\candidate-$toVersion" -
 
 用户要求提交时，只提交本轮文件：
 
-- 本仓：`.github/workflows/release-desktop.yml`、`.github/workflows/release.yml`、`docs/harness-desktop-build.patch`、`runtime-lock/pnpm-lock.yaml`、`src/package-portable.test.ts`、`vendor/plugins/manifest.json`
+- 本仓：`.github/workflows/release-desktop.yml`、`.github/workflows/release.yml`、`docs/harness-desktop-build.patch`、`runtime-lock/pnpm-lock.yaml`、`src/package-portable.test.ts`、`vendor/plugins/manifest.json` 及本轮新增的 `vendor/plugins/*.tgz`
 - 插件仓：`package.json`、`docs/架构与实现.md`、`.github/workflows/release.yml`
 
 用 `git commit --only -- <files>` 避免带入其他任务改动；不要推送远端，不要替换运行实例。

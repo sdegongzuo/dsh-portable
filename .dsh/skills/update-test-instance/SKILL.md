@@ -1,6 +1,6 @@
 ---
 name: update-test-instance
-description: 当用户说「更新固定测试实例」「更新测试实例」「把 portable-test 升到新版」时使用。直接运行 scripts/update-test-instance.ps1，把 D:\dsh-build\portable-test 的 app、dsh-webops-plugin、dsh-lazy-tools、五个预置第三方插件与 WorkBuddy 300K 补丁同步到已验收候选并带 CDP 9333 重启核对；不要先查文档、会话历史或逐目录对比。
+description: 当用户说「更新固定测试实例」「更新测试实例」「把 portable-test 升到新版」时使用。直接运行 scripts/update-test-instance.ps1，把 D:\dsh-build\portable-test 的 app、dsh-webops-plugin、dsh-lazy-tools、七个预置第三方插件与 WorkBuddy 300K 补丁同步到已验收候选并带 CDP 9333 重启核对；不要先查文档、会话历史或逐目录对比。
 ---
 
 # 更新固定测试实例（最短流程）
@@ -22,7 +22,7 @@ Set-Location D:\dev\cli\dsh-portable
 -SourceApp '<win-unpacked>' -CandidateDir '<已验收候选便携目录>' -CdpPort 9333
 ```
 
-脚本自动完成：校验来源 → 清 PTC 子进程并正常停止测试实例 → 备份 `backup-test-<stamp>` → 用本轮已验收 `win-unpacked` 替换 `app/` → 用同版本候选目录整目录替换 `dsh-webops-plugin` 并同步 `vendor` tgz（以及有变化的 `dsh-lazy-tools`）→ 同步 `dsh-context`、`dsh-better-sidebar`、`dsh-connect-workbuddy`、`dsh-auto-memory`、`meow-memory` 五个预置第三方插件（含嵌套依赖、tgz 与 profile 依赖）→ 按宿主判定重写 `compatibility.json` → 幂等确保 WorkBuddy `workbuddy-context-300k-v1` 补丁与回执 → 核对凭据/设置不变 → 重启并等待主进程、宿主与 CDP 9333 就绪 → 写 `test-update-<stamp>.log`。
+脚本自动完成：校验来源 → 清 PTC 子进程并正常停止测试实例 → 备份 `backup-test-<stamp>` → 用本轮已验收 `win-unpacked` 替换 `app/` → 用同版本候选目录整目录替换 `dsh-webops-plugin` 并同步 `vendor` tgz（以及有变化的 `dsh-lazy-tools`）→ 同步 `dsh-context`、`dsh-better-sidebar`、`dsh-connect-workbuddy`、`ds-harness-remote`、`dsh-auto-memory`、`meow-memory`、`dsh-windows-mcp` 七个预置第三方插件（含嵌套依赖、tgz 与 profile 依赖）→ 按宿主判定重写 `compatibility.json` → 幂等确保 WorkBuddy `workbuddy-context-300k-v1` 补丁与回执 → 核对凭据/设置不变 → 重启并等待主进程、宿主与 CDP 9333 就绪 → 写 `test-update-<stamp>.log`。
 
 ## 结果判定与回复
 
@@ -32,7 +32,7 @@ Set-Location D:\dev\cli\dsh-portable
 
 ## 必须保持的事实与坑
 
-- 只动 `D:\dsh-build\portable-test`；不覆盖 `home/`、`data/`，不修改 `.credentials.yaml`、`cordis.patch.yml` 和 profile 中自定义链接插件；五个预置第三方插件随候选包同步。
+- 只动 `D:\dsh-build\portable-test`；不覆盖 `home/`、`data/`，不修改 `.credentials.yaml`、`cordis.patch.yml` 和 profile 中自定义链接插件；七个预置第三方插件随候选包同步。
 - 固定测试实例的插件目录可能因历次覆盖累积旧 chunk（文件数会多于候选），所以 `dsh-webops-plugin` 要整目录替换，不能只叠加文件。
 - 测试实例的 WorkBuddy 可能已经打过 300K 补丁但缺少 `dsh-host-compatibility.json` 回执；脚本会在文件哈希与候选补丁后文件一致时采用并补写候选回执，再交给补丁函数幂等校验。
 - 不要用 `portable-dev.mjs refresh` 来更新候选：它会先跑 `pnpm build`（清空插件仓 `lib`）并重新打增量包；本流程只消费已验收候选产物。

@@ -12,7 +12,7 @@ $repo = 'D:\dev\cli\dsh-portable'
 $node = 'D:\app\nvm4w\nodejs\node.exe'
 $workbuddyPatch = Join-Path $repo 'scripts\workbuddy-context-300k.mjs'
 # 随包升级的预置第三方插件；用户自定义 link: 插件不在列表里，永远保留。
-$syncPluginNames = @('dsh-context', 'dsh-better-sidebar', 'dsh-connect-workbuddy', 'dsh-auto-memory', 'meow-memory', 'dsh-windows-mcp')
+$syncPluginNames = @('dsh-context', 'dsh-better-sidebar', 'dsh-connect-workbuddy', 'ds-harness-remote', 'dsh-auto-memory', 'meow-memory', 'dsh-windows-mcp')
 $exe = Join-Path $ProdRoot 'app\DeepSeek Harness.exe'
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $log = Join-Path $LogRoot "$Label-update-$stamp.log"

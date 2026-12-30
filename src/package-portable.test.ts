@@ -249,10 +249,10 @@ describe('每次发布的完整便携包', () => {
     const shipped = spawnSync('python', ['-c',
       'import sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); print(z.read("home/profiles/desktop/node_modules/dsh-better-sidebar/lib/index.js").decode())', out], { encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 })
     expect(shipped.status, shipped.stderr).toBe(0)
-    // 0.36.0 与 0.35.1 一样只注入 connection.authentication，再用 connection.admit 做准入。
+    // 0.37.0 注入宿主实际的 connection:authentication 服务，再用 connection.admit 做准入。
     // requestRejection 与 dsh-session/surface 都已从产物里消失，surface 迁移补丁返回
     // unchanged，所以这一层不再落 dsh-host-compatibility.json。
-    expect(shipped.stdout).toContain('ctx.inject(["connection.authentication"], (providerCtx) => {')
+    expect(shipped.stdout).toContain('ctx.inject(["connection:authentication"], (providerCtx) => {')
     expect(shipped.stdout).toContain('const call = connection.admit;')
     expect(shipped.stdout).not.toContain('requestRejection')
     expect(shipped.stdout).not.toContain('@deepseek-ai/dsh-session/surface')
