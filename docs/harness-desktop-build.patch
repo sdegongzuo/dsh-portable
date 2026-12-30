@@ -1,5 +1,5 @@
 diff --git a/apps/desktop-host/src/cli.ts b/apps/desktop-host/src/cli.ts
-index 10757b7ab13..8eda8184bf5 100644
+index 10757b7ab13..10afde6e2ec 100644
 --- a/apps/desktop-host/src/cli.ts
 +++ b/apps/desktop-host/src/cli.ts
 @@ -1,6 +1,6 @@
@@ -47,7 +47,7 @@ index 10757b7ab13..8eda8184bf5 100644
 +  await runDesktopCli()
  }
 diff --git a/apps/desktop/README.md b/apps/desktop/README.md
-index 881350f448e..8f1b8da09ea 100644
+index 227a9723028..a5d692541db 100644
 --- a/apps/desktop/README.md
 +++ b/apps/desktop/README.md
 @@ -6,6 +6,8 @@ description: "Desktop runs the Harness workspace in a native application. This r
@@ -60,7 +60,7 @@ index 881350f448e..8f1b8da09ea 100644
  
  Desktop runs the Harness workspace in a native application. This reference covers application behavior, development and integration; the packaging, Windows signing and publication guides own build and release operations.
 diff --git a/apps/desktop/README.zh.md b/apps/desktop/README.zh.md
-index 5acb6c93a09..85be58f5a87 100644
+index 4012ef2f213..703cabd06f6 100644
 --- a/apps/desktop/README.zh.md
 +++ b/apps/desktop/README.zh.md
 @@ -6,6 +6,8 @@ description: "Desktop 在原生应用中运行 Harness 工作区。本参考文
@@ -73,7 +73,7 @@ index 5acb6c93a09..85be58f5a87 100644
  
  Desktop 在原生应用中运行 Harness 工作区。本参考文档说明应用行为、开发与集成；打包、Windows 签名和发布指南分别维护构建与发布操作。
 diff --git a/apps/desktop/scripts/electron-builder-config.mjs b/apps/desktop/scripts/electron-builder-config.mjs
-index 660248fc7c8..45c37867f4d 100644
+index 660248fc7c8..3772423df2f 100644
 --- a/apps/desktop/scripts/electron-builder-config.mjs
 +++ b/apps/desktop/scripts/electron-builder-config.mjs
 @@ -162,13 +162,17 @@ export function createElectronBuilderConfig(
@@ -98,7 +98,7 @@ index 660248fc7c8..45c37867f4d 100644
        // Windows tray bitmaps; macOS keeps the Dock and ships no menu bar icon.
        ...(packagesWindows ? [{ from: fileURLToPath(new URL('../resources/tray-windows.ico', import.meta.url)), to: 'tray.ico' }] : []),
 diff --git a/apps/desktop/scripts/prepare-dsh.ts b/apps/desktop/scripts/prepare-dsh.ts
-index ab38e47aa3a..037a2e09264 100644
+index ab38e47aa3a..a10d7ad9745 100644
 --- a/apps/desktop/scripts/prepare-dsh.ts
 +++ b/apps/desktop/scripts/prepare-dsh.ts
 @@ -3,12 +3,10 @@
@@ -316,7 +316,7 @@ index ab38e47aa3a..037a2e09264 100644
      const targetName = resolveDesktopBuildTarget()
      const target = desktopTargetPlatform(targetName)
 diff --git a/apps/desktop/scripts/prepare-primary-runtime.ts b/apps/desktop/scripts/prepare-primary-runtime.ts
-index d67eadba2c9..4340909611f 100644
+index d67eadba2c9..49177e72ab5 100644
 --- a/apps/desktop/scripts/prepare-primary-runtime.ts
 +++ b/apps/desktop/scripts/prepare-primary-runtime.ts
 @@ -3,7 +3,7 @@
@@ -348,7 +348,7 @@ index d67eadba2c9..4340909611f 100644
      console.log('primary runtime: interpreter execution deferred to the target host')
      return
 diff --git a/apps/desktop/scripts/prepare-runtime.ts b/apps/desktop/scripts/prepare-runtime.ts
-index ca6fc083fa9..295e8e9c4d5 100644
+index cd3df0ebece..ec8217265e6 100644
 --- a/apps/desktop/scripts/prepare-runtime.ts
 +++ b/apps/desktop/scripts/prepare-runtime.ts
 @@ -7,7 +7,6 @@ import { join } from 'node:path'
@@ -356,10 +356,10 @@ index ca6fc083fa9..295e8e9c4d5 100644
  import { downloadArtifact } from '@electron/get'
  import extractZip from 'extract-zip'
 -import { readPrimaryRuntime } from '../../../packages/skill/tool-workspace-dependencies/src/index.ts'
+ import { isFocusPatchSupported, patchElectronDistribution } from '../packaging/electron-focus-patch/patch.ts'
  import { desktopTargetPlatform, preparedElectronExecutable, resolveDesktopBuildTarget, resolveDesktopTargetBuildPaths } from './desktop-build-paths.mjs'
  import { packagingStep } from './packaging-step.mjs'
- import { preparePrimaryRuntime } from './prepare-primary-runtime.ts'
-@@ -53,6 +52,7 @@ function prepareCli({ platform, arch }: DesktopTarget): void {
+@@ -64,6 +63,7 @@ function prepareCli({ platform, arch }: DesktopTarget): void {
  async function main(): Promise<void> {
    const { values } = parseArgs({ options: { 'defer-primary-runtime-smoke': { type: 'boolean', default: false } } })
    const target = desktopTargetPlatform(resolveDesktopBuildTarget())
@@ -367,7 +367,7 @@ index ca6fc083fa9..295e8e9c4d5 100644
    rmSync(RUNTIME_ROOT, { recursive: true, force: true })
    mkdirSync(RUNTIME_ROOT, { recursive: true })
    const preparePrimary = () => packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'prepare:primary-runtime',
-@@ -67,8 +67,6 @@ async function main(): Promise<void> {
+@@ -78,8 +78,6 @@ async function main(): Promise<void> {
      nodeVersion = await prepareElectron(target)
      await preparePrimary()
    }
@@ -376,7 +376,7 @@ index ca6fc083fa9..295e8e9c4d5 100644
    await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'prepare:cli', async () => { prepareCli(target) })
    writeFileSync(join(RUNTIME_ROOT, 'versions.json'), `${JSON.stringify({
      schemaVersion: 1,
-@@ -77,4 +75,18 @@ async function main(): Promise<void> {
+@@ -88,4 +86,18 @@ async function main(): Promise<void> {
    }, undefined, 2)}\n`)
  }
  
@@ -396,7 +396,7 @@ index ca6fc083fa9..295e8e9c4d5 100644
 +
  await main()
 diff --git a/apps/desktop/scripts/smoke-packaged-runtime.ts b/apps/desktop/scripts/smoke-packaged-runtime.ts
-index 2070a075180..801ca287f6e 100644
+index 2070a075180..205adf7c210 100644
 --- a/apps/desktop/scripts/smoke-packaged-runtime.ts
 +++ b/apps/desktop/scripts/smoke-packaged-runtime.ts
 @@ -1,4 +1,5 @@
@@ -429,7 +429,7 @@ index 2070a075180..801ca287f6e 100644
 +await smokePreparedRuntime(external ? externalRuntime : join(resources, 'app.asar', 'dsh'), executable,
 +  join(resources, 'runtime'), descriptor)
 diff --git a/apps/desktop/scripts/smoke-prepared-runtime.ts b/apps/desktop/scripts/smoke-prepared-runtime.ts
-index 576bddd616d..b4ddcd2ead8 100644
+index 576bddd616d..9a190260572 100644
 --- a/apps/desktop/scripts/smoke-prepared-runtime.ts
 +++ b/apps/desktop/scripts/smoke-prepared-runtime.ts
 @@ -35,7 +35,7 @@ export async function smokePreparedRuntime(
@@ -442,7 +442,7 @@ index 576bddd616d..b4ddcd2ead8 100644
          if ('stdout' in error && typeof error.stdout === 'string') process.stdout.write(error.stdout)
          if ('stderr' in error && typeof error.stderr === 'string') process.stderr.write(error.stderr)
 diff --git a/apps/desktop/scripts/smoke-runtime.ts b/apps/desktop/scripts/smoke-runtime.ts
-index 175aa3e985d..20afe64f813 100644
+index 175aa3e985d..5bf3c7800e1 100644
 --- a/apps/desktop/scripts/smoke-runtime.ts
 +++ b/apps/desktop/scripts/smoke-runtime.ts
 @@ -50,7 +50,6 @@ export async function smokeDesktopRuntime(
@@ -463,7 +463,7 @@ index 175aa3e985d..20afe64f813 100644
      const skills = await fetch(new URL('/desktop-smoke-skills', ready.url), { headers: { cookie }, signal: AbortSignal.timeout(120_000) })
      if (!skills.ok) throw new Error(`desktop runtime: Office skill loading failed: ${await skills.text()}`)
 diff --git a/apps/desktop/scripts/windows-asar-unpack.mjs b/apps/desktop/scripts/windows-asar-unpack.mjs
-index d406c272358..36bb70f4fbb 100644
+index d406c272358..b42720a7f35 100644
 --- a/apps/desktop/scripts/windows-asar-unpack.mjs
 +++ b/apps/desktop/scripts/windows-asar-unpack.mjs
 @@ -26,6 +26,14 @@ export async function prepareWindowsAsarUnpack(context, sourceRoot) {
@@ -482,7 +482,7 @@ index d406c272358..36bb70f4fbb 100644
    if (!inside(appDir, sourceRoot)) {
      // Builder's source matcher slices the appDir prefix even for external FileSets.
 diff --git a/apps/desktop/src/command-management.ts b/apps/desktop/src/command-management.ts
-index dd3b6ec90d7..60b127c0711 100644
+index dd3b6ec90d7..cafc8980fcd 100644
 --- a/apps/desktop/src/command-management.ts
 +++ b/apps/desktop/src/command-management.ts
 @@ -1,7 +1,8 @@
@@ -526,7 +526,7 @@ index dd3b6ec90d7..60b127c0711 100644
      let stdout: string
      try {
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index 5d5d267fdd8..6f619593c6a 100644
+index cf813b0b307..bc931bf0876 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
 @@ -7,8 +7,10 @@ import { DesktopUpdateSettings, type DesktopUpdateConfigVersion } from './update
@@ -551,7 +551,7 @@ index 5d5d267fdd8..6f619593c6a 100644
  import { DesktopProjectManager } from './project-manager.ts'
  import { createDesktopSharedTextures } from './shared-texture/main.ts'
  import { DesktopHostFatalError, DesktopHostProcess, DesktopHostUncleanExitError } from './host-process.ts'
-@@ -85,6 +88,57 @@ function appImageDataHome(): string {
+@@ -86,6 +89,57 @@ function appImageDataHome(): string {
  }
  
  let focusPrimaryWindow = (_secondLaunch?: boolean): void => {}
@@ -609,7 +609,7 @@ index 5d5d267fdd8..6f619593c6a 100644
  let stopForRecovery = async (): Promise<void> => { await stopOperationReports() }
  let shuttingDown = false
  /**
-@@ -104,7 +158,7 @@ const rendererConsole = new RendererConsoleTail()
+@@ -105,7 +159,7 @@ const rendererConsole = new RendererConsoleTail()
  
  // Platform-conventional logs directory (macOS ~/Library/Logs/<name>, otherwise under userData);
  // set before ready so the first fatal report already resolves under it.
@@ -618,7 +618,7 @@ index 5d5d267fdd8..6f619593c6a 100644
  
  if (process.platform === 'linux' && app.isPackaged) {
    app.on('browser-window-created', (_event, window) => {
-@@ -227,24 +281,27 @@ protocol.registerSchemesAsPrivileged([{
+@@ -228,24 +282,27 @@ protocol.registerSchemesAsPrivileged([{
  
  interface RuntimeResources {
    readonly frameReceiverPath: string
@@ -654,7 +654,7 @@ index 5d5d267fdd8..6f619593c6a 100644
  }
  
  function developmentPrimaryRuntime(): string {
-@@ -333,6 +390,15 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
+@@ -334,6 +391,15 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
      if (['http:', 'https:'].includes(new URL(url).protocol)) void shell.openExternal(url)
      return { action: 'deny' }
    })
@@ -670,7 +670,7 @@ index 5d5d267fdd8..6f619593c6a 100644
    if (process.platform === 'darwin' || process.platform === 'win32' || primary) {
      // Fullscreen hides native window controls; overlays drop their caption clearance.
      const sendFullscreen = (): void => {
-@@ -440,9 +506,9 @@ async function main(): Promise<void> {
+@@ -441,9 +507,9 @@ async function main(): Promise<void> {
    const loginShellRead = new AbortController()
    // The probe runs in its own process group, which outlives Desktop unless the read is aborted.
    app.on('will-quit', () => { loginShellRead.abort() })
@@ -682,15 +682,15 @@ index 5d5d267fdd8..6f619593c6a 100644
      for (const failure of result.failures) console.warn(`desktop login shell: ${failure.shell} failed (${failure.reason})`)
      return result.environment
    })
-@@ -590,7 +656,6 @@ async function main(): Promise<void> {
-       inspectPort: developmentHostInspectPort(development),
-       environment: { ...hostEnvironment, DSH_CLIENT_VERSION: desktopClientVersion() },
+@@ -595,7 +661,6 @@ async function main(): Promise<void> {
+         ...installationDirectoryEnvironment(process.platform, app.isPackaged, process.execPath),
+       },
        primaryRuntime,
 -      packageManager: resources,
        frameReceiverPath: resources.frameReceiverPath,
        channels: [textures.channel],
        onFailure(error) {
-@@ -926,6 +991,10 @@ async function main(): Promise<void> {
+@@ -931,6 +996,10 @@ async function main(): Promise<void> {
      return browserGuests.release(event.sender, lease)
    })
  
@@ -701,7 +701,7 @@ index 5d5d267fdd8..6f619593c6a 100644
    session.defaultSession.webRequest.onBeforeSendHeaders({ urls: ['ws://127.0.0.1/*', 'wss://127.0.0.1/*'] }, (details, callback) => {
      if (hostUrl === undefined || hostCookie === undefined || details.webContentsId !== mainWindow?.webContents.id) {
        callback({})
-@@ -1386,7 +1455,7 @@ async function main(): Promise<void> {
+@@ -1391,7 +1460,7 @@ async function main(): Promise<void> {
    const createDesktopTray = (): void => {
      // The tray is the way back to a hidden window; without it, relaunching the application still focuses it.
      try {
@@ -710,7 +710,7 @@ index 5d5d267fdd8..6f619593c6a 100644
          open: () => { focusPrimaryWindow() }, quit: () => { app.quit() } })
      } catch (error) { console.warn('desktop tray: unavailable', error) }
    }
-@@ -1699,7 +1768,7 @@ async function main(): Promise<void> {
+@@ -1704,7 +1773,7 @@ async function main(): Promise<void> {
        console.warn('Could not register the Linux AppImage desktop entry. Check desktop-file-utils (update-desktop-database) and XDG data directory permissions.', error)
      })
      await appImageWork
@@ -719,7 +719,7 @@ index 5d5d267fdd8..6f619593c6a 100644
  
    focusPrimaryWindow = (secondLaunch = false) => {
      if (quitting) return
-@@ -1832,9 +1901,8 @@ async function main(): Promise<void> {
+@@ -1837,9 +1906,8 @@ async function main(): Promise<void> {
        },
        download: downloadUpdate, install: version => updates.install(version),
      })
@@ -731,7 +731,7 @@ index 5d5d267fdd8..6f619593c6a 100644
    }
    automaticCheck()
    await reconcileBackend().catch(() => undefined)
-@@ -1847,32 +1915,44 @@ async function main(): Promise<void> {
+@@ -1852,32 +1920,44 @@ async function main(): Promise<void> {
    publishUpdate(updateState)
  }
  
@@ -803,7 +803,7 @@ index 5d5d267fdd8..6f619593c6a 100644
 +  })
 +}
 diff --git a/apps/desktop/src/paths.ts b/apps/desktop/src/paths.ts
-index cf03e38c365..21e83ab9ea4 100644
+index cf03e38c365..4489be0d149 100644
 --- a/apps/desktop/src/paths.ts
 +++ b/apps/desktop/src/paths.ts
 @@ -1,6 +1,7 @@
@@ -853,7 +853,7 @@ index cf03e38c365..21e83ab9ea4 100644
 +}
 diff --git a/apps/desktop/src/portable-data.ts b/apps/desktop/src/portable-data.ts
 new file mode 100644
-index 00000000000..e768e623735
+index 00000000000..cb2c6d7f36f
 --- /dev/null
 +++ b/apps/desktop/src/portable-data.ts
 @@ -0,0 +1,55 @@
@@ -913,7 +913,7 @@ index 00000000000..e768e623735
 +  return home
 +}
 diff --git a/apps/desktop/src/tray.ts b/apps/desktop/src/tray.ts
-index 9de54cc034a..d9eb9febd6e 100644
+index 9de54cc034a..d596ddddde4 100644
 --- a/apps/desktop/src/tray.ts
 +++ b/apps/desktop/src/tray.ts
 @@ -7,6 +7,8 @@ import type { DesktopLocale } from './locale.ts'
@@ -937,7 +937,7 @@ index 9de54cc034a..d9eb9febd6e 100644
        { label: messages.openApplication, click: () => { this.options.open() } },
        { type: 'separator' },
 diff --git a/apps/desktop/tests/desktop-cli.spec.ts b/apps/desktop/tests/desktop-cli.spec.ts
-index 020f3d79530..d62c388d91a 100644
+index 020f3d79530..fc9b5a0090b 100644
 --- a/apps/desktop/tests/desktop-cli.spec.ts
 +++ b/apps/desktop/tests/desktop-cli.spec.ts
 @@ -1,6 +1,6 @@
@@ -977,7 +977,7 @@ index 020f3d79530..d62c388d91a 100644
  
  it('locates the archive of an ASAR-contained runtime and leaves a prepared runtime without one', () => {
 diff --git a/apps/desktop/tests/fixtures/runtime-payload-smoke.mjs b/apps/desktop/tests/fixtures/runtime-payload-smoke.mjs
-index a8d9df1e182..58ffeeda9c1 100644
+index a8d9df1e182..29e191d85dd 100644
 --- a/apps/desktop/tests/fixtures/runtime-payload-smoke.mjs
 +++ b/apps/desktop/tests/fixtures/runtime-payload-smoke.mjs
 @@ -2,13 +2,12 @@
@@ -1026,7 +1026,7 @@ index a8d9df1e182..58ffeeda9c1 100644
  })
 diff --git a/apps/desktop/tests/instance-name.spec.ts b/apps/desktop/tests/instance-name.spec.ts
 new file mode 100644
-index 00000000000..76f0f348082
+index 00000000000..90faa7b11b9
 --- /dev/null
 +++ b/apps/desktop/tests/instance-name.spec.ts
 @@ -0,0 +1,35 @@
@@ -1067,7 +1067,7 @@ index 00000000000..76f0f348082
 +})
 diff --git a/apps/desktop/tests/portable-data.spec.ts b/apps/desktop/tests/portable-data.spec.ts
 new file mode 100644
-index 00000000000..28d562118cd
+index 00000000000..9551a6d99ba
 --- /dev/null
 +++ b/apps/desktop/tests/portable-data.spec.ts
 @@ -0,0 +1,152 @@
@@ -1224,7 +1224,7 @@ index 00000000000..28d562118cd
 +  })
 +})
 diff --git a/apps/desktop/tests/primary-runtime-preparation.spec.ts b/apps/desktop/tests/primary-runtime-preparation.spec.ts
-index ec9dda7edba..15aa5144d0d 100644
+index ec9dda7edba..1a8494f9ab7 100644
 --- a/apps/desktop/tests/primary-runtime-preparation.spec.ts
 +++ b/apps/desktop/tests/primary-runtime-preparation.spec.ts
 @@ -6,13 +6,13 @@ import { join } from 'node:path'
@@ -1245,26 +1245,34 @@ index ec9dda7edba..15aa5144d0d 100644
    } finally { await rm(root, { recursive: true, force: true }) }
  })
 diff --git a/apps/desktop/tests/runtime-preparation.spec.ts b/apps/desktop/tests/runtime-preparation.spec.ts
-index f7332ec2bc1..e081726dc1f 100644
+index f5c35b58d92..42f5549b885 100644
 --- a/apps/desktop/tests/runtime-preparation.spec.ts
 +++ b/apps/desktop/tests/runtime-preparation.spec.ts
-@@ -27,7 +27,14 @@ vi.mock('@electron/get', () => ({ downloadArtifact: async () => 'electron.zip' }
+@@ -15,7 +15,7 @@ const state = vi.hoisted(() => ({
+   failure: undefined as 'electron' | 'primary' | 'cli' | undefined,
+   preparePrimary: vi.fn(),
+   patchElectron: vi.fn(),
+-  execFile: vi.fn((file: string) => file === '/usr/libexec/PlistBuddy' ? '12.0\n' : '24.18.1\n'),
++  execFile: vi.fn((file: string, _args?: readonly string[], _options?: unknown) => file === '/usr/libexec/PlistBuddy' ? '12.0\n' : '24.18.1\n'),
+   extractElectron: vi.fn(),
+   commandLink: vi.fn(),
+ }))
+@@ -30,7 +30,13 @@ vi.mock('@electron/get', () => ({ downloadArtifact: async () => 'electron.zip' }
  vi.mock('extract-zip', () => ({ default: state.extractElectron }))
  vi.mock('node:child_process', async importOriginal => ({
    ...await importOriginal<typeof import('node:child_process')>(),
--  execFileSync: (file: string) => file === '/usr/libexec/PlistBuddy' ? '12.0\n' : '24.18.1\n',
-+  execFileSync: (file: string, args: readonly string[] = []) => {
-+    if (file === '/usr/libexec/PlistBuddy') return '12.0\n'
+-  execFileSync: state.execFile,
++  execFileSync: (file: string, args: readonly string[] = [], options?: unknown) => {
 +    if (file === 'pnpm' || (/cmd\.exe$/iu.test(file) && String(args.at(-1)).includes('pnpm --version'))) {
 +      if (state.pnpm === undefined) throw new Error('pnpm is not installed')
 +      return `${state.pnpm}\n`
 +    }
-+    return '24.18.1\n'
++    return state.execFile(file, args, options)
 +  },
  }))
  vi.mock('../scripts/prepare-command-link.ts', () => ({ prepareCommandLink: state.commandLink }))
  // The compiled command manager is a build input; all source resource copies use real files.
-@@ -60,12 +67,10 @@ beforeEach(() => {
+@@ -67,12 +73,10 @@ beforeEach(() => {
    state.preparePrimary.mockImplementation(async () => {
      if (state.failure === 'primary') throw new Error('primary preparation failed')
      const root = join(state.root, 'runtime', 'primary-runtime')
@@ -1279,7 +1287,7 @@ index f7332ec2bc1..e081726dc1f 100644
      }))
    })
  })
-@@ -76,7 +81,7 @@ afterEach(async () => {
+@@ -83,7 +87,7 @@ afterEach(async () => {
    await rm(state.root, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 })
  })
  
@@ -1288,7 +1296,7 @@ index f7332ec2bc1..e081726dc1f 100644
    state.target = target
    const { platform, arch } = desktopTargetPlatform(target)
    const windows = platform === 'win32'
-@@ -85,7 +90,7 @@ it.each(['mac-arm64', 'mac-x64', 'win-x64', 'win-arm64', 'linux-x64'] as const)(
+@@ -92,7 +96,7 @@ it.each(['mac-arm64', 'mac-x64', 'win-x64', 'win-arm64', 'linux-x64'] as const)(
    mkdirSync(join(runtime, 'pnpm'), { recursive: true })
    await import('../scripts/prepare-runtime.ts')
    expect(existsSync(join(runtime, 'pnpm'))).toBe(false)
@@ -1297,7 +1305,7 @@ index f7332ec2bc1..e081726dc1f 100644
    expect(existsSync(join(runtime, 'bin', 'node'))).toBe(true)
    expect(existsSync(join(runtime, 'cli', 'bin', windows ? 'dsh.cmd' : 'dsh'))).toBe(true)
    expect(readFileSync(join(runtime, 'cli', 'command-manager.js'), 'utf8')).toBe('command manager fixture')
-@@ -112,9 +117,9 @@ it.each([
+@@ -141,9 +145,9 @@ it.each([
  })
  
  it.each([
@@ -1311,7 +1319,7 @@ index f7332ec2bc1..e081726dc1f 100644
    process.argv.push('--defer-primary-runtime-smoke')
    state.pnpm = pnpm
 diff --git a/apps/desktop/tests/tray.spec.ts b/apps/desktop/tests/tray.spec.ts
-index 11c3a488659..e974c17410a 100644
+index 11c3a488659..6ec3fbac2bf 100644
 --- a/apps/desktop/tests/tray.spec.ts
 +++ b/apps/desktop/tests/tray.spec.ts
 @@ -27,11 +27,11 @@ vi.mock('electron', () => ({
@@ -1344,10 +1352,10 @@ index 11c3a488659..e974c17410a 100644
    const f = setup()
    f.native.emit('click')
 diff --git a/docs/tool-catalog.md b/docs/tool-catalog.md
-index 5895ab61c38..c3db5d1e266 100644
+index 6613155d0cf..abf0a495747 100644
 --- a/docs/tool-catalog.md
 +++ b/docs/tool-catalog.md
-@@ -1117,7 +1117,7 @@ Deliveries belong to the calling Session; Web ui-deliverables supplies source-fi
+@@ -1166,7 +1166,7 @@ Deliveries belong to the calling Session; Web ui-deliverables supplies source-fi
  
  ### `pwsh`
  
@@ -1356,7 +1364,7 @@ index 5895ab61c38..c3db5d1e266 100644
  
  ```json
  {
-@@ -1125,7 +1125,7 @@ Execute a PowerShell command (`pwsh -Command`) and return its stdout/stderr. Eac
+@@ -1174,7 +1174,7 @@ Execute a PowerShell command (`pwsh -Command`) and return its stdout/stderr. Eac
    "properties": {
      "description": {
        "type": "string",
@@ -1365,7 +1373,7 @@ index 5895ab61c38..c3db5d1e266 100644
      },
      "command": {
        "type": "string",
-@@ -1133,15 +1133,15 @@ Execute a PowerShell command (`pwsh -Command`) and return its stdout/stderr. Eac
+@@ -1182,15 +1182,15 @@ Execute a PowerShell command (`pwsh -Command`) and return its stdout/stderr. Eac
      },
      "timeoutMs": {
        "type": "number",
@@ -1386,7 +1394,7 @@ index 5895ab61c38..c3db5d1e266 100644
    "required": [
 diff --git a/docs/upgrade-guide/v0.2.1-alpha.2/portable-data/guide.i18n.yaml b/docs/upgrade-guide/v0.2.1-alpha.2/portable-data/guide.i18n.yaml
 new file mode 100644
-index 00000000000..cb57abea66b
+index 00000000000..acd24f6efe0
 --- /dev/null
 +++ b/docs/upgrade-guide/v0.2.1-alpha.2/portable-data/guide.i18n.yaml
 @@ -0,0 +1,19 @@
@@ -1411,7 +1419,7 @@ index 00000000000..cb57abea66b
 +  zh: 278c7efc5f04fc84
 diff --git a/docs/upgrade-guide/v0.2.1-alpha.2/portable-data/guide.md b/docs/upgrade-guide/v0.2.1-alpha.2/portable-data/guide.md
 new file mode 100644
-index 00000000000..7752feafab6
+index 00000000000..fe11c09df7a
 --- /dev/null
 +++ b/docs/upgrade-guide/v0.2.1-alpha.2/portable-data/guide.md
 @@ -0,0 +1,20 @@
@@ -1437,7 +1445,7 @@ index 00000000000..7752feafab6
 +4. Launch bundles from two different directories, create separate sessions and change configuration in each. Restart and verify that sessions, configuration and `data/electron` remain separate. Launching the same directory again should focus the running window.
 diff --git a/docs/upgrade-guide/v0.2.1-alpha.2/portable-data/guide.zh.md b/docs/upgrade-guide/v0.2.1-alpha.2/portable-data/guide.zh.md
 new file mode 100644
-index 00000000000..03218a6383f
+index 00000000000..ad324fa967e
 --- /dev/null
 +++ b/docs/upgrade-guide/v0.2.1-alpha.2/portable-data/guide.zh.md
 @@ -0,0 +1,20 @@
@@ -1462,48 +1470,48 @@ index 00000000000..03218a6383f
 +3. 如需原共享智能体配置，将所需文件复制到 `home/.agents`。外部工具继续使用原用户配置，无需迁移 npm 或 Python 配置。
 +4. 启动两个不同目录的便携包，分别建立会话和修改配置。重启后核对各自会话、配置与 `data/electron` 均保持独立。同目录再次启动应聚焦已运行的窗口。
 diff --git a/packages/api/workspace-controller/README.i18n.yaml b/packages/api/workspace-controller/README.i18n.yaml
-index 97ad950c1ff..ad56200787f 100644
+index e16be863dbc..cd98b64e89e 100644
 --- a/packages/api/workspace-controller/README.i18n.yaml
 +++ b/packages/api/workspace-controller/README.i18n.yaml
 @@ -21,8 +21,8 @@
-   en: 43616f349f56f3dd
-   zh: 3ee8125e8a7b1e71
+   en: 87435625d1f31108
+   zh: 6f2a8e90f0f36f81
  /workspace-controller/use-this-package/first-use-workspace:
--  en: 61032e060e7213f0
--  zh: 437eb982a8738539
-+  en: 0c6f6053b6d95703
-+  zh: faf44626103fd3de
+-  en: cfe2c8921dc7255f
+-  zh: 21cda61a18dcb703
++  en: 11e9525246b62f6c
++  zh: 0a98d5b364c73ce2
  /workspace-controller/model-experience:
    en: 4f399d6a27daf683
    zh: 13811489fe636127
 diff --git a/packages/api/workspace-controller/README.md b/packages/api/workspace-controller/README.md
-index 254d1dec066..c0c15844535 100644
+index 422f9a06ffb..643e0e405d5 100644
 --- a/packages/api/workspace-controller/README.md
 +++ b/packages/api/workspace-controller/README.md
-@@ -58,6 +58,8 @@ The [Workspace registry](../../workspace/workspace/README.md#first-use-workspace
- | Configuration | Default | Purpose |
- | --- | --- | --- |
- | `documentsDirectory` | System Documents directory | Fully qualified Host directory override |
-+
-+Portable desktop supplies its package-local default through `DSH_PORTABLE_DOCUMENTS_DIR`; explicit `documentsDirectory` takes precedence. Existing workspace registrations are not migrated when this default changes.
+@@ -63,6 +63,8 @@ The [Workspace registry](../../workspace/workspace/README.md#first-use-workspace
+ | `installationDirectory` | Unset | Fully qualified Windows directory that an application update replaces; creating a Workspace in it, or adding it to a Workspace's folders, needs acceptance |
  | `documentsLookupTimeoutMs` | `10000` | Positive maximum duration of OS directory lookup, in milliseconds |
  
++Portable desktop supplies its package-local default through `DSH_PORTABLE_DOCUMENTS_DIR`; explicit `documentsDirectory` takes precedence. Existing workspace registrations are not migrated when this default changes.
++
  Documents lookup holds the registry mutation queue, so other Workspace mutations, including registration of a picked directory, can wait up to `documentsLookupTimeoutMs`. Cancellation can stop the lookup; after resolution succeeds, it does not roll back creation or registration.
+ 
+ -----
 diff --git a/packages/api/workspace-controller/README.zh.md b/packages/api/workspace-controller/README.zh.md
-index 6f4aabf40c6..6a4b7db547b 100644
+index 5d00bea410a..354184be741 100644
 --- a/packages/api/workspace-controller/README.zh.md
 +++ b/packages/api/workspace-controller/README.zh.md
-@@ -58,6 +58,8 @@ Client 入口提供 `ClientWorkspaceModel` 和 `createWorkspaceStateStream()`。
- | 配置 | 默认值 | 用途 |
- | --- | --- | --- |
- | `documentsDirectory` | 系统 Documents 目录 | 完全限定的 Host 目录覆盖值 |
-+
-+便携桌面通过 `DSH_PORTABLE_DOCUMENTS_DIR` 提供包内默认目录；显式 `documentsDirectory` 优先。已有工作区注册不会因默认值变化而迁移。
+@@ -63,6 +63,8 @@ Client 入口提供 `ClientWorkspaceModel` 和 `createWorkspaceStateStream()`。
+ | `installationDirectory` | 未设置 | 应用更新会整体替换的完全限定 Windows 目录；在其中创建 Workspace，或把它加入 Workspace 的文件夹，需要请求方确认 |
  | `documentsLookupTimeoutMs` | `10000` | 操作系统目录查询的正数最大时长，单位为毫秒 |
  
++便携桌面通过 `DSH_PORTABLE_DOCUMENTS_DIR` 提供包内默认目录；显式 `documentsDirectory` 优先。已有工作区注册不会因默认值变化而迁移。
++
  Documents 查询占用注册表变更队列，因此其他 Workspace 变更（包括登记已选目录）最多可能等待 `documentsLookupTimeoutMs`。取消可以停止查询；解析成功后，取消不会回滚创建或登记。
+ 
+ -----
 diff --git a/packages/api/workspace-controller/src/default-directory.ts b/packages/api/workspace-controller/src/default-directory.ts
-index b15fea8b94b..b17e86b6cc2 100644
+index b15fea8b94b..df99d1aa153 100644
 --- a/packages/api/workspace-controller/src/default-directory.ts
 +++ b/packages/api/workspace-controller/src/default-directory.ts
 @@ -7,6 +7,7 @@ import { DEFAULT_WORKSPACE_DIRECTORY } from './default-workspace.ts'
@@ -1525,7 +1533,7 @@ index b15fea8b94b..b17e86b6cc2 100644
      const run = internals.run ?? runNativeCommand
      let stdout: string
 diff --git a/packages/api/workspace-controller/tests/default-directory.host.spec.ts b/packages/api/workspace-controller/tests/default-directory.host.spec.ts
-index c382f410acc..e462edd384f 100644
+index c382f410acc..0892309a6ba 100644
 --- a/packages/api/workspace-controller/tests/default-directory.host.spec.ts
 +++ b/packages/api/workspace-controller/tests/default-directory.host.spec.ts
 @@ -3,6 +3,16 @@ import type { NativeCommandRunner } from '@deepseek-ai/dsh-native-command'
@@ -1546,7 +1554,7 @@ index c382f410acc..e462edd384f 100644
      ['darwin', '/Users/a/文档/\n', '/Users/a/文档/deepseek-harness/default-workspace', 'osascript'],
      ['win32', 'D:\\Redirected Documents\r\n', 'D:\\Redirected Documents\\deepseek-harness\\default-workspace', 'powershell.exe'],
 diff --git a/packages/bundle/base/cordis.patch.yml b/packages/bundle/base/cordis.patch.yml
-index fc37512759a..a0fcd63c79b 100644
+index fc37512759a..1d659565856 100644
 --- a/packages/bundle/base/cordis.patch.yml
 +++ b/packages/bundle/base/cordis.patch.yml
 @@ -95,6 +95,8 @@
@@ -1568,7 +1576,7 @@ index fc37512759a..a0fcd63c79b 100644
        config:
          # The launcher applies DSH_TELEMETRY_MODE after overlays.
 diff --git a/packages/bundle/web-app/cordis.patch.yml b/packages/bundle/web-app/cordis.patch.yml
-index 799d1fb21f4..0f2601f6fed 100644
+index 1d76146e5a6..626333592ad 100644
 --- a/packages/bundle/web-app/cordis.patch.yml
 +++ b/packages/bundle/web-app/cordis.patch.yml
 @@ -43,7 +43,8 @@
@@ -1591,7 +1599,7 @@ index 799d1fb21f4..0f2601f6fed 100644
        config:
          enabled: true
          appVersion: !!js "ctx.get('profileContext')?.name === 'web' ? ctx.get('profileContext').runtimeVersion : process.env.DSH_CLIENT_VERSION"
-@@ -224,7 +226,8 @@
+@@ -232,7 +234,8 @@
        inject: [webStartup]
        config:
          publicUrl: !!js ctx.webStartup.publicUrl
@@ -1601,7 +1609,7 @@ index 799d1fb21f4..0f2601f6fed 100644
          openBrowser: !!js ctx.webStartup.openBrowser
          printUrl: true
  
-@@ -234,6 +237,8 @@
+@@ -242,6 +245,8 @@
      # the sections, and a persona that suppresses optional runtime context
      # also drops the two value lines.
      - id: harness-dev-context
@@ -1610,7 +1618,7 @@ index 799d1fb21f4..0f2601f6fed 100644
        name: '@deepseek-ai/dsh-harness-dev-context'
  
      # The plugin-events stream, always mounted: it delivers graph changes,
-@@ -380,7 +385,8 @@
+@@ -388,7 +393,8 @@
      # Web profiles opt in; Desktop retains sandboxed HTTP(S) Browser tabs.
      - id: ui-sidebar-browser
        name: '@deepseek-ai/dsh-client-ui-sidebar-browser'
@@ -1620,7 +1628,7 @@ index 799d1fb21f4..0f2601f6fed 100644
  
      - id: ui-sidebar-terminal
        name: '@deepseek-ai/dsh-client-ui-sidebar-terminal'
-@@ -463,18 +469,25 @@
+@@ -471,18 +477,25 @@
      # Personalized recommendations: one optional card below an answer that
      # offers a new personalized page or an official plugin. The two kinds
      # register into action-cards; its `enabled` field is the Settings switch.
@@ -1646,7 +1654,7 @@ index 799d1fb21f4..0f2601f6fed 100644
  
  
      - id: ui-workspace
-@@ -569,6 +582,8 @@
+@@ -577,6 +590,8 @@
      # restates the directory, or archives go to the system temporary directory.
      - id: deepseek-chat-import
        name: '@deepseek-ai/dsh-deepseek-chat-import'
@@ -1655,13 +1663,13 @@ index 799d1fb21f4..0f2601f6fed 100644
        config:
          stagingDirectory: !!js dshHomePath('cache', 'deepseek-chat-import')
  
-diff --git a/packages/bundle/web-app/presets/cordis.patch.yml b/packages/bundle/web-app/presets/cordis.patch.yml
-index 5ec11514e51..30e193605a9 100644
---- a/packages/bundle/web-app/presets/cordis.patch.yml
-+++ b/packages/bundle/web-app/presets/cordis.patch.yml
-@@ -104,6 +104,8 @@
+diff --git a/packages/bundle/web-app/presets/chat.patch.yml b/packages/bundle/web-app/presets/chat.patch.yml
+index 2532f224a7d..cc1f72de75c 100644
+--- a/packages/bundle/web-app/presets/chat.patch.yml
++++ b/packages/bundle/web-app/presets/chat.patch.yml
+@@ -25,6 +25,8 @@
              config:
-               allowParallelInProgress: true
+               allow: [web_search, web_fetch]
            - id: tool-web
 +            # 便携桌面版停用内置 web_search / web_fetch 及其提示词分段。
 +            disabled: !!js "ctx.get('profileContext')?.name === 'desktop'"
@@ -1669,10 +1677,10 @@ index 5ec11514e51..30e193605a9 100644
              config:
                fetch: true
 diff --git a/packages/bundle/web-app/presets/ptc.patch.yml b/packages/bundle/web-app/presets/ptc.patch.yml
-index 6aaacff81ff..24e9ea4dc1d 100644
+index 67d6c3589b5..a9dd0548e92 100644
 --- a/packages/bundle/web-app/presets/ptc.patch.yml
 +++ b/packages/bundle/web-app/presets/ptc.patch.yml
-@@ -108,6 +108,8 @@
+@@ -112,6 +112,8 @@
              config:
                allowParallelInProgress: true
            - id: tool-web
@@ -1682,10 +1690,10 @@ index 6aaacff81ff..24e9ea4dc1d 100644
              config:
                fetch: true
 diff --git a/packages/bundle/web-app/presets/standard.patch.yml b/packages/bundle/web-app/presets/standard.patch.yml
-index 278eca6a1db..e6396cade48 100644
+index 1feead767de..3baf431e096 100644
 --- a/packages/bundle/web-app/presets/standard.patch.yml
 +++ b/packages/bundle/web-app/presets/standard.patch.yml
-@@ -108,6 +108,8 @@
+@@ -113,6 +113,8 @@
              config:
                allowParallelInProgress: true
            - id: tool-web
@@ -1694,465 +1702,8 @@ index 278eca6a1db..e6396cade48 100644
              name: '@deepseek-ai/dsh-tool-web'
              config:
                fetch: true
-diff --git a/packages/client/ui-permission-presets/src/client/PermissionRow.tsx b/packages/client/ui-permission-presets/src/client/PermissionRow.tsx
-index 1709eb254b1..ac42a3c3f56 100644
---- a/packages/client/ui-permission-presets/src/client/PermissionRow.tsx
-+++ b/packages/client/ui-permission-presets/src/client/PermissionRow.tsx
-@@ -12,7 +12,7 @@ import {
- } from '@deepseek-ai/dsh-client-ui-primitives/client'
- import type { PermissionSettingsState } from './settings-store.ts'
- import type { PermissionSettingsKey } from './locales.ts'
--import { displayPermissionPreset, FULL_ACCESS_PRESET } from './presentation.ts'
-+import { displayPermissionPreset, AUTO_REVIEW_PRESET, FULL_ACCESS_PRESET } from './presentation.ts'
- import css from './PermissionRow.module.css'
- 
- /** Registration-side business face for the host-backed preference. */
-@@ -41,7 +41,7 @@ export type PermissionRowProps =
- export function PermissionRow({ load, select, usePermission, t }: PermissionRowProps) {
-   const state = usePermission(snapshot => snapshot)
-   const [open, setOpen] = useState(false)
--  const [confirmingFullAccess, setConfirmingFullAccess] = useState(false)
-+  const [confirming, setConfirming] = useState<string | null>(null)
-   const [acknowledged, setAcknowledged] = useState(false)
- 
-   useEffect(() => {
-@@ -52,33 +52,35 @@ export function PermissionRow({ load, select, usePermission, t }: PermissionRowP
-     if (state.writable && state.status !== 'unavailable') return
-     setOpen(false)
-     setAcknowledged(false)
--    setConfirmingFullAccess(false)
-+    setConfirming(null)
-   }, [state.status, state.writable])
- 
-   const closeMenu = useCallback(() => { setOpen(false) }, [])
-   const selectPreset = useCallback((id: string): void => {
-     setOpen(false)
-     if (id === state.currentValue) return
--    if (id === FULL_ACCESS_PRESET) {
-+    // Both guarded presets carry a risk gate; ordinary presets switch at once.
-+    if (id === FULL_ACCESS_PRESET || id === AUTO_REVIEW_PRESET) {
-       setAcknowledged(false)
--      setConfirmingFullAccess(true)
-+      setConfirming(id)
-       return
-     }
-     void select(id)
-   }, [select, state.currentValue])
--  const cancelFullAccess = useCallback((): void => {
-+  const cancelConfirmation = useCallback((): void => {
-     setAcknowledged(false)
--    setConfirmingFullAccess(false)
-+    setConfirming(null)
-   }, [])
--  const confirmFullAccess = useCallback((): void => {
-+  const confirmPreset = useCallback((): void => {
-+    const preset = confirming
-     setAcknowledged(false)
--    setConfirmingFullAccess(false)
--    void select(FULL_ACCESS_PRESET)
--  }, [select])
-+    setConfirming(null)
-+    if (preset !== null) void select(preset)
-+  }, [confirming, select])
- 
-   if (state.status === 'unavailable') return null
-   const selected = state.options.find(option => option.id === state.currentValue)
--  const busy = state.status === 'loading' || state.status === 'saving' || confirmingFullAccess
-+  const busy = state.status === 'loading' || state.status === 'saving' || confirming !== null
-   const optionLabel = (option: PermissionSettingsState['options'][number]): string =>
-     displayPermissionPreset(option.id, option.label, t)
-   const label = selected !== undefined ? optionLabel(selected) : (busy ? t('loading') : t('unavailable'))
-@@ -115,18 +117,18 @@ export function PermissionRow({ load, select, usePermission, t }: PermissionRowP
-         />
-       </div>
-       <RiskConfirmation
--        open={confirmingFullAccess}
--        title={t('confirm.title')}
--        description={t('confirm.description')}
--        acknowledgeLabel={t('confirm.acknowledge')}
-+        open={confirming !== null}
-+        title={confirming === AUTO_REVIEW_PRESET ? t('auto.confirm.title') : t('confirm.title')}
-+        description={confirming === AUTO_REVIEW_PRESET ? t('auto.confirm.description') : t('confirm.description')}
-+        acknowledgeLabel={confirming === AUTO_REVIEW_PRESET ? t('auto.confirm.acknowledge') : t('confirm.acknowledge')}
-         cancelLabel={t('confirm.cancel')}
-         closeLabel={t('close')}
--        confirmLabel={t('confirm.enable')}
-+        confirmLabel={confirming === AUTO_REVIEW_PRESET ? t('auto.confirm.enable') : t('confirm.enable')}
-         acknowledged={acknowledged}
-         disabled={!state.writable || state.status === 'saving'}
-         onAcknowledgedChange={setAcknowledged}
--        onCancel={cancelFullAccess}
--        onConfirm={confirmFullAccess}
-+        onCancel={cancelConfirmation}
-+        onConfirm={confirmPreset}
-       />
-     </>
-   )
-diff --git a/packages/client/ui-permission-presets/src/client/locales.ts b/packages/client/ui-permission-presets/src/client/locales.ts
-index 062590b7251..347e384b334 100644
---- a/packages/client/ui-permission-presets/src/client/locales.ts
-+++ b/packages/client/ui-permission-presets/src/client/locales.ts
-@@ -12,11 +12,16 @@ export const zh = {
-   'preset.readOnly': '仅可查看',
-   'preset.workspaceWrite': '工作区内修改',
-   'preset.fullAccess': '完全权限',
-+  'preset.autoReview': '自动审查（实验）',
-   'confirm.title': '确认启用完全权限？',
-   'confirm.description': '启用完全权限后，新会话将减少确认步骤，并且可以直接执行更多操作，包括敏感操作、文件修改或外部命令。仅建议在你信任后续任务时使用。',
-   'confirm.acknowledge': '我已了解风险，并愿意继续',
-   'confirm.cancel': '取消',
-   'confirm.enable': '启用完全权限',
-+  'auto.confirm.title': '确认把自动审查设为默认？',
-+  'auto.confirm.description': '设为默认后，新建会话将以无沙箱方式运行；每次原生工具调用与 PTC 内层调用前由同一模型审查，只有被拒绝的调用才请求你审批。该功能仍属实验性，可能误放行或误拒绝，并会消耗额外 token。',
-+  'auto.confirm.acknowledge': '我已了解这些风险，并愿意继续',
-+  'auto.confirm.enable': '设为默认',
- } satisfies Record<string, string>
- 
- /** The settings.permission namespace key union. */
-@@ -31,11 +36,16 @@ export const en = {
-   'preset.readOnly': 'Read Only',
-   'preset.workspaceWrite': 'Workspace Write',
-   'preset.fullAccess': 'Full access',
-+  'preset.autoReview': 'Auto review (experimental)',
-   'confirm.title': 'Enable Full access?',
-   'confirm.description': 'Full access lets new sessions reduce confirmation steps and perform more actions directly, including sensitive operations, file changes, or external commands. Only use it when you trust subsequent tasks.',
-   'confirm.acknowledge': 'I understand the risks and want to continue',
-   'confirm.cancel': 'Cancel',
-   'confirm.enable': 'Enable Full access',
-+  'auto.confirm.title': 'Make Auto review the default?',
-+  'auto.confirm.description': 'New sessions will run without a sandbox: the same model reviews every native tool call and PTC inner call before it executes, and only denied calls ask you. This feature is experimental, can falsely allow or deny actions, and uses additional tokens.',
-+  'auto.confirm.acknowledge': 'I understand these risks and want to continue',
-+  'auto.confirm.enable': 'Make default',
- } satisfies Record<PermissionSettingsKey, string>
- 
- /** Simplified Chinese dictionary for the current-session popup gate. */
-@@ -45,6 +55,7 @@ export const accessZh = {
-   'preset.readOnly': '仅可查看',
-   'preset.workspaceWrite': '工作区内修改',
-   'preset.fullAccess': '完全权限',
-+  'preset.autoReview': '自动审查（实验）',
-   'confirm.title': '确认启用完全权限？',
-   'confirm.description': '启用完全权限后，智能体将减少确认步骤，并且可以直接执行更多操作，包括敏感操作、文件修改或外部命令。仅建议在你信任当前任务时使用。',
-   'confirm.acknowledge': '我已了解风险，并愿意继续',
-@@ -69,6 +80,7 @@ export const accessEn = {
-   'preset.readOnly': 'Read Only',
-   'preset.workspaceWrite': 'Workspace Write',
-   'preset.fullAccess': 'Full access',
-+  'preset.autoReview': 'Auto review (experimental)',
-   'confirm.title': 'Enable Full access?',
-   'confirm.description': 'Full access reduces confirmation steps and lets the agent perform more actions directly, including sensitive operations, file changes, or external commands. Only use it when you trust the current task.',
-   'confirm.acknowledge': 'I understand the risks and want to continue',
-@@ -92,11 +104,16 @@ export const ja = {
-   'preset.readOnly': '読み取り専用',
-   'preset.workspaceWrite': 'ワークスペース書き込み',
-   'preset.fullAccess': 'フルアクセス',
-+  'preset.autoReview': '自動認可レビュー（実験的）',
-   'confirm.title': 'フルアクセスを有効にしますか？',
-   'confirm.description': 'フルアクセスでは、新しいセッションで確認ステップが減り、機密操作・ファイル変更・外部コマンドなど多くの操作を直接実行できるようになります。以降のタスクを信頼できる場合にのみ使用してください。',
-   'confirm.acknowledge': 'リスクを理解し、続行します',
-   'confirm.cancel': 'キャンセル',
-   'confirm.enable': 'フルアクセスを有効にする',
-+  'auto.confirm.title': '自動認可レビュー（実験的）をデフォルトにしますか？',
-+  'auto.confirm.description': 'デフォルトにすると、新しいセッションはサンドボックスなしで実行されます。ネイティブツール呼び出しと PTC 内部呼び出しのたびに、同じモデルが許可可否をレビューし、拒否された呼び出しのみ承認を求められます。この機能は実験的であり、操作を誤って許可・拒否する可能性があり、追加のトークンを消費します。',
-+  'auto.confirm.acknowledge': 'これらのリスクを理解し、続行します',
-+  'auto.confirm.enable': 'デフォルトに設定',
- } satisfies Record<keyof typeof en, string>
- 
- /** Spanish dictionary, checked against the English keys. */
-@@ -108,11 +125,16 @@ export const es = {
-   'preset.readOnly': 'Sólo lectura',
-   'preset.workspaceWrite': 'Escritura en el espacio de trabajo',
-   'preset.fullAccess': 'Acceso completo',
-+  'preset.autoReview': 'Auto review (experimental)',
-   'confirm.title': '¿Habilitar acceso completo?',
-   'confirm.description': 'El acceso completo permite que las nuevas sesiones reduzcan los pasos de confirmación y realicen más acciones directamente, incluidas operaciones confidenciales, cambios de archivos o comandos externos. Úselo sólo cuando confíe en las tareas posteriores.',
-   'confirm.acknowledge': 'Entiendo los riesgos y quiero continuar.',
-   'confirm.cancel': 'Cancelar',
-   'confirm.enable': 'Habilitar acceso completo',
-+  'auto.confirm.title': '¿Establecer Auto review como predeterminado?',
-+  'auto.confirm.description': 'Las nuevas sesiones se ejecutarán sin zona de pruebas: el mismo modelo revisa cada llamada de herramienta nativa y cada llamada interna PTC antes de ejecutarse, y solo las llamadas denegadas le pedirán aprobación. Esta función es experimental, puede permitir o denegar acciones por error y consume tokens adicionales.',
-+  'auto.confirm.acknowledge': 'Entiendo estos riesgos y quiero continuar',
-+  'auto.confirm.enable': 'Establecer como predeterminado',
- } satisfies Record<keyof typeof en, string>
- 
- /** French dictionary, checked against the English keys. */
-@@ -124,11 +146,16 @@ export const fr = {
-   'preset.readOnly': 'Lecture seule',
-   'preset.workspaceWrite': "Écriture dans l'espace de travail",
-   'preset.fullAccess': 'Accès complet',
-+  'preset.autoReview': 'Auto review (expérimental)',
-   'confirm.title': "Activer l'accès complet ?",
-   'confirm.description': "L'accès complet permet aux nouvelles sessions de réduire les étapes de confirmation et d'effectuer directement davantage d'actions, notamment des opérations sensibles, des modifications de fichiers ou des commandes externes. Utilisez-le uniquement lorsque vous faites confiance aux tâches suivantes.",
-   'confirm.acknowledge': 'Je comprends les risques et je veux continuer',
-   'confirm.cancel': 'Annuler',
-   'confirm.enable': "Activer l'accès complet",
-+  'auto.confirm.title': 'Définir Auto review par défaut ?',
-+  'auto.confirm.description': "Les nouvelles sessions s'exécuteront sans bac à sable : le même modèle examine chaque appel d'outil natif et chaque appel interne PTC avant son exécution, et seuls les appels refusés vous demandent une approbation. Cette fonctionnalité est expérimentale, peut autoriser ou refuser à tort des actions et utilise des jetons supplémentaires.",
-+  'auto.confirm.acknowledge': 'Je comprends ces risques et je veux continuer',
-+  'auto.confirm.enable': 'Définir par défaut',
- } satisfies Record<keyof typeof en, string>
- 
- /** German dictionary, checked against the English keys. */
-@@ -140,11 +167,16 @@ export const de = {
-   'preset.readOnly': 'Nur lesen',
-   'preset.workspaceWrite': 'Arbeitsbereich schreiben',
-   'preset.fullAccess': 'Voller Zugriff',
-+  'preset.autoReview': 'Auto review (experimentell)',
-   'confirm.title': 'Vollzugriff aktivieren?',
-   'confirm.description': 'Durch den vollständigen Zugriff können neue Sitzungen die Bestätigungsschritte reduzieren und mehr Aktionen direkt ausführen, einschließlich vertraulicher Vorgänge, Dateiänderungen oder externer Befehle. Verwenden Sie es nur, wenn Sie nachfolgenden Aufgaben vertrauen.',
-   'confirm.acknowledge': 'Ich verstehe die Risiken und möchte weitermachen',
-   'confirm.cancel': 'Abbrechen',
-   'confirm.enable': 'Aktivieren Sie Vollzugriff',
-+  'auto.confirm.title': 'Auto review als Standard festlegen?',
-+  'auto.confirm.description': 'Neue Sitzungen laufen ohne Sandbox: Vor jedem nativen Toolaufruf und jedem PTC-Innenaufruf prüft dasselbe Modell die Zulässigkeit, und nur abgelehnte Aufrufe fragen Sie um Zustimmung. Diese Funktion ist experimentell, kann Aktionen fälschlicherweise zulassen oder verweigern und verbraucht zusätzliche Token.',
-+  'auto.confirm.acknowledge': 'Ich verstehe diese Risiken und möchte weitermachen',
-+  'auto.confirm.enable': 'Als Standard festlegen',
- } satisfies Record<keyof typeof en, string>
- 
- /** Russian dictionary, checked against the English keys. */
-@@ -156,11 +188,16 @@ export const ru = {
-   'preset.readOnly': 'Только чтение',
-   'preset.workspaceWrite': 'Запись в рабочем пространстве',
-   'preset.fullAccess': 'Полный доступ',
-+  'preset.autoReview': 'Auto review (экспериментально)',
-   'confirm.title': 'Включить полный доступ?',
-   'confirm.description': 'Полный доступ позволяет новым сессиям сократить количество шагов подтверждения и напрямую выполнять больше действий, включая чувствительные операции, изменение файлов или внешние команды. Используйте его только в том случае, если вы доверяете последующим задачам.',
-   'confirm.acknowledge': 'Я понимаю риски и хочу продолжить',
-   'confirm.cancel': 'Отмена',
-   'confirm.enable': 'Включить полный доступ',
-+  'auto.confirm.title': 'Сделать Auto review режимом по умолчанию?',
-+  'auto.confirm.description': 'Новые сеансы будут выполняться без песочницы: та же модель проверяет каждый вызов встроенного инструмента и каждый внутренний вызов PTC перед выполнением, и только отклонённые вызовы требуют вашего подтверждения. Эта функция экспериментальна, может ошибочно разрешать или запрещать действия и расходует дополнительные токены.',
-+  'auto.confirm.acknowledge': 'Я понимаю эти риски и хочу продолжить',
-+  'auto.confirm.enable': 'Сделать по умолчанию',
- } satisfies Record<keyof typeof en, string>
- 
- /** Portuguese dictionary, checked against the English keys. */
-@@ -172,11 +209,16 @@ export const pt = {
-   'preset.readOnly': 'Somente leitura',
-   'preset.workspaceWrite': 'Gravação no espaço de trabalho',
-   'preset.fullAccess': 'Acesso total',
-+  'preset.autoReview': 'Auto review (experimental)',
-   'confirm.title': 'Ativar acesso total?',
-   'confirm.description': 'O acesso total permite que novas sessões reduzam as etapas de confirmação e executem mais ações diretamente, incluindo operações confidenciais, alterações de arquivos ou comandos externos. Use-o apenas quando confiar nas tarefas subsequentes.',
-   'confirm.acknowledge': 'Entendo os riscos e quero continuar',
-   'confirm.cancel': 'Cancelar',
-   'confirm.enable': 'Ativar acesso total',
-+  'auto.confirm.title': 'Definir Auto review como padrão?',
-+  'auto.confirm.description': 'As novas sessões serão executadas sem sandbox: o mesmo modelo revisa cada chamada de ferramenta nativa e cada chamada interna PTC antes da execução, e apenas as chamadas negadas pedem sua aprovação. Este recurso é experimental, pode permitir ou negar ações por engano e consome tokens adicionais.',
-+  'auto.confirm.acknowledge': 'Entendo esses riscos e quero continuar',
-+  'auto.confirm.enable': 'Definir como padrão',
- } satisfies Record<keyof typeof en, string>
- 
- /** Japanese copy, checked against the English keys. */
-@@ -186,6 +228,7 @@ export const accessJa = {
-   'preset.readOnly': '読み取り専用',
-   'preset.workspaceWrite': 'ワークスペース書き込み',
-   'preset.fullAccess': 'フルアクセス',
-+  'preset.autoReview': '自動認可レビュー（実験的）',
-   'confirm.title': 'フルアクセスを有効にしますか？',
-   'confirm.description': 'フルアクセスでは確認ステップが減り、エージェントが機密操作・ファイル変更・外部コマンドなど多くの操作を直接実行できるようになります。現在のタスクを信頼できる場合にのみ使用してください。',
-   'confirm.acknowledge': 'リスクを理解し、続行します',
-@@ -207,6 +250,7 @@ export const accessEs = {
-   'preset.readOnly': 'Sólo lectura',
-   'preset.workspaceWrite': 'Escritura en el espacio de trabajo',
-   'preset.fullAccess': 'Acceso completo',
-+  'preset.autoReview': 'Auto review (experimental)',
-   'confirm.title': '¿Habilitar acceso completo?',
-   'confirm.description': 'El acceso completo reduce los pasos de confirmación y permite al agente realizar más acciones directamente, incluidas operaciones confidenciales, cambios de archivos o comandos externos. Úselo solo cuando confíe en la tarea actual.',
-   'confirm.acknowledge': 'Entiendo los riesgos y quiero continuar.',
-@@ -228,6 +272,7 @@ export const accessFr = {
-   'preset.readOnly': 'Lecture seule',
-   'preset.workspaceWrite': "Écriture dans l'espace de travail",
-   'preset.fullAccess': 'Accès complet',
-+  'preset.autoReview': 'Auto review (expérimental)',
-   'confirm.title': "Activer l'accès complet ?",
-   'confirm.description': "L'accès complet réduit les étapes de confirmation et permet à l'agent d'effectuer directement davantage d'actions, notamment des opérations sensibles, des modifications de fichiers ou des commandes externes. Utilisez-le uniquement lorsque vous faites confiance à la tâche en cours.",
-   'confirm.acknowledge': 'Je comprends les risques et je veux continuer',
-@@ -249,6 +294,7 @@ export const accessDe = {
-   'preset.readOnly': 'Nur lesen',
-   'preset.workspaceWrite': 'Arbeitsbereich schreiben',
-   'preset.fullAccess': 'Voller Zugriff',
-+  'preset.autoReview': 'Auto review (experimentell)',
-   'confirm.title': 'Vollzugriff aktivieren?',
-   'confirm.description': 'Durch den Vollzugriff werden Bestätigungsschritte reduziert und der Agent kann mehr Aktionen direkt ausführen, einschließlich vertraulicher Vorgänge, Dateiänderungen oder externer Befehle. Verwenden Sie es nur, wenn Sie der aktuellen Aufgabe vertrauen.',
-   'confirm.acknowledge': 'Ich verstehe die Risiken und möchte weitermachen',
-@@ -270,6 +316,7 @@ export const accessRu = {
-   'preset.readOnly': 'Только чтение',
-   'preset.workspaceWrite': 'Запись в рабочем пространстве',
-   'preset.fullAccess': 'Полный доступ',
-+  'preset.autoReview': 'Auto review (экспериментально)',
-   'confirm.title': 'Включить полный доступ?',
-   'confirm.description': 'Полный доступ сокращает количество шагов подтверждения и позволяет агенту напрямую выполнять больше действий, включая чувствительные операции, изменение файлов или внешние команды. Используйте его только в том случае, если вы доверяете текущей задаче.',
-   'confirm.acknowledge': 'Я понимаю риски и хочу продолжить',
-@@ -291,6 +338,7 @@ export const accessPt = {
-   'preset.readOnly': 'Somente leitura',
-   'preset.workspaceWrite': 'Gravação no espaço de trabalho',
-   'preset.fullAccess': 'Acesso total',
-+  'preset.autoReview': 'Auto review (experimental)',
-   'confirm.title': 'Ativar acesso total?',
-   'confirm.description': 'O acesso total reduz as etapas de confirmação e permite que o agente execute mais ações diretamente, incluindo operações confidenciais, alterações de arquivos ou comandos externos. Use-o apenas quando confiar na tarefa atual.',
-   'confirm.acknowledge': 'Entendo os riscos e quero continuar',
-diff --git a/packages/client/ui-permission-presets/src/client/presentation.ts b/packages/client/ui-permission-presets/src/client/presentation.ts
-index f783c9c0278..c13c0dae024 100644
---- a/packages/client/ui-permission-presets/src/client/presentation.ts
-+++ b/packages/client/ui-permission-presets/src/client/presentation.ts
-@@ -11,17 +11,20 @@ export type PermissionPresetLabelKey =
-   | 'preset.readOnly'
-   | 'preset.workspaceWrite'
-   | 'preset.fullAccess'
-+  | 'preset.autoReview'
- 
- const PRESET_LABEL_KEYS = new Map<string, PermissionPresetLabelKey>([
-   ['read-only', 'preset.readOnly'],
-   ['workspace-write', 'preset.workspaceWrite'],
-   [FULL_ACCESS_PRESET, 'preset.fullAccess'],
-+  [AUTO_REVIEW_PRESET, 'preset.autoReview'],
- ])
- 
- const DEFAULT_PRESET_LABELS: Record<PermissionPresetLabelKey, string> = {
-   'preset.readOnly': en['preset.readOnly'],
-   'preset.workspaceWrite': en['preset.workspaceWrite'],
-   'preset.fullAccess': en['preset.fullAccess'],
-+  'preset.autoReview': en['preset.autoReview'],
- }
- 
- /**
-diff --git a/packages/client/ui-permission-presets/src/client/settings-store.ts b/packages/client/ui-permission-presets/src/client/settings-store.ts
-index 2af317e8d51..7b68dfb5b2e 100644
---- a/packages/client/ui-permission-presets/src/client/settings-store.ts
-+++ b/packages/client/ui-permission-presets/src/client/settings-store.ts
-@@ -45,10 +45,16 @@ export function permissionDefaultOf(view: SettingsNamespaceView, catalog: Permis
-   currentValue: string
-   options: PermissionDefaultOption[]
- } {
--  const currentValue = (view.value as { defaultPreset?: string }).defaultPreset ?? catalog.defaultPreset
-+  const stored = (view.value as { defaultPreset?: string }).defaultPreset
-   const options = catalog.defaultOptions.map(option => ({
-     id: option.value, label: displayPermissionPreset(option.value, option.name),
-   }))
-+  // A stored value can outlive the preset it names (Auto review uninstalled, or
-+  // a hand-edited document). Show the effective default instead of failing the
-+  // whole row, so the user can pick a live option again.
-+  const currentValue = stored !== undefined && options.some(option => option.id === stored)
-+    ? stored
-+    : catalog.defaultPreset
-   if (!options.some(option => option.id === currentValue)) throw new Error('permission catalog does not advertise its current default')
-   return { currentValue, options }
- }
-diff --git a/packages/client/ui-permission-presets/tests/permission-presets-row.client.spec.tsx b/packages/client/ui-permission-presets/tests/permission-presets-row.client.spec.tsx
-index 05509a5c728..401874638a6 100644
---- a/packages/client/ui-permission-presets/tests/permission-presets-row.client.spec.tsx
-+++ b/packages/client/ui-permission-presets/tests/permission-presets-row.client.spec.tsx
-@@ -17,6 +17,12 @@ const usePanelInfo: GlobalStandardProps['usePanelInfo'] = selector => selector({
- 
- const catalog = { options: [], defaultPreset: 'read-only', defaultOptions: ['read-only', 'workspace-write', 'danger-full-access'].map(value => ({ value, name: value })) }
- const directory = { store: createSnapshotStore({ value: catalog }), load: () => Promise.resolve(catalog) }
-+const autoCatalog = {
-+  options: [{ value: 'auto', name: 'auto' }],
-+  defaultPreset: 'read-only',
-+  defaultOptions: ['read-only', 'workspace-write', 'danger-full-access', 'auto'].map(value => ({ value, name: value })),
-+}
-+const autoDirectory = { store: createSnapshotStore({ value: autoCatalog }), load: () => Promise.resolve(autoCatalog) }
- 
- /** Controller over a real mirror derived from the same scripted context. */
- function derivedController(remote: { settings: object }) {
-@@ -24,16 +30,23 @@ function derivedController(remote: { settings: object }) {
-   return new PermissionPresetSettingsController(new SettingsDescribeMirror(ctx), ctx, directory)
- }
- 
-+/** Controller whose catalog also advertises the runtime Auto contribution. */
-+function derivedAutoController(remote: { settings: object }) {
-+  const ctx = { remote } as never
-+  return new PermissionPresetSettingsController(new SettingsDescribeMirror(ctx), ctx, autoDirectory)
-+}
-+
- afterEach(cleanup)
- 
- const SCHEMA = {
--  uid: 5,
-+  uid: 6,
-   refs: {
-     1: { type: 'const', value: 'read-only' },
-     2: { type: 'const', value: 'workspace-write' },
-     3: { type: 'const', value: 'danger-full-access' },
--    4: { type: 'union', list: [1, 2, 3] },
--    5: { type: 'object', dict: { defaultPreset: 4 } },
-+    4: { type: 'const', value: 'auto' },
-+    5: { type: 'union', list: [1, 2, 3, 4] },
-+    6: { type: 'object', dict: { defaultPreset: 5 } },
-   },
- }
- 
-@@ -134,6 +147,31 @@ describe('PermissionRow', () => {
-     expect(dialog.isConnected).toBe(false)
-   })
- 
-+  it('requires explicit acknowledgement before making auto review the default', async () => {
-+    const mutate = vi.fn(() => Promise.resolve(ok(view('auto', 1))))
-+    const controller = derivedAutoController({
-+      settings: {
-+        describe: () => Promise.resolve(ok({ writable: true, hasDocument: false, namespaces: [view('read-only')] })),
-+        mutate,
-+      },
-+    })
-+    mount(controller)
-+    fireEvent.click(await screen.findByRole('button', { name: '仅可查看' }))
-+    fireEvent.click(screen.getByRole('menuitem', { name: '自动审查（实验）' }))
-+    expect(mutate).not.toHaveBeenCalled()
-+    const dialog = screen.getByRole('dialog', { name: '确认把自动审查设为默认？' })
-+    const enable = screen.getByRole('button', { name: '设为默认' })
-+    expect((enable as HTMLButtonElement).disabled).toBe(true)
-+    fireEvent.click(screen.getByRole('checkbox'))
-+    fireEvent.click(enable)
-+    await waitFor(() => { expect(mutate).toHaveBeenCalledOnce() })
-+    expect(mutate.mock.calls[0]).toEqual([
-+      'permission', [{ op: 'set', path: ['defaultPreset'], value: 'auto' }], 0,
-+    ])
-+    expect(dialog.isConnected).toBe(false)
-+    await screen.findByRole('button', { name: '自动审查（实验）' })
-+  })
-+
-   it('hides an unavailable namespace and disables a read-only provider', async () => {
-     const absent = derivedController({
-       settings: {
-diff --git a/packages/client/ui-permission-presets/tests/settings-store.client.spec.ts b/packages/client/ui-permission-presets/tests/settings-store.client.spec.ts
-index 44b8b4a55ca..1f3675bc4e8 100644
---- a/packages/client/ui-permission-presets/tests/settings-store.client.spec.ts
-+++ b/packages/client/ui-permission-presets/tests/settings-store.client.spec.ts
-@@ -54,7 +54,12 @@ describe('permission settings store', () => {
-       { id: 'read-only', label: 'Read Only' }, { id: 'workspace-write', label: 'Workspace' },
-     ] })
-     expect(resolveDefault({ ...view('read-only'), value: {} }).currentValue).toBe('read-only')
--    expect(() => resolveDefault(view('missing'))).toThrow('does not advertise')
-+    // A stored value the catalog no longer offers falls back to the effective
-+    // default instead of failing the row; the catalog itself must still be sane.
-+    expect(resolveDefault(view('missing')).currentValue).toBe('read-only')
-+    expect(() => permissionDefaultOf(view('read-only'), {
-+      options: [], defaultPreset: 'ghost', defaultOptions: [{ value: 'workspace-write', name: 'workspace-write' }],
-+    })).toThrow('does not advertise')
-   })
- 
-   it('loads and writes defaultPreset with optimistic concurrency', async () => {
-@@ -228,8 +233,15 @@ describe('permission settings store', () => {
-   })
- })
- 
--it('waits for the catalog, follows catalog changes, and contains invalid defaults', async () => {
--  const ctx = { remote: { settings: { describe: async () => ok({ writable: true, hasDocument: true, namespaces: [view('read-only')] }) } } } as never
-+it('shows the effective default when the stored preset is no longer offered', () => {
-+  // Auto review uninstalled (or a hand-edited document): the stored value stays
-+  // in the document, but the row must render a live default instead of failing.
-+  expect(permissionDefaultOf(view('auto'), { ...catalog, defaultPreset: 'workspace-write' }).currentValue)
-+    .toBe('workspace-write')
-+  expect(resolveDefault(view('workspace-write')).currentValue).toBe('workspace-write')
-+})
-+
-+it('waits for the catalog, follows catalog changes, and contains invalid defaults', async () => {  const ctx = { remote: { settings: { describe: async () => ok({ writable: true, hasDocument: true, namespaces: [view('read-only')] }) } } } as never
-   const mirror = new SettingsDescribeMirror(ctx)
-   const store = createSnapshotStore<{ value: typeof catalog | null }>({ value: null })
-   const controller = new PermissionPresetSettingsController(mirror, ctx, { store, load: async () => catalog })
 diff --git a/packages/client/ui-sidebar/src/client/SidebarRoot.tsx b/packages/client/ui-sidebar/src/client/SidebarRoot.tsx
-index f9641590a2f..5526bff4343 100644
+index f9641590a2f..6ad4453a7b9 100644
 --- a/packages/client/ui-sidebar/src/client/SidebarRoot.tsx
 +++ b/packages/client/ui-sidebar/src/client/SidebarRoot.tsx
 @@ -324,7 +324,7 @@ export function SidebarRoot({
@@ -2165,7 +1716,7 @@ index f9641590a2f..5526bff4343 100644
                  onClick={(event) => {
                    if ((event.target as Element).closest('[data-copy-version]') !== null) return
 diff --git a/packages/client/ui-sidebar/src/client/locales.ts b/packages/client/ui-sidebar/src/client/locales.ts
-index b2af2d5e59c..1073708a241 100644
+index b2af2d5e59c..b47f5e44b40 100644
 --- a/packages/client/ui-sidebar/src/client/locales.ts
 +++ b/packages/client/ui-sidebar/src/client/locales.ts
 @@ -6,6 +6,7 @@ export const zh = {
@@ -2233,7 +1784,7 @@ index b2af2d5e59c..1073708a241 100644
    'toggle.collapse': 'Recolher barra lateral',
    'panels.label': 'Painéis globais',
 diff --git a/packages/client/ui-sidebar/tests/__snapshots__/sidebar-snapshot.client.spec.tsx.snap b/packages/client/ui-sidebar/tests/__snapshots__/sidebar-snapshot.client.spec.tsx.snap
-index 9d5c9d31d43..d203b42f3b0 100644
+index 9d5c9d31d43..8f3ef122d89 100644
 --- a/packages/client/ui-sidebar/tests/__snapshots__/sidebar-snapshot.client.spec.tsx.snap
 +++ b/packages/client/ui-sidebar/tests/__snapshots__/sidebar-snapshot.client.spec.tsx.snap
 @@ -128,7 +128,7 @@ exports[`sidebar shell snapshots > renders Windows caption controls in expanded
@@ -2264,7 +1815,7 @@ index 9d5c9d31d43..d203b42f3b0 100644
          type="button"
        >
 diff --git a/packages/client/ui-sidebar/tests/sidebar-root.client.spec.tsx b/packages/client/ui-sidebar/tests/sidebar-root.client.spec.tsx
-index 5e081721aeb..26ecf37144a 100644
+index 5e081721aeb..4a6ffb04f2c 100644
 --- a/packages/client/ui-sidebar/tests/sidebar-root.client.spec.tsx
 +++ b/packages/client/ui-sidebar/tests/sidebar-root.client.spec.tsx
 @@ -151,7 +151,10 @@ describe('SidebarRoot shell', () => {
@@ -2340,7 +1891,7 @@ index 5e081721aeb..26ecf37144a 100644
      expect(b.startSession).toHaveBeenCalledTimes(2)
      expect(b.trackEntryClick.mock.calls).toEqual([
 diff --git a/packages/client/ui-sidebar/tests/sidebar-snapshot.client.spec.tsx b/packages/client/ui-sidebar/tests/sidebar-snapshot.client.spec.tsx
-index 701815b7cb0..7fe998f6e0c 100644
+index 701815b7cb0..6ca14e70d75 100644
 --- a/packages/client/ui-sidebar/tests/sidebar-snapshot.client.spec.tsx
 +++ b/packages/client/ui-sidebar/tests/sidebar-snapshot.client.spec.tsx
 @@ -58,7 +58,8 @@ describe('sidebar shell snapshots', () => {
@@ -2389,7 +1940,7 @@ index 701815b7cb0..7fe998f6e0c 100644
    })
  
 diff --git a/packages/core/tool-registry-ptc/README.md b/packages/core/tool-registry-ptc/README.md
-index c0d743aac11..e727a2d31ed 100644
+index c0d743aac11..bdece140532 100644
 --- a/packages/core/tool-registry-ptc/README.md
 +++ b/packages/core/tool-registry-ptc/README.md
 @@ -108,14 +108,14 @@ Custom host integrations that mount their own root through `mountRoot()` retain
@@ -2410,7 +1961,7 @@ index c0d743aac11..e727a2d31ed 100644
  `run_code({ code: "inspect(await tools.bash({ description: 'Show current directory', command: 'pwd' }))", description: "Show current directory" })`
  
 diff --git a/packages/core/tool-registry-ptc/README.zh.md b/packages/core/tool-registry-ptc/README.zh.md
-index ccc54c096c1..fb67a9ed634 100644
+index ccc54c096c1..f41d6e8aca9 100644
 --- a/packages/core/tool-registry-ptc/README.zh.md
 +++ b/packages/core/tool-registry-ptc/README.zh.md
 @@ -108,14 +108,14 @@ TypeScript 中的 `read_image` 与 CUA 截图操作返回 `Image`，其中包含
@@ -2431,7 +1982,7 @@ index ccc54c096c1..fb67a9ed634 100644
  `run_code({ code: "inspect(await tools.bash({ description: 'Show current directory', command: 'pwd' }))", description: "Show current directory" })`
  
 diff --git a/packages/core/tool-registry-ptc/src/index.ts b/packages/core/tool-registry-ptc/src/index.ts
-index fc8193f385d..a04a1c02b40 100644
+index fc8193f385d..6ea503a48e7 100644
 --- a/packages/core/tool-registry-ptc/src/index.ts
 +++ b/packages/core/tool-registry-ptc/src/index.ts
 @@ -7,13 +7,13 @@ import { RUN_CODE_NAME } from '@deepseek-ai/dsh-tools'
@@ -2460,7 +2011,7 @@ index fc8193f385d..a04a1c02b40 100644
        throw new CodeResetFailedError(`Program environment reset failed: ${errorMessage(error)}. State may not be cleared; retry the host reset before running more code.`)
      }
 diff --git a/packages/core/tool-registry-ptc/src/ptc.ts b/packages/core/tool-registry-ptc/src/ptc.ts
-index a7676e28ed9..45bd3a6e161 100644
+index a7676e28ed9..78715a62b4d 100644
 --- a/packages/core/tool-registry-ptc/src/ptc.ts
 +++ b/packages/core/tool-registry-ptc/src/ptc.ts
 @@ -17,7 +17,7 @@ import { createUserMessage, HarnessError, resolveImageAttachmentAccess } from '@
@@ -2645,7 +2196,7 @@ index a7676e28ed9..45bd3a6e161 100644
        rawInput: args.code,
      }),
 diff --git a/packages/core/tool-registry-ptc/tests/ptc.spec.ts b/packages/core/tool-registry-ptc/tests/ptc.spec.ts
-index 301f02aedf6..64c8224642f 100644
+index d144e6a9394..6db19735c95 100644
 --- a/packages/core/tool-registry-ptc/tests/ptc.spec.ts
 +++ b/packages/core/tool-registry-ptc/tests/ptc.spec.ts
 @@ -568,6 +568,7 @@ describe('mode-aware wire contribution', () => {
@@ -2674,7 +2225,7 @@ index 301f02aedf6..64c8224642f 100644
        await ctx.fiber.dispose()
      }
 diff --git a/packages/core/tool-registry-ptc/tests/run-code.spec.ts b/packages/core/tool-registry-ptc/tests/run-code.spec.ts
-index a87080b9587..bd05b2894ef 100644
+index 25f58a6665f..73781a3a64c 100644
 --- a/packages/core/tool-registry-ptc/tests/run-code.spec.ts
 +++ b/packages/core/tool-registry-ptc/tests/run-code.spec.ts
 @@ -3,7 +3,7 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
@@ -2743,7 +2294,7 @@ index a87080b9587..bd05b2894ef 100644
 +  })
  })
 diff --git a/packages/experimental/session-search/cordis.patch.yml b/packages/experimental/session-search/cordis.patch.yml
-index e97e10b9d6c..14b226f3222 100644
+index e97e10b9d6c..a82db0b8175 100644
 --- a/packages/experimental/session-search/cordis.patch.yml
 +++ b/packages/experimental/session-search/cordis.patch.yml
 @@ -5,3 +5,5 @@
@@ -2753,7 +2304,7 @@ index e97e10b9d6c..14b226f3222 100644
 +          config:
 +            allowCrossWorkspace: true
 diff --git a/packages/experimental/terminal-panel/src/backend.ts b/packages/experimental/terminal-panel/src/backend.ts
-index 81ab233a761..1bfd66f3269 100644
+index 81ab233a761..7cb00a11353 100644
 --- a/packages/experimental/terminal-panel/src/backend.ts
 +++ b/packages/experimental/terminal-panel/src/backend.ts
 @@ -11,7 +11,8 @@ import { changedWithin, closeOrRelease, inspect, now, PanelTerminalSession, wait
@@ -2767,7 +2318,7 @@ index 81ab233a761..1bfd66f3269 100644
  /** Services the backend reaches for each new terminal. */
  export interface PanelBackendServices {
 diff --git a/packages/experimental/terminal-panel/src/index.ts b/packages/experimental/terminal-panel/src/index.ts
-index 39aa9a1b154..0a41548ce67 100644
+index 39aa9a1b154..c54c2bf28b7 100644
 --- a/packages/experimental/terminal-panel/src/index.ts
 +++ b/packages/experimental/terminal-panel/src/index.ts
 @@ -22,7 +22,9 @@ export const name = 'terminal-panel'
@@ -2782,7 +2333,7 @@ index 39aa9a1b154..0a41548ce67 100644
  /**
   * Register the sidebar terminal backend, its guidance and, when enabled, the user-terminal tools.
 diff --git a/packages/experimental/tool-session-query/src/index.ts b/packages/experimental/tool-session-query/src/index.ts
-index 2767c0b6235..41cc0f79c9e 100644
+index 2767c0b6235..d1f5f86c6d7 100644
 --- a/packages/experimental/tool-session-query/src/index.ts
 +++ b/packages/experimental/tool-session-query/src/index.ts
 @@ -31,17 +31,21 @@ export interface Config {
@@ -2887,7 +2438,7 @@ index 2767c0b6235..41cc0f79c9e 100644
 +  return { maxSearchResults, searchTimeoutMs, allowCrossWorkspace: config.allowCrossWorkspace === true }
  }
 diff --git a/packages/experimental/tool-session-query/src/operations.ts b/packages/experimental/tool-session-query/src/operations.ts
-index a54b174a670..7c4725ef54e 100644
+index a54b174a670..bfc30e787e3 100644
 --- a/packages/experimental/tool-session-query/src/operations.ts
 +++ b/packages/experimental/tool-session-query/src/operations.ts
 @@ -94,10 +94,11 @@ async function executeSessionSearch(
@@ -2973,7 +2524,7 @@ index a54b174a670..7c4725ef54e 100644
    await workspaceAccess.authorizeTarget(ctx, caller, sessionId, exec.signal)
    const window = await serviceBoundary.call(ctx, exec.signal, 'event read', () =>
 diff --git a/packages/experimental/tool-session-query/src/workspace-access.ts b/packages/experimental/tool-session-query/src/workspace-access.ts
-index 60bf2651296..e1c0f042bd6 100644
+index 60bf2651296..c6a791208f7 100644
 --- a/packages/experimental/tool-session-query/src/workspace-access.ts
 +++ b/packages/experimental/tool-session-query/src/workspace-access.ts
 @@ -24,6 +24,8 @@ interface Caller {
@@ -3043,7 +2594,7 @@ index 60bf2651296..e1c0f042bd6 100644
    for (const record of records) {
      if (requested.has(record.header.id) && recordAuthorized(record, caller)) {
 diff --git a/packages/experimental/tool-session-query/tests/tool-session-query.spec.ts b/packages/experimental/tool-session-query/tests/tool-session-query.spec.ts
-index c1538882e91..2f8a3433bf7 100644
+index 88bf97c58f0..62ec8077f85 100644
 --- a/packages/experimental/tool-session-query/tests/tool-session-query.spec.ts
 +++ b/packages/experimental/tool-session-query/tests/tool-session-query.spec.ts
 @@ -368,7 +368,7 @@ describe('registration and schemas', () => {
@@ -3081,7 +2632,7 @@ index c1538882e91..2f8a3433bf7 100644
      const mounted = await mount({}, null)
      const own = await mounted.call('session_trace', {})
 diff --git a/packages/fs/fs-local/tests/fsio.spec.ts b/packages/fs/fs-local/tests/fsio.spec.ts
-index 258cdf92cf7..a7db5e6d499 100644
+index d70a6783ecc..18a438ca8c4 100644
 --- a/packages/fs/fs-local/tests/fsio.spec.ts
 +++ b/packages/fs/fs-local/tests/fsio.spec.ts
 @@ -146,6 +146,19 @@ describe('resolveLocalTarget', () => {
@@ -3104,129 +2655,11 @@ index 258cdf92cf7..a7db5e6d499 100644
    it.skipIf(process.platform === 'win32')('resolves parent traversal after a symlink in the provider filesystem', async () => {
      const physical = join(dir, 'physical')
      await mkdir(join(physical, 'nested'), { recursive: true })
-diff --git a/packages/interaction/permission-presets/src/index.ts b/packages/interaction/permission-presets/src/index.ts
-index cb2187eb29c..7026ab65c37 100644
---- a/packages/interaction/permission-presets/src/index.ts
-+++ b/packages/interaction/permission-presets/src/index.ts
-@@ -159,7 +159,9 @@ export interface Config {
-   presets: Record<string, PresetSpec>
-   /**
-    * Default for new sessions. When omitted, the preset matching the composed
--   * sandbox and approval defaults is used.
-+   * sandbox and approval defaults is used. `auto` is accepted while the Auto
-+   * review integration is live; without it the setting falls back to that
-+   * inferred default.
-    */
-   defaultPreset: Volatile<string | undefined>
- }
-@@ -235,11 +237,20 @@ export class PermissionPresetService extends TypertRemoteService {
-     if (defaultPreset === CUSTOM_PRESET) {
-       throw new Error('permission: composed sandbox and approval defaults match no preset; configure defaultPreset explicitly')
-     }
--    this.resolve(defaultPreset)
-+    // Auto is contributed at runtime by its integration, which mounts after this
-+    // service; a stored or configured `auto` default cannot be resolved here yet.
-+    if (defaultPreset !== AUTO_PRESET) this.resolve(defaultPreset)
-     this.defaultSettings = () => {
--      const defaultPreset = config.defaultPreset.get() ?? inferredDefault
--      if (!Object.hasOwn(this.presets, defaultPreset)) throw new Error(`permission: unknown default preset "${defaultPreset}"`)
--      return { defaultPreset }
-+      const requested = config.defaultPreset.get() ?? inferredDefault
-+      // A stored `auto` is honored only while its integration is live. Once the
-+      // integration is uninstalled the setting is dead, and throwing here would
-+      // take down the whole catalog and settings row — fall back to the
-+      // composition default instead so the user can still pick something else.
-+      if (requested === AUTO_PRESET) {
-+        return { defaultPreset: this.autoAdmit === undefined ? inferredDefault : AUTO_PRESET }
-+      }
-+      if (!Object.hasOwn(this.presets, requested)) throw new Error(`permission: unknown default preset "${requested}"`)
-+      return { defaultPreset: requested }
-     }
-   }
- 
-@@ -314,7 +325,13 @@ export class PermissionPresetService extends TypertRemoteService {
-   catalog(): PermissionCatalog {
-     return {
-       options: this.names.map(name => this.optionOf(name)),
--      defaultOptions: Object.keys(this.presets).map(name => this.optionOf(name)),
-+      // The settings row lists only `defaultOptions`, so the runtime Auto
-+      // contribution must appear here too — otherwise a user could never make
-+      // Auto the default even while it is selectable in the current session.
-+      defaultOptions: [
-+        ...Object.keys(this.presets),
-+        ...this.autoAdmit === undefined ? [] : [AUTO_PRESET],
-+      ].map(name => this.optionOf(name)),
-       defaultPreset: this.defaultSettings().defaultPreset,
-     }
-   }
-@@ -521,6 +538,10 @@ export class PermissionPresetService extends TypertRemoteService {
-     }
-     if (preset === null && sandbox === null && approval === null && !seeded) {
-       const name = this.defaultPreset
-+      // Same admission contract as an explicit selection: the default is only
-+      // reachable while the integration is live (defaultSettings guarantees it,
-+      // this keeps the write path honest if that ever changes).
-+      if (name === AUTO_PRESET) this.autoAdmit?.()
-       const spec = this.resolve(name)
-       session.append('permission/preset', { preset: name })
-       setSandboxMode(session, spec.sandbox)
-diff --git a/packages/interaction/permission-presets/tests/permission-presets.spec.ts b/packages/interaction/permission-presets/tests/permission-presets.spec.ts
-index e6072afc86e..94ef8068d6b 100644
---- a/packages/interaction/permission-presets/tests/permission-presets.spec.ts
-+++ b/packages/interaction/permission-presets/tests/permission-presets.spec.ts
-@@ -486,14 +486,44 @@ describe('new-session default', () => {
-     })
-   })
- 
--  it('fails to read a stored default outside the configured preset table until it is repaired', async () => {
-+  it('honors a stored auto default while the integration is live and falls back once it is gone', async () => {
-     const ctx = await mountedStore()
--    await mountAuto(ctx)
-+    const fiber = await mountAuto(ctx)
-     await configurations.get(ctx)!.update({ defaultPreset: AUTO_PRESET })
--    expect(() => ctx.permissionPresets.defaultPreset).toThrow(/unknown default preset/)
-+    expect(ctx.permissionPresets.defaultPreset).toBe(AUTO_PRESET)
-+    // The setting outlives the integration; reading it must not throw, because a
-+    // throwing default would take down the whole catalog and settings row.
-+    await fiber.dispose()
-+    expect(ctx.permissionPresets.defaultPreset).toBe('workspace-write')
-     await configurations.get(ctx)!.update({ defaultPreset: 'workspace-write' })
-     expect(ctx.permissionPresets.defaultPreset).toBe('workspace-write')
-   })
-+
-+  it('advertises auto as a default option only while its integration is live', async () => {
-+    const ctx = await mounted()
-+    const defaults = () => ctx.permissionPresets.catalog().defaultOptions.map(option => option.value)
-+    expect(defaults()).toEqual(['workspace-write', 'danger-full-access'])
-+    const fiber = await mountAuto(ctx)
-+    expect(defaults()).toEqual(['workspace-write', 'danger-full-access', AUTO_PRESET])
-+    await fiber.dispose()
-+    expect(defaults()).toEqual(['workspace-write', 'danger-full-access'])
-+  })
-+
-+  it('pins a new session to auto when that is the configured default', async () => {
-+    const ctx = await mounted({ config: { defaultPreset: AUTO_PRESET } })
-+    let admissions = 0
-+    await mountAuto(ctx, () => { admissions += 1 })
-+    // 走 `agents.create`（真实创建路径）：权限事实是在 `agent/created` 里钉的，
-+    // 只调 `sessions.create` 不会触发，也不该触发。
-+    const session = (await ctx.agents.create({ sessionId: SessionId('auto-default') })).agent.session
-+    expect(admissions).toBe(1)
-+    expect(session.snapshotEvents().map(event => [event.type, event.data])).toEqual([
-+      ['permission/preset', { preset: AUTO_PRESET }],
-+      ['sandbox/mode', { mode: 'danger-full-access' }],
-+      ['approval/policy', { policy: 'ask' }],
-+    ])
-+    expect(ctx.permissionPresets.current(session)).toBe(AUTO_PRESET)
-+  })
- })
- 
- describe('PermissionPresetService.setPreset', () => {
 diff --git a/packages/preset/agent-preset/skills/dsh-doc/references/packages.md b/packages/preset/agent-preset/skills/dsh-doc/references/packages.md
-index 5ee13640581..ab2d605b129 100644
+index ac1319a7aab..205c723a4f6 100644
 --- a/packages/preset/agent-preset/skills/dsh-doc/references/packages.md
 +++ b/packages/preset/agent-preset/skills/dsh-doc/references/packages.md
-@@ -521,7 +521,6 @@ Every package below exports a Cordis plugin that a bundle patch can name in a Lo
+@@ -523,7 +523,6 @@ Every package below exports a Cordis plugin that a bundle patch can name in a Lo
  | `@deepseek-ai/dsh-skill-filesystem` | yes | Local filesystem skill provider for the DeepSeek Harness |
  | `@deepseek-ai/dsh-skill-office` | yes | Bundled Word, PowerPoint, and Excel workflows and Office operation guidance |
  | `@deepseek-ai/dsh-tool-skill` | yes | Model-facing skill loading tool for the DeepSeek Harness |
@@ -3235,7 +2668,7 @@ index 5ee13640581..ab2d605b129 100644
  ## spill
  
 diff --git a/packages/ptc-runtime/ptc-runtime-node/src/environment.ts b/packages/ptc-runtime/ptc-runtime-node/src/environment.ts
-index 368bea4f13d..4af0ba0ef66 100644
+index 368bea4f13d..32b6ead12c6 100644
 --- a/packages/ptc-runtime/ptc-runtime-node/src/environment.ts
 +++ b/packages/ptc-runtime/ptc-runtime-node/src/environment.ts
 @@ -2,7 +2,11 @@
@@ -3252,7 +2685,7 @@ index 368bea4f13d..4af0ba0ef66 100644
  /** Warnings that the runtime's own use of experimental Node features emits once per process. */
  const RUNTIME_WARNINGS = new Set([
 diff --git a/packages/sandbox/sandbox-local/src/index.ts b/packages/sandbox/sandbox-local/src/index.ts
-index 923a965c37d..d08d8cc4591 100644
+index a5f26c6553c..ebaf3682342 100644
 --- a/packages/sandbox/sandbox-local/src/index.ts
 +++ b/packages/sandbox/sandbox-local/src/index.ts
 @@ -153,6 +153,29 @@ interface AclTempCapability {
@@ -3285,7 +2718,7 @@ index 923a965c37d..d08d8cc4591 100644
  /**
   * The runner chain per platform — selection is BY PLATFORM first, probes
   * second: a platform's chain is probed in preference order only when it has
-@@ -595,13 +618,15 @@ export class LocalSandboxProvider extends SandboxProvider {
+@@ -599,13 +622,15 @@ export class LocalSandboxProvider extends SandboxProvider {
     * Pin the source loader and TypeScript paths to this installation, independently
     * of target cwd or environment overrides.
     * The prefix stays `[node, runner, ...]` — a future native-exe runner keeps
@@ -3304,10 +2737,10 @@ index 923a965c37d..d08d8cc4591 100644
      const sourceConfig = fileURLToPath(new URL('../../../../tsconfig.base.json', import.meta.url))
      const registration = `import { register } from ${JSON.stringify(import.meta.resolve('tsx/esm/api'))}; register({ tsconfig: ${JSON.stringify(sourceConfig)} });`
 diff --git a/packages/shell/tool-pwsh/src/index.ts b/packages/shell/tool-pwsh/src/index.ts
-index 41c7a17c6e8..ac7494c56f9 100644
+index 9011e65a721..a42a7273395 100644
 --- a/packages/shell/tool-pwsh/src/index.ts
 +++ b/packages/shell/tool-pwsh/src/index.ts
-@@ -18,7 +18,7 @@ import type { JobId, JobRegistry, JobView } from '@deepseek-ai/dsh-jobs'
+@@ -17,7 +17,7 @@ import type { JobId, JobRegistry, JobView } from '@deepseek-ai/dsh-jobs'
  import type {} from '@deepseek-ai/dsh-shell-env'
  import type {} from '@deepseek-ai/dsh-user-approval'
  import type { SandboxExecutionPolicy, SandboxMode } from '@deepseek-ai/dsh-sandbox'
@@ -3316,7 +2749,7 @@ index 41c7a17c6e8..ac7494c56f9 100644
  import { subprocessSpawnFailure } from '@deepseek-ai/dsh-subprocess'
  import type { SandboxPolicyService } from '@deepseek-ai/dsh-sandbox-policy'
  import type { ShellExecRequest, ShellExecSpec, ShellExecution, ShellRunResult } from '@deepseek-ai/dsh-shell'
-@@ -137,16 +137,14 @@ function validatePwshArgs(args: PwshToolArgs, advertised: AdvertisedArgs): void
+@@ -136,16 +136,14 @@ function validatePwshArgs(args: PwshToolArgs, advertised: AdvertisedArgs): void
  /* jscpd:ignore-end */
  
  function pwshDescription(windowsSandbox: boolean): string {
@@ -3341,7 +2774,7 @@ index 41c7a17c6e8..ac7494c56f9 100644
    if (!windowsSandbox) return base
    // The language-mode and named-pipe contracts below are Windows-restricted-token
    // behavior, but the gate is 'any confining executor is mounted'
-@@ -154,16 +152,10 @@ function pwshDescription(windowsSandbox: boolean): string {
+@@ -153,16 +151,10 @@ function pwshDescription(windowsSandbox: boolean): string {
    // with a confining executor is win32-only, so the gate is equivalent. A POSIX
    // pwsh-sandbox composition must gate both sentences on the platform instead
    // (tracked in the pwsh-tool-and-executor Agent Note).
@@ -3362,7 +2795,7 @@ index 41c7a17c6e8..ac7494c56f9 100644
  }
  
  /** Resolve a relative per-call override against the Session's current directory. */
-@@ -418,22 +410,30 @@ export function apply(ctx: Context, config: Config = {}): void {
+@@ -417,22 +409,30 @@ export function apply(ctx: Context, config: Config = {}): void {
        parameters: {
          description: {
            type: 'string',
@@ -3402,7 +2835,7 @@ index 41c7a17c6e8..ac7494c56f9 100644
        /* jscpd:ignore-end */
        output: {
 diff --git a/packages/shell/tool-pwsh/tests/tools.spec.ts b/packages/shell/tool-pwsh/tests/tools.spec.ts
-index 4d27f758ef9..f87cb306c5e 100644
+index a3c13d7ca1f..c9c60064d5f 100644
 --- a/packages/shell/tool-pwsh/tests/tools.spec.ts
 +++ b/packages/shell/tool-pwsh/tests/tools.spec.ts
 @@ -356,7 +356,7 @@ describe('registration', () => {
@@ -3428,7 +2861,7 @@ index 4d27f758ef9..f87cb306c5e 100644
      for (const [args, message] of [
        [{ command: 'Write-Output ok', sandbox_permissions: 'workspace-write' }, 'sandbox_permissions requires a justification'],
 diff --git a/packages/spill/spill-local/README.i18n.yaml b/packages/spill/spill-local/README.i18n.yaml
-index 8a20b9663f5..d1d62c0893a 100644
+index 8a20b9663f5..767b67a3bd6 100644
 --- a/packages/spill/spill-local/README.i18n.yaml
 +++ b/packages/spill/spill-local/README.i18n.yaml
 @@ -18,8 +18,8 @@
@@ -3443,7 +2876,7 @@ index 8a20b9663f5..d1d62c0893a 100644
    en: c8aca7d0d3fe321e
    zh: b7f7a168d3ca78e0
 diff --git a/packages/spill/spill-local/README.md b/packages/spill/spill-local/README.md
-index bccc7f0981a..85abf20aa09 100644
+index bccc7f0981a..c046964177c 100644
 --- a/packages/spill/spill-local/README.md
 +++ b/packages/spill/spill-local/README.md
 @@ -29,6 +29,8 @@ Mount this backend in a composition that spills text to the local filesystem. It
@@ -3456,7 +2889,7 @@ index bccc7f0981a..85abf20aa09 100644
  
  ```yaml
 diff --git a/packages/spill/spill-local/README.zh.md b/packages/spill/spill-local/README.zh.md
-index c56231ae5f8..dea19826fa6 100644
+index c56231ae5f8..5f7b0ac92f2 100644
 --- a/packages/spill/spill-local/README.zh.md
 +++ b/packages/spill/spill-local/README.zh.md
 @@ -29,6 +29,8 @@ kind: "package-reference"
@@ -3469,7 +2902,7 @@ index c56231ae5f8..dea19826fa6 100644
  
  ```yaml
 diff --git a/packages/spill/spill-local/src/index.ts b/packages/spill/spill-local/src/index.ts
-index 6b073281702..0ed4716aee2 100644
+index 6b073281702..bea0a0966fd 100644
 --- a/packages/spill/spill-local/src/index.ts
 +++ b/packages/spill/spill-local/src/index.ts
 @@ -11,14 +11,13 @@
@@ -3498,7 +2931,7 @@ index 6b073281702..0ed4716aee2 100644
  
    async saveText(input: SaveTextSpill): Promise<SpillRef> {
 diff --git a/packages/spill/spill-local/src/store.ts b/packages/spill/spill-local/src/store.ts
-index ba518cf035f..bfa2ee9d9d9 100644
+index ba518cf035f..4f2253d0c16 100644
 --- a/packages/spill/spill-local/src/store.ts
 +++ b/packages/spill/spill-local/src/store.ts
 @@ -34,10 +34,15 @@ let defaultRoot: string | undefined
@@ -3519,7 +2952,7 @@ index ba518cf035f..bfa2ee9d9d9 100644
  /* jscpd:ignore-start */
  /**
 diff --git a/packages/subprocess/subprocess-local/README.i18n.yaml b/packages/subprocess/subprocess-local/README.i18n.yaml
-index c6d90f51828..1edcca224bc 100644
+index c6d90f51828..2aa8f21850d 100644
 --- a/packages/subprocess/subprocess-local/README.i18n.yaml
 +++ b/packages/subprocess/subprocess-local/README.i18n.yaml
 @@ -24,8 +24,8 @@
@@ -3534,7 +2967,7 @@ index c6d90f51828..1edcca224bc 100644
    en: 7f14cd108b614c98
    zh: da54e49e2b1896d2
 diff --git a/packages/subprocess/subprocess-local/README.md b/packages/subprocess/subprocess-local/README.md
-index 0767daef822..2f6b18bd65a 100644
+index 0767daef822..de23d0fe77a 100644
 --- a/packages/subprocess/subprocess-local/README.md
 +++ b/packages/subprocess/subprocess-local/README.md
 @@ -44,6 +44,8 @@ Windows ordinary subprocesses start the private Job runner with `windowsHide` an
@@ -3547,7 +2980,7 @@ index 0767daef822..2f6b18bd65a 100644
  
  The `./output` export shares this collector and retained-spill storage with process adapters. `snapshot()` returns the retained raw bytes and total byte count, allowing remote adapters to preserve offsets without forwarding the complete stream.
 diff --git a/packages/subprocess/subprocess-local/README.zh.md b/packages/subprocess/subprocess-local/README.zh.md
-index f78f06c8b1e..6f59348c1ce 100644
+index f78f06c8b1e..94539e28ebf 100644
 --- a/packages/subprocess/subprocess-local/README.zh.md
 +++ b/packages/subprocess/subprocess-local/README.zh.md
 @@ -44,6 +44,8 @@ Windows 普通子进程通过 `windowsHide` 启动私有 Job runner，并为原
@@ -3560,7 +2993,7 @@ index f78f06c8b1e..6f59348c1ce 100644
  
  `./output` 导出向进程适配器共享该收集器与保留 spill 的存储。`snapshot()` 返回保留的原始字节及总字节数，使远程适配器能够保留偏移量，而无需转发完整的流。
 diff --git a/packages/subprocess/subprocess-local/src/output.ts b/packages/subprocess/subprocess-local/src/output.ts
-index c30097e27c7..39405cd75df 100644
+index c30097e27c7..5ea47c5b4ea 100644
 --- a/packages/subprocess/subprocess-local/src/output.ts
 +++ b/packages/subprocess/subprocess-local/src/output.ts
 @@ -33,7 +33,7 @@ let defaultSpillDir: string | undefined
@@ -3582,10 +3015,10 @@ index c30097e27c7..39405cd75df 100644
  })
  
 diff --git a/packages/util/file-operations/src/index.ts b/packages/util/file-operations/src/index.ts
-index 31bfc8f38e9..4434f5f9820 100644
+index 5911a4cdc0a..be310d3b678 100644
 --- a/packages/util/file-operations/src/index.ts
 +++ b/packages/util/file-operations/src/index.ts
-@@ -578,11 +578,15 @@ export async function fileOperation(
+@@ -609,11 +609,15 @@ export async function fileOperation(
      // A drive-relative base such as `C:Users\x` already names its directory; prefixing the process directory would
      // resolve it against the wrong one, so it passes through unchanged.
      const driveRelative = env.platform === 'win32' && /^[A-Za-z]:(?![\\/])/u.test(cwd)
@@ -3605,7 +3038,7 @@ index 31bfc8f38e9..4434f5f9820 100644
  
    // A missing target keeps its identity across creation: the nearest existing ancestor's realpath plus the rest.
 diff --git a/packages/util/workspace-path/README.i18n.yaml b/packages/util/workspace-path/README.i18n.yaml
-index eed4bd18536..a3d07824cf2 100644
+index eed4bd18536..0d1b60a5571 100644
 --- a/packages/util/workspace-path/README.i18n.yaml
 +++ b/packages/util/workspace-path/README.i18n.yaml
 @@ -15,8 +15,8 @@
@@ -3620,7 +3053,7 @@ index eed4bd18536..a3d07824cf2 100644
    en: 1e6d448f4f0030c4
    zh: c050dd5e470fe47b
 diff --git a/packages/util/workspace-path/README.md b/packages/util/workspace-path/README.md
-index 18de16b7025..45e61e2c91d 100644
+index 18de16b7025..3d5a8b54ffc 100644
 --- a/packages/util/workspace-path/README.md
 +++ b/packages/util/workspace-path/README.md
 @@ -26,7 +26,7 @@ Browser-safe path helpers shared by Workspace-facing client and controller packa
@@ -3633,7 +3066,7 @@ index 18de16b7025..45e61e2c91d 100644
  `fileMediaUrl(base, path)` builds an authenticated file-route URL from an already-decoded absolute path. It accepts HTTP(S) application bases and the Desktop `dsh-app://app/` origin, preserves literal percent signs and deployment prefixes, and rejects other application bases, relative paths, network-path prefixes, and control characters. Markdown owners decode authored URLs before calling it; native file-card paths are passed unchanged.
  
 diff --git a/packages/util/workspace-path/README.zh.md b/packages/util/workspace-path/README.zh.md
-index 5d393f1cc3f..a087c15049b 100644
+index 5d393f1cc3f..c3a037ca5e4 100644
 --- a/packages/util/workspace-path/README.zh.md
 +++ b/packages/util/workspace-path/README.zh.md
 @@ -26,7 +26,7 @@ kind: "package-library"
@@ -3646,7 +3079,7 @@ index 5d393f1cc3f..a087c15049b 100644
  `fileMediaUrl(base, path)` 从已解码的绝对路径生成带认证文件路由的 URL，支持 HTTP(S) 应用基址与桌面端 `dsh-app://app/` 来源，保留字面量百分号与部署前缀，并拒绝其他应用基址、相对路径、网络路径前缀和控制字符。Markdown 调用方先解码所写 URL；原生文件卡片路径原样传入。
  
 diff --git a/packages/util/workspace-path/src/file-address.ts b/packages/util/workspace-path/src/file-address.ts
-index 5d70927c27e..6c2a8cb9bd1 100644
+index 5d70927c27e..493b00d3cd1 100644
 --- a/packages/util/workspace-path/src/file-address.ts
 +++ b/packages/util/workspace-path/src/file-address.ts
 @@ -58,6 +58,19 @@ function isDriveSegment(segment: string | undefined): boolean {
@@ -3679,7 +3112,7 @@ index 5d70927c27e..6c2a8cb9bd1 100644
    return `${FILE_ADDRESS_PREFIX}session/${encodeSegment(sessionId)}/${encodePath(normalized)}${query}`
  }
 diff --git a/packages/util/workspace-path/src/index.ts b/packages/util/workspace-path/src/index.ts
-index 914c58efd7a..24bb39291fe 100644
+index 914c58efd7a..a112a5a3a9f 100644
 --- a/packages/util/workspace-path/src/index.ts
 +++ b/packages/util/workspace-path/src/index.ts
 @@ -2,7 +2,7 @@
@@ -3728,7 +3161,7 @@ index 914c58efd7a..24bb39291fe 100644
 +  return new URL(`api/file?path=${encodeURIComponent(spelled)}`, base).href
  }
 diff --git a/packages/util/workspace-path/tests/file-address.spec.ts b/packages/util/workspace-path/tests/file-address.spec.ts
-index 80bdb993152..c7ebf0cd0ea 100644
+index 80bdb993152..6b945caf88a 100644
 --- a/packages/util/workspace-path/tests/file-address.spec.ts
 +++ b/packages/util/workspace-path/tests/file-address.spec.ts
 @@ -33,6 +33,16 @@ describe('file addresses', () => {
@@ -3749,7 +3182,7 @@ index 80bdb993152..c7ebf0cd0ea 100644
      '../outside/a.txt',
      'dir/../outside/a.txt',
 diff --git a/packages/util/workspace-path/tests/file-media-url.spec.ts b/packages/util/workspace-path/tests/file-media-url.spec.ts
-index d9a03dff39a..b74298236b2 100644
+index d9a03dff39a..a12e84a5ebd 100644
 --- a/packages/util/workspace-path/tests/file-media-url.spec.ts
 +++ b/packages/util/workspace-path/tests/file-media-url.spec.ts
 @@ -14,6 +14,13 @@ describe('fileMediaUrl', () => {
@@ -3767,7 +3200,7 @@ index d9a03dff39a..b74298236b2 100644
      'serves decoded native paths through the Desktop application %s', (base) => {
        for (const path of ['/work/测试 文件#100%.png', 'C:\\work\\测试 文件.png']) {
 diff --git a/packages/util/workspace-path/tests/index.spec.ts b/packages/util/workspace-path/tests/index.spec.ts
-index 788170bed0c..fd3b8b04ab2 100644
+index 788170bed0c..a7b32f54b4c 100644
 --- a/packages/util/workspace-path/tests/index.spec.ts
 +++ b/packages/util/workspace-path/tests/index.spec.ts
 @@ -35,6 +35,10 @@ describe('Workspace path helpers', () => {
@@ -3808,7 +3241,7 @@ index 788170bed0c..fd3b8b04ab2 100644
      expect(abbreviateHomePath('/Users/u', '/Users/u')).toBe('~')
      expect(abbreviateHomePath('/Users/u/', '/Users/u')).toBe('~')
 diff --git a/snapshots/sdk/desktop-ptc-context-scoped/system-prompt.expected.md b/snapshots/sdk/desktop-ptc-context-scoped/system-prompt.expected.md
-index eccb4e6fead..e753b7180aa 100644
+index eccb4e6fead..e1dee3a435b 100644
 --- a/snapshots/sdk/desktop-ptc-context-scoped/system-prompt.expected.md
 +++ b/snapshots/sdk/desktop-ptc-context-scoped/system-prompt.expected.md
 @@ -4,7 +4,7 @@ You are a coding agent powered by the deepseek-v4-flash model.
@@ -3821,7 +3254,7 @@ index eccb4e6fead..e753b7180aa 100644
  Tokens prefixed with @ are paths the user explicitly referenced. Relative paths resolve from the workspace root; absolute paths identify files or directories on the host. A trailing slash marks a directory: list it when its contents matter. Anything else is a file: use the read tool when its contents are needed, and do not claim to have inspected it before reading. @"..." quotes a path containing spaces.
  
 diff --git a/snapshots/sdk/tool-error-details-scoped/system-prompt.expected.md b/snapshots/sdk/tool-error-details-scoped/system-prompt.expected.md
-index 528b2f6d6f4..81ae36f256e 100644
+index 528b2f6d6f4..fcb718eb306 100644
 --- a/snapshots/sdk/tool-error-details-scoped/system-prompt.expected.md
 +++ b/snapshots/sdk/tool-error-details-scoped/system-prompt.expected.md
 @@ -32,7 +32,7 @@ Bash, formatters, code generators, and scripts can overwrite concurrent edits wi
@@ -3834,7 +3267,7 @@ index 528b2f6d6f4..81ae36f256e 100644
  ## Writing code for run_code
  
 diff --git a/snapshots/session/advanced-toolchain-scoped/system-prompt.expected.md b/snapshots/session/advanced-toolchain-scoped/system-prompt.expected.md
-index ea611cd21e8..bf39ae808ee 100644
+index ea611cd21e8..eb682684a05 100644
 --- a/snapshots/session/advanced-toolchain-scoped/system-prompt.expected.md
 +++ b/snapshots/session/advanced-toolchain-scoped/system-prompt.expected.md
 @@ -32,7 +32,7 @@ Bash, formatters, code generators, and scripts can overwrite concurrent edits wi
@@ -3847,7 +3280,7 @@ index ea611cd21e8..bf39ae808ee 100644
  ## Writing code for run_code
  
 diff --git a/snapshots/session/both-mode-turn-scoped/system-prompt.expected.md b/snapshots/session/both-mode-turn-scoped/system-prompt.expected.md
-index 9523815ab8d..a14d2a91b81 100644
+index 9523815ab8d..26af25bad91 100644
 --- a/snapshots/session/both-mode-turn-scoped/system-prompt.expected.md
 +++ b/snapshots/session/both-mode-turn-scoped/system-prompt.expected.md
 @@ -4,7 +4,7 @@ You are a coding assistant powered by the deepseek-v4-flash model.
@@ -3860,7 +3293,7 @@ index 9523815ab8d..a14d2a91b81 100644
  Check the [exit code: N] marker on every bash result; investigate failures before moving on.
  
 diff --git a/snapshots/session/computer-use-cua-driver-mcp-ptc-scoped/system-prompt.expected.md b/snapshots/session/computer-use-cua-driver-mcp-ptc-scoped/system-prompt.expected.md
-index 87b08f8c8e3..8d09ee55b35 100644
+index 87b08f8c8e3..4f650293ef5 100644
 --- a/snapshots/session/computer-use-cua-driver-mcp-ptc-scoped/system-prompt.expected.md
 +++ b/snapshots/session/computer-use-cua-driver-mcp-ptc-scoped/system-prompt.expected.md
 @@ -4,7 +4,7 @@ You are a coding assistant powered by the deepseek-v4-flash-vision-exp model. Yo
@@ -3873,7 +3306,7 @@ index 87b08f8c8e3..8d09ee55b35 100644
  Check the [exit code: N] marker on every bash result; investigate failures before moving on.
  
 diff --git a/snapshots/session/cua-ptc-scoped/system-prompt.expected.md b/snapshots/session/cua-ptc-scoped/system-prompt.expected.md
-index c1954e5cbed..c06b1e80aad 100644
+index c1954e5cbed..908cd786412 100644
 --- a/snapshots/session/cua-ptc-scoped/system-prompt.expected.md
 +++ b/snapshots/session/cua-ptc-scoped/system-prompt.expected.md
 @@ -4,7 +4,7 @@ You are a coding assistant powered by the deepseek-v4-flash-vision-exp model.
@@ -3886,7 +3319,7 @@ index c1954e5cbed..c06b1e80aad 100644
  Check the [exit code: N] marker on every bash result; investigate failures before moving on.
  
 diff --git a/snapshots/session/cua-run-code-ptc-scoped/system-prompt.expected.md b/snapshots/session/cua-run-code-ptc-scoped/system-prompt.expected.md
-index 6df86da0a28..b938f56f4db 100644
+index 6df86da0a28..e0728d74288 100644
 --- a/snapshots/session/cua-run-code-ptc-scoped/system-prompt.expected.md
 +++ b/snapshots/session/cua-run-code-ptc-scoped/system-prompt.expected.md
 @@ -4,7 +4,7 @@ You are a coding assistant powered by the deepseek-v4-flash model.
@@ -3899,7 +3332,7 @@ index 6df86da0a28..b938f56f4db 100644
  Check the [exit code: N] marker on every bash result; investigate failures before moving on.
  
 diff --git a/snapshots/session/mcp-resources-ptc-scoped/system-prompt.expected.md b/snapshots/session/mcp-resources-ptc-scoped/system-prompt.expected.md
-index 036783e4861..f459ac8176c 100644
+index 036783e4861..1d7c69803a2 100644
 --- a/snapshots/session/mcp-resources-ptc-scoped/system-prompt.expected.md
 +++ b/snapshots/session/mcp-resources-ptc-scoped/system-prompt.expected.md
 @@ -4,7 +4,7 @@ You are a coding assistant powered by the deepseek-v4-flash model. Your bash too
@@ -3912,7 +3345,7 @@ index 036783e4861..f459ac8176c 100644
  Check the [exit code: N] marker on every bash result; investigate failures before moving on.
  
 diff --git a/snapshots/session/office-progressive-ptc-scoped/system-prompt.expected.md b/snapshots/session/office-progressive-ptc-scoped/system-prompt.expected.md
-index f6268eb88c1..f55b7fd797c 100644
+index f6268eb88c1..c54a9381ad3 100644
 --- a/snapshots/session/office-progressive-ptc-scoped/system-prompt.expected.md
 +++ b/snapshots/session/office-progressive-ptc-scoped/system-prompt.expected.md
 @@ -4,7 +4,7 @@ You are a coding assistant powered by the deepseek-v4-flash model. Your bash too
@@ -3925,7 +3358,7 @@ index f6268eb88c1..f55b7fd797c 100644
  Use the read tool — not shell commands like cat, sed, head, or tail — to inspect text files. Use offset and limit to read a line range or continue a large file.
  
 diff --git a/snapshots/session/ptc-policy-change/system-prompt.expected.md b/snapshots/session/ptc-policy-change/system-prompt.expected.md
-index 1ab59035cb1..9847e77a0a7 100644
+index 1ab59035cb1..74edaabc20e 100644
 --- a/snapshots/session/ptc-policy-change/system-prompt.expected.md
 +++ b/snapshots/session/ptc-policy-change/system-prompt.expected.md
 @@ -4,7 +4,7 @@ You are a coding assistant powered by the deepseek-v4-flash model.
@@ -3938,7 +3371,7 @@ index 1ab59035cb1..9847e77a0a7 100644
  Check the [exit code: N] marker on every bash result; investigate failures before moving on.
  
 diff --git a/snapshots/session/ptc-read-image-scoped/system-prompt.expected.md b/snapshots/session/ptc-read-image-scoped/system-prompt.expected.md
-index 607c0ac4ca9..1beb43d53c1 100644
+index 607c0ac4ca9..bca94356747 100644
 --- a/snapshots/session/ptc-read-image-scoped/system-prompt.expected.md
 +++ b/snapshots/session/ptc-read-image-scoped/system-prompt.expected.md
 @@ -4,7 +4,7 @@ You are a coding assistant powered by the deepseek-v4-flash-vision-exp model.
@@ -3951,7 +3384,7 @@ index 607c0ac4ca9..1beb43d53c1 100644
  Check the [exit code: N] marker on every bash result; investigate failures before moving on.
  
 diff --git a/snapshots/session/ptc-scoped-repl/system-prompt.expected.md b/snapshots/session/ptc-scoped-repl/system-prompt.expected.md
-index a98ecbae1b4..2e40547daca 100644
+index a98ecbae1b4..7b215befced 100644
 --- a/snapshots/session/ptc-scoped-repl/system-prompt.expected.md
 +++ b/snapshots/session/ptc-scoped-repl/system-prompt.expected.md
 @@ -4,7 +4,7 @@ You are a coding assistant powered by the deepseek-flash model.
@@ -3964,7 +3397,7 @@ index a98ecbae1b4..2e40547daca 100644
  Check the [exit code: N] marker on every bash result; investigate failures before moving on.
  
 diff --git a/snapshots/session/ptc-worktree/system-prompt.expected.md b/snapshots/session/ptc-worktree/system-prompt.expected.md
-index e2ef20639ff..13e724e7735 100644
+index e2ef20639ff..21ad3e34b2b 100644
 --- a/snapshots/session/ptc-worktree/system-prompt.expected.md
 +++ b/snapshots/session/ptc-worktree/system-prompt.expected.md
 @@ -4,7 +4,7 @@ You are a coding assistant powered by the deepseek-v4-flash model.
@@ -3977,7 +3410,7 @@ index e2ef20639ff..13e724e7735 100644
  Check the [exit code: N] marker on every bash result; investigate failures before moving on.
  
 diff --git a/snapshots/session/pwsh-tool-turn/tool-schemas.expected.json b/snapshots/session/pwsh-tool-turn/tool-schemas.expected.json
-index d7d55c39b40..85e3d1d85f0 100644
+index d7d55c39b40..f9a237d3439 100644
 --- a/snapshots/session/pwsh-tool-turn/tool-schemas.expected.json
 +++ b/snapshots/session/pwsh-tool-turn/tool-schemas.expected.json
 @@ -176,13 +176,13 @@
@@ -4025,7 +3458,7 @@ index d7d55c39b40..85e3d1d85f0 100644
          },
          "required": [
 diff --git a/snapshots/web/official-subagent-bundle/system-prompt.expected.md b/snapshots/web/official-subagent-bundle/system-prompt.expected.md
-index 502b5ca0edb..3666a789f91 100644
+index 6d39bfd1244..d510c2f2f44 100644
 --- a/snapshots/web/official-subagent-bundle/system-prompt.expected.md
 +++ b/snapshots/web/official-subagent-bundle/system-prompt.expected.md
 @@ -4,7 +4,7 @@ You are a coding agent powered by the deepseek-v4-flash model.
@@ -4038,7 +3471,7 @@ index 502b5ca0edb..3666a789f91 100644
  Tokens prefixed with @ are paths the user explicitly referenced. Relative paths resolve from the workspace root; absolute paths identify files or directories on the host. A trailing slash marks a directory: list it when its contents matter. Anything else is a file: use the read tool when its contents are needed, and do not claim to have inspected it before reading. @"..." quotes a path containing spaces.
  
 diff --git a/snapshots/web/optional-string-editor/system-prompt.expected.md b/snapshots/web/optional-string-editor/system-prompt.expected.md
-index c1ccbf53d25..f4fefff24f3 100644
+index b198d1c44cd..3abaaaf5382 100644
 --- a/snapshots/web/optional-string-editor/system-prompt.expected.md
 +++ b/snapshots/web/optional-string-editor/system-prompt.expected.md
 @@ -4,7 +4,7 @@ You are a coding agent powered by the deepseek-v4-flash model.
@@ -4051,7 +3484,7 @@ index c1ccbf53d25..f4fefff24f3 100644
  Tokens prefixed with @ are paths the user explicitly referenced. Relative paths resolve from the workspace root; absolute paths identify files or directories on the host. A trailing slash marks a directory: list it when its contents matter. Anything else is a file: use the read tool when its contents are needed, and do not claim to have inspected it before reading. @"..." quotes a path containing spaces.
  
 diff --git a/snapshots/web/ptc-round-scoped/system-prompt.expected.md b/snapshots/web/ptc-round-scoped/system-prompt.expected.md
-index a9eb4566e02..e42d455ff6d 100644
+index 0de1d189d3e..c102521d40f 100644
 --- a/snapshots/web/ptc-round-scoped/system-prompt.expected.md
 +++ b/snapshots/web/ptc-round-scoped/system-prompt.expected.md
 @@ -4,7 +4,7 @@ You are a coding agent powered by the deepseek-v4-flash model.

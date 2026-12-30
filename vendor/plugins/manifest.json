@@ -9,7 +9,7 @@
       "integrity": "sha512-bJyMJsG9acc3DE+J2UR/S0uU0a6lbWyCFqaJGTXDHGN2RhW63+c/+wP0vLKdR4AWlEETAFq4QTmQMJAjRlHsiA==",
       "source": "https://registry.npmjs.org/dsh-context/-/dsh-context-0.100.1.tgz",
       "repo": "https://github.com/bowenliang123/dsh-context",
-      "portableNote": "Context 上下文面板与 /context 命令。0.100.1 的 dependencies 仍只有 zod ^4.6.6（随包 4.6.7 满足）；engines.dsh 明确含 >=0.4.0-alpha.1，宿主 0.4.0-rc.2 落在该段内，免豁免。",
+      "portableNote": "Context 上下文面板与 /context 命令。0.100.1 的 dependencies 仍只有 zod ^4.6.6（随包 4.6.7 满足）；engines.dsh 明确含 >=0.4.0-alpha.1，宿主 0.4.1-alpha.1 落在该段内，免豁免。",
       "runtimeDependencies": [
         "zod"
       ]
@@ -22,7 +22,7 @@
       "integrity": "sha512-/AQvbWJmKMkCLJuyw7N1m8hpq9SOz1tL/P1a0ExYrHFkllcwJZ8DhLMOLDfqFLx57/4EzUoiZnQoALV6F33enQ==",
       "source": "https://registry.npmjs.org/dsh-better-sidebar/-/dsh-better-sidebar-0.36.0.tgz",
       "repo": "https://github.com/omdsh-dev/DSH-better-sidebar",
-      "portableNote": "开放侧边栏底座。0.36.0 的 engines.dsh 是 >=0.3.0-rc.1 <0.4.0，宿主 0.4.0-rc.2（预发布）在范围内。依赖只剩 ws ^8.18.0（yaml 已从包里去掉）。lib/index.js 不再引用 dsh-session/surface，也不再调用 requestRejection；准入改为注入 connection.authentication 后调用 connection.admit。surface 迁移补丁因此返回 unchanged，不写回执。",
+      "portableNote": "开放侧边栏底座。0.36.0 的 engines.dsh 是 >=0.3.0-rc.1 <0.4.0，宿主 0.4.1-alpha.1（预发布）在范围内。依赖只剩 ws ^8.18.0（yaml 已从包里去掉）。lib/index.js 不再引用 dsh-session/surface，也不再调用 requestRejection；准入改为注入 connection.authentication 后调用 connection.admit。surface 迁移补丁因此返回 unchanged，不写回执。",
       "runtimeDependencies": [
         "ws"
       ],
@@ -62,7 +62,7 @@
       "integrity": "sha512-zFGacTPXDMYdhJfxTpBpSzokXTlhLKhfYRdKbIU3RdBdpnb/N8aIbzkZq0xjANL3znmHk9JTw6Wf/3HglGT50w==",
       "source": "https://registry.npmjs.org/dsh-auto-memory/-/dsh-auto-memory-1.14.1.tgz",
       "repo": "https://github.com/AskTheWay/dsh-auto-memory",
-      "portableNote": "可审计记忆。1.14.1 仍没有 engines.dsh，7 个 @deepseek-ai/dsh-* peer 上界都还是 <0.3.0；宿主 0.4.0-rc.2 不满足该范围（不再像 0.3.0-rc.5 那样落在预发布段内），会被门禁跳过，出厂 profile 由 writeProfileExemptions 写 compatibility.json 精确版本豁免后加载。上游 GitHub main 目前也仍是同一范围。运行时依赖 yaml，以及 @deepseek-ai/schemastery@3.19.0（其 lib 再导入 @deepseek-ai/cosmokit@1.9.0）。@standard-schema/spec 只出现在类型声明里，不随包。",
+      "portableNote": "可审计记忆。1.14.1 仍没有 engines.dsh，7 个 @deepseek-ai/dsh-* peer 上界都还是 <0.3.0；宿主 0.4.1-alpha.1 不满足该范围（不再像 0.3.0-rc.5 那样落在预发布段内），会被门禁跳过，出厂 profile 由 writeProfileExemptions 写 compatibility.json 精确版本豁免后加载。上游 GitHub main 目前也仍是同一范围。运行时依赖 yaml，以及 @deepseek-ai/schemastery@3.19.0（其 lib 再导入 @deepseek-ai/cosmokit@1.9.0）。@standard-schema/spec 只出现在类型声明里，不随包。",
       "runtimeDependencies": [
         "yaml",
         "@deepseek-ai/schemastery",
@@ -110,7 +110,7 @@
       "integrity": "sha512-lyQJjr/aEkeOlwHU7TZ7BW9ReONHmycmVcVFYb10ma91bH7ZRbF3Hnp0HvBRJYRorw1zoJckX6o5iWp1pbXbtg==",
       "sourceCommit": "a8cf1c19941dc3e87d6ea71b848e1b548bb6fde6",
       "repo": "D:/dev/cli/dsh-elevate-plugin",
-      "portableNote": "把 Windows UAC 提权请求转成对话内审批卡片。private 包，未发布。tarball 由该提交 npm pack，files 白名单内的文件当时是干净的，integrity 与包字节一致。engines.dsh 为 ^0.3.0-rc.1，宿主 0.4.0-rc.2 不满足（上界到 <0.4.0-0），出厂 profile 由 writeProfileExemptions 写 compatibility.json 精确版本豁免后加载；本地仓库尚未更新该范围。无 client half。",
+      "portableNote": "把 Windows UAC 提权请求转成对话内审批卡片。private 包，未发布。tarball 由该提交 npm pack，files 白名单内的文件当时是干净的，integrity 与包字节一致。engines.dsh 为 ^0.3.0-rc.1，宿主 0.4.1-alpha.1 不满足（上界到 <0.4.0-0），出厂 profile 由 writeProfileExemptions 写 compatibility.json 精确版本豁免后加载；本地仓库尚未更新该范围。无 client half。",
       "runtimeDependencies": []
     }
   ],
