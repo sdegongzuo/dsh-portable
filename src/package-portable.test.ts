@@ -128,7 +128,7 @@ describe('每次发布的完整便携包', () => {
       'export function evaluatePluginCompatibility() { return undefined }\nexport function validatePluginVersionExemption() {}\n')
     // 打包脚本会拿这个版本去比对插件声明的 peerDependencies（package-release-portable.mjs），
     // 所以夹具必须跟 package.json 的 DSH peer 同源；升上游时这两处一起改。
-     writeFileSync(descriptor, JSON.stringify({ release: { version: '0.4.1-alpha.1' } }))
+     writeFileSync(descriptor, JSON.stringify({ release: { version: '0.4.1-alpha.2' } }))
     copyFileSync(process.execPath, join(app, 'DeepSeek Harness.exe'))
     writeFileSync(join(app, 'debug.log'), '运行时日志不出货')
     const preservedInputs = ['locales/en-US.pak', 'locales/zh-CN.pak', 'locales/ja.pak',
@@ -197,7 +197,7 @@ describe('每次发布的完整便携包', () => {
     expect(zip.patch).not.toContain('pythonEnvironment')
     expect(zip.names).not.toContain('app/locales/ja.pak')
     expect(zip.names).not.toContain('app/resources/runtime/pnpm/index.js')
-     expect(zip.manifest).toEqual({ pluginVersion: pkg.version, dshVersion: '0.4.1-alpha.1' })
+     expect(zip.manifest).toEqual({ pluginVersion: pkg.version, dshVersion: '0.4.1-alpha.2' })
     // 出厂默认追加的宿主 bundle（FACTORY_EXPERIMENTAL_BUNDLES，
     // 见 scripts/package-release-portable.mjs）。2026-12-18 起不再预装
     // dsh-coding-subscription-oauth。这里故意硬编码，钉住意外变动。
