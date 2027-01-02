@@ -259,7 +259,7 @@ describe('便携数据归属（双击 exe 与启动脚本使用同一包目录�
       commandLine: { appendSwitch: (name: string, value: string) => { paths[name] = value } },
     }
     const script = transpileModule(source, { compilerOptions: { module: ModuleKind.CommonJS } }).outputText
-    runInNewContext(script, { exports, process: { platform: process.platform }, require: (name: string) => {
+    runInNewContext(script, { exports, process: { platform: process.platform, pid: 1234 }, require: (name: string) => {
       if (name === './paths.ts') return { resolvePortableDshHome: () => detected }
       if (name === 'node:path') return nodePath
       if (name === 'node:fs') return {
@@ -289,8 +289,8 @@ describe('便携数据归属（双击 exe 与启动脚本使用同一包目录�
     expect(result.home).toBe(home)
     expect(environment).toMatchObject({ DSH_HOME: home, DSH_AGENTS_HOME: nodePath.join(home, '.agents'),
       DSH_PORTABLE_DOCUMENTS_DIR: nodePath.join(data, 'documents'), DSH_TEMP_DIR: nodePath.join(data, 'temp'),
-      DSH_BROWSER_USER_DATA_DIR: nodePath.join(data, 'browser'),
-      DSH_DESKTOP_UPDATE_JOURNAL_DIR: nodePath.join(data, 'update-journals') })
+      DSH_BROWSER_USER_DATA_DIR: nodePath.join(data, 'browser') })
+    expect(environment).not.toHaveProperty('DSH_DESKTOP_UPDATE_JOURNAL_DIR')
     // 外部工具继承系统用户目录、配置和临时目录：不改写系统或第三方变量。
     expect(environment).toMatchObject({ USERPROFILE: '全局用户', TEMP: '全局临时', DSH_WORKSPACE_DIR: '用户工作区' })
     expect(result.paths).toMatchObject({ appData: nodePath.join(data, 'app-data'),
@@ -318,7 +318,8 @@ describe('便携数据归属（双击 exe 与启动脚本使用同一包目录�
     const result = initialize(home, { DSH_BROWSER_ELECTRON_HOST: 'host.cjs' })
     expect(result.paths).not.toHaveProperty('userData')
     expect(result.paths).not.toHaveProperty('sessionData')
-    expect(result.paths).toMatchObject({ temp: nodePath.join(data, 'temp'), logs: nodePath.join(data, 'logs', 'browser') })
+    expect(result.paths).toMatchObject({ temp: nodePath.join(data, 'temp'), logs: nodePath.join(data, 'logs', 'browser'),
+      'log-file': nodePath.join(data, 'logs', 'browser', 'chromium-1234.log') })
   })
 
   it('便携判定保留在 paths.ts，共享模块解析真实路径', () => {
@@ -329,6 +330,7 @@ describe('便携数据归属（双击 exe 与启动脚本使用同一包目录�
     expect(patch, 'main.ts 绕开了导出函数，自己拼路径')
       .not.toContain("const portableHome = resolve(dirname(process.execPath), '..', 'home')")
     expect(portableSource).toContain("import { resolvePortableDshHome } from './paths.ts'")
+    expect(portableSource).toContain('const root = realpathSync(dirname(detected))')
     expect(portableSource).toContain('const home = realpathSync(detected)')
   })
 

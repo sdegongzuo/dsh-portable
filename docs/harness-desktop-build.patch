@@ -526,7 +526,7 @@ index dd3b6ec90d7..60b127c0711 100644
      let stdout: string
      try {
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index 800b85d65c8..c1dbbc50ae5 100644
+index 800b85d65c8..7d3db98ddd4 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
 @@ -7,8 +7,10 @@ import { DesktopUpdateSettings, type DesktopUpdateConfigVersion } from './update
@@ -609,7 +609,17 @@ index 800b85d65c8..c1dbbc50ae5 100644
  let stopForRecovery = async (): Promise<void> => { await stopOperationReports() }
  let shuttingDown = false
  /**
-@@ -105,7 +159,7 @@ const rendererConsole = new RendererConsoleTail()
+@@ -93,7 +147,8 @@ let shuttingDown = false
+  * development restart command. The installer handoff has its own before-quit branch.
+  */
+ let skipQuitConfirmation = false
+-let windowsLanguage: string | undefined = readDesktopLocaleCache(app.getPath('userData'))
++const browserHostLaunch = (process.env.DSH_BROWSER_ELECTRON_HOST ?? '') !== ''
++let windowsLanguage: string | undefined = browserHostLaunch ? undefined : readDesktopLocaleCache(app.getPath('userData'))
+ /**
+  * Whether the backend has reached ready: false until the first ready, back to
+  * false when a restart returns it to starting, frozen during shutdown so a
+@@ -105,7 +160,7 @@ const rendererConsole = new RendererConsoleTail()
  
  // Platform-conventional logs directory (macOS ~/Library/Logs/<name>, otherwise under userData);
  // set before ready so the first fatal report already resolves under it.
@@ -618,7 +628,7 @@ index 800b85d65c8..c1dbbc50ae5 100644
  
  if (process.platform === 'linux' && app.isPackaged) {
    app.on('browser-window-created', (_event, window) => {
-@@ -228,24 +282,27 @@ protocol.registerSchemesAsPrivileged([{
+@@ -228,24 +283,27 @@ protocol.registerSchemesAsPrivileged([{
  
  interface RuntimeResources {
    readonly frameReceiverPath: string
@@ -654,7 +664,7 @@ index 800b85d65c8..c1dbbc50ae5 100644
  }
  
  function developmentPrimaryRuntime(): string {
-@@ -336,6 +393,15 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
+@@ -336,6 +394,15 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
    })
    // Electron shows no dialog for `beforeunload`: a page that asks to confirm would silently keep the app from quitting.
    window.webContents.on('will-prevent-unload', (event) => { event.preventDefault() })
@@ -670,7 +680,7 @@ index 800b85d65c8..c1dbbc50ae5 100644
    if (process.platform === 'darwin' || process.platform === 'win32' || primary) {
      // Fullscreen hides native window controls; overlays drop their caption clearance.
      const sendFullscreen = (): void => {
-@@ -443,9 +509,9 @@ async function main(): Promise<void> {
+@@ -443,9 +510,9 @@ async function main(): Promise<void> {
    const loginShellRead = new AbortController()
    // The probe runs in its own process group, which outlives Desktop unless the read is aborted.
    app.on('will-quit', () => { loginShellRead.abort() })
@@ -682,7 +692,7 @@ index 800b85d65c8..c1dbbc50ae5 100644
      for (const failure of result.failures) console.warn(`desktop login shell: ${failure.shell} failed (${failure.reason})`)
      return result.environment
    })
-@@ -597,7 +663,6 @@ async function main(): Promise<void> {
+@@ -597,7 +664,6 @@ async function main(): Promise<void> {
          ...installationDirectoryEnvironment(process.platform, app.isPackaged, process.execPath),
        },
        primaryRuntime,
@@ -690,7 +700,7 @@ index 800b85d65c8..c1dbbc50ae5 100644
        frameReceiverPath: resources.frameReceiverPath,
        channels: [textures.channel],
        onFailure(error) {
-@@ -933,6 +998,10 @@ async function main(): Promise<void> {
+@@ -933,6 +999,10 @@ async function main(): Promise<void> {
      return browserGuests.release(event.sender, lease)
    })
  
@@ -701,7 +711,7 @@ index 800b85d65c8..c1dbbc50ae5 100644
    session.defaultSession.webRequest.onBeforeSendHeaders({ urls: ['ws://127.0.0.1/*', 'wss://127.0.0.1/*'] }, (details, callback) => {
      if (hostUrl === undefined || hostCookie === undefined || details.webContentsId !== mainWindow?.webContents.id) {
        callback({})
-@@ -1393,7 +1462,7 @@ async function main(): Promise<void> {
+@@ -1393,7 +1463,7 @@ async function main(): Promise<void> {
    const createDesktopTray = (): void => {
      // The tray is the way back to a hidden window; without it, relaunching the application still focuses it.
      try {
@@ -710,7 +720,7 @@ index 800b85d65c8..c1dbbc50ae5 100644
          open: () => { focusPrimaryWindow() }, quit: () => { app.quit() } })
      } catch (error) { console.warn('desktop tray: unavailable', error) }
    }
-@@ -1706,7 +1775,7 @@ async function main(): Promise<void> {
+@@ -1706,7 +1776,7 @@ async function main(): Promise<void> {
        console.warn('Could not register the Linux AppImage desktop entry. Check desktop-file-utils (update-desktop-database) and XDG data directory permissions.', error)
      })
      await appImageWork
@@ -719,7 +729,7 @@ index 800b85d65c8..c1dbbc50ae5 100644
  
    focusPrimaryWindow = (secondLaunch = false) => {
      if (quitting) return
-@@ -1839,9 +1908,8 @@ async function main(): Promise<void> {
+@@ -1839,9 +1909,8 @@ async function main(): Promise<void> {
        },
        download: downloadUpdate, install: version => updates.install(version),
      })
@@ -731,7 +741,7 @@ index 800b85d65c8..c1dbbc50ae5 100644
    }
    automaticCheck()
    await reconcileBackend().catch(() => undefined)
-@@ -1854,32 +1922,44 @@ async function main(): Promise<void> {
+@@ -1854,32 +1923,44 @@ async function main(): Promise<void> {
    publishUpdate(updateState)
  }
  
@@ -803,19 +813,19 @@ index 800b85d65c8..c1dbbc50ae5 100644
 +  })
 +}
 diff --git a/apps/desktop/src/paths.ts b/apps/desktop/src/paths.ts
-index cf03e38c365..21e83ab9ea4 100644
+index cf03e38c365..e91ced24365 100644
 --- a/apps/desktop/src/paths.ts
 +++ b/apps/desktop/src/paths.ts
 @@ -1,6 +1,7 @@
  /** Filesystem ownership for the Electron-managed desktop installation. */
  
 -import { join } from 'node:path'
-+import { existsSync } from 'node:fs'
++import { lstatSync, statSync } from 'node:fs'
 +import { basename, dirname, join, resolve } from 'node:path'
  import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
  
  /** Stable desktop installation paths under the shared Harness home. */
-@@ -20,3 +21,35 @@ export function resolveDesktopPaths(dshHome: string = resolveDshHome()): Desktop
+@@ -20,3 +21,57 @@ export function resolveDesktopPaths(dshHome: string = resolveDshHome()): Desktop
      lock: join(dshHome, 'profiles', 'desktop', 'lock'),
    }
  }
@@ -831,7 +841,29 @@ index cf03e38c365..21e83ab9ea4 100644
 + */
 +export function resolvePortableDshHome(executablePath: string): string | undefined {
 +  const portableHome = resolve(dirname(executablePath), '..', 'home')
-+  return existsSync(portableHome) ? portableHome : undefined
++  let entry
++  try {
++    entry = lstatSync(portableHome)
++  } catch (error) {
++    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined
++    throw error
++  }
++  if (entry.isSymbolicLink()) {
++    let target
++    try {
++      target = statSync(portableHome)
++    } catch (error) {
++      throw new Error(`portable home symlink is broken or unreadable: ${portableHome}`, { cause: error })
++    }
++    if (!target.isDirectory()) {
++      throw new Error(`portable home target is not a directory: ${portableHome}`)
++    }
++    return portableHome
++  }
++  if (!entry.isDirectory()) {
++    throw new Error(`portable home path is not a directory: ${portableHome}`)
++  }
++  return portableHome
 +}
 +
 +/**
@@ -853,10 +885,10 @@ index cf03e38c365..21e83ab9ea4 100644
 +}
 diff --git a/apps/desktop/src/portable-data.ts b/apps/desktop/src/portable-data.ts
 new file mode 100644
-index 00000000000..e768e623735
+index 00000000000..1848fef4d83
 --- /dev/null
 +++ b/apps/desktop/src/portable-data.ts
-@@ -0,0 +1,55 @@
+@@ -0,0 +1,62 @@
 +/** 便携版在获取单实例锁前确定所有可写数据目录。 */
 +import { resolvePortableDshHome } from './paths.ts'
 +import { mkdirSync, realpathSync } from 'node:fs'
@@ -881,9 +913,11 @@ index 00000000000..e768e623735
 +): string | undefined {
 +  const detected = resolvePortableDshHome(executable)
 +  if (detected === undefined) return undefined
-+  // realpath 让目录别名与原路径使用同一个 Electron 单实例锁。
++  // data 锚定真实包根，避免 home 为 symlink/junction 时跟随目标跑偏并与其他实例撞目录；
++  // home 本身也取 realpath，确保目录别名解析到同一份用户数据。
++  const root = realpathSync(dirname(detected))
 +  const home = realpathSync(detected)
-+  const data = join(dirname(home), 'data')
++  const data = join(root, 'data')
 +  const appData = join(data, 'app-data')
 +  const temporary = join(data, 'temp')
 +  const browserHost = (environment.DSH_BROWSER_ELECTRON_HOST ?? '') !== ''
@@ -892,15 +926,20 @@ index 00000000000..e768e623735
 +    ...browserHost ? {} : { userData: join(data, 'electron'), sessionData: join(data, 'electron') },
 +  }
 +  const logs = join(data, 'logs', browserHost ? 'browser' : 'desktop')
-+  const overrides: Record<string, string> = {
-+    DSH_HOME: home, DSH_AGENTS_HOME: join(home, '.agents'),
-+    DSH_PORTABLE_DOCUMENTS_DIR: join(data, 'documents'),
-+    DSH_TEMP_DIR: temporary,
-+    // 所有新 profile 固定放在 data/browser，不依赖系统 TEMP。
-+    DSH_BROWSER_USER_DATA_DIR: join(data, 'browser'),
-+    DSH_DESKTOP_UPDATE_JOURNAL_DIR: join(data, 'update-journals'),
-+  }
++  const overrides: Record<string, string> = browserHost
++    ? {
++        DSH_HOME: home, DSH_AGENTS_HOME: join(home, '.agents'),
++        DSH_TEMP_DIR: temporary,
++      }
++    : {
++        DSH_HOME: home, DSH_AGENTS_HOME: join(home, '.agents'),
++        DSH_PORTABLE_DOCUMENTS_DIR: join(data, 'documents'),
++        DSH_TEMP_DIR: temporary,
++        // 所有新 profile 固定放在 data/browser，不依赖系统 TEMP。
++        DSH_BROWSER_USER_DATA_DIR: join(data, 'browser'),
++      }
 +  // 只设置 DSH 专属变量；外部工具继承原有用户目录、配置和临时目录。
++  // DSH_DESKTOP_UPDATE_JOURNAL_DIR 保持上游 opt-in 语义，不再无条件开启。
 +  for (const directory of [logs, ...Object.values(electronPaths), ...Object.values(overrides)]) {
 +    mkdirSync(directory, { recursive: true })
 +  }
@@ -909,7 +948,7 @@ index 00000000000..e768e623735
 +    application.setPath(name as Parameters<PortableApplicationPaths['setPath']>[0], path)
 +  }
 +  application.setAppLogsPath(logs)
-+  application.commandLine.appendSwitch('log-file', join(logs, 'chromium.log'))
++  application.commandLine.appendSwitch('log-file', join(logs, browserHost ? `chromium-${process.pid}.log` : 'chromium.log'))
 +  return home
 +}
 diff --git a/apps/desktop/src/tray.ts b/apps/desktop/src/tray.ts
@@ -1067,11 +1106,11 @@ index 00000000000..76f0f348082
 +})
 diff --git a/apps/desktop/tests/portable-data.spec.ts b/apps/desktop/tests/portable-data.spec.ts
 new file mode 100644
-index 00000000000..28d562118cd
+index 00000000000..5639ead9e17
 --- /dev/null
 +++ b/apps/desktop/tests/portable-data.spec.ts
-@@ -0,0 +1,152 @@
-+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+@@ -0,0 +1,194 @@
++import { mkdirSync, mkdtempSync, existsSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 +import { tmpdir } from 'node:os'
 +import { join, relative, isAbsolute } from 'node:path'
 +import { homedir } from 'node:os'
@@ -1148,14 +1187,18 @@ index 00000000000..28d562118cd
 +    configurePortableData(application(), executable, environment)
 +    for (const key of keys) expect(environment[key], key).toBe(inherited[key])
 +    expect(Object.keys(environment).filter(key => environment[key] !== inherited[key]).sort()).toEqual([
-+      'DSH_AGENTS_HOME', 'DSH_BROWSER_USER_DATA_DIR', 'DSH_DESKTOP_UPDATE_JOURNAL_DIR', 'DSH_HOME',
++      'DSH_AGENTS_HOME', 'DSH_BROWSER_USER_DATA_DIR', 'DSH_HOME',
 +      'DSH_PORTABLE_DOCUMENTS_DIR', 'DSH_TEMP_DIR',
 +    ])
-+    for (const key of ['DSH_HOME', 'DSH_AGENTS_HOME', 'DSH_PORTABLE_DOCUMENTS_DIR', 'DSH_DESKTOP_UPDATE_JOURNAL_DIR',
++    for (const key of ['DSH_HOME', 'DSH_AGENTS_HOME', 'DSH_PORTABLE_DOCUMENTS_DIR',
 +      'DSH_TEMP_DIR', 'DSH_BROWSER_USER_DATA_DIR']) {
 +      const path = relative(root, environment[key]!)
 +      expect(path.startsWith('..') || isAbsolute(path), key).toBe(false)
 +    }
++    expect(environment.DSH_DESKTOP_UPDATE_JOURNAL_DIR).toBeUndefined()
++    const withJournal = { ...inherited, DSH_DESKTOP_UPDATE_JOURNAL_DIR: 'D:\\explicit-journal' }
++    configurePortableData(application(), executable, withJournal)
++    expect(withJournal.DSH_DESKTOP_UPDATE_JOURNAL_DIR).toBe('D:\\explicit-journal')
 +    const child = spawnSync(process.execPath, ['-e',
 +      'console.log(JSON.stringify({home:require("node:os").homedir(),temp:require("node:os").tmpdir()}))'],
 +    { env: environment, encoding: 'utf8' })
@@ -1167,15 +1210,53 @@ index 00000000000..28d562118cd
 +    for (const key of keys) expect(explicitEnvironment[key], key).toBe(configured[key])
 +  })
 +
-+  it('网页宿主保留自己的 Chromium 用户数据，但其他路径仍归属包目录', () => {
++  it('网页宿主保留自己的 Chromium 用户数据，不建无关目录且独立写 chromium 日志', () => {
 +    const { root, executable } = fixture()
 +    const app = application()
 +    app.setPath('userData', join(root, 'data', 'temp', 'browser-host'))
 +    app.setPath('sessionData', join(root, 'data', 'temp', 'browser-host'))
-+    configurePortableData(app, executable, { DSH_BROWSER_ELECTRON_HOST: 'host.cjs' })
++    const env: NodeJS.ProcessEnv = { DSH_BROWSER_ELECTRON_HOST: 'host.cjs' }
++    configurePortableData(app, executable, env)
 +    expect(app.paths.get('userData')).toBe(join(root, 'data', 'temp', 'browser-host'))
 +    expect(app.paths.get('sessionData')).toBe(join(root, 'data', 'temp', 'browser-host'))
 +    expect(app.paths.get('logs')).toBe(join(root, 'data', 'logs', 'browser'))
++    expect(app.commandLine.appendSwitch).toHaveBeenCalledWith(
++      'log-file',
++      join(root, 'data', 'logs', 'browser', `chromium-${process.pid}.log`),
++    )
++    expect(existsSync(join(root, 'data', 'documents'))).toBe(false)
++    expect(existsSync(join(root, 'data', 'browser'))).toBe(false)
++    expect(existsSync(join(root, 'data', 'update-journals'))).toBe(false)
++    expect(env.DSH_PORTABLE_DOCUMENTS_DIR).toBeUndefined()
++    expect(env.DSH_BROWSER_USER_DATA_DIR).toBeUndefined()
++    expect(env.DSH_DESKTOP_UPDATE_JOURNAL_DIR).toBeUndefined()
++  })
++
++  it('home 是普通文件时直接报错，不退回普通安装', () => {
++    const root = mkdtempSync(join(tmpdir(), 'dsh-portable-file-home-'))
++    mkdirSync(join(root, 'app'))
++    writeFileSync(join(root, 'home'), 'not-a-dir')
++    expect(() => configurePortableData(application(), join(root, 'app', 'DeepSeek Harness.exe'), {}))
++      .toThrow('not a directory')
++  })
++
++  it('home 软链到外部目录时 data 仍锚定在真实包根；断链时直接报错', () => {
++    const externalParent = mkdtempSync(join(tmpdir(), 'dsh-portable-ext-'))
++    const externalHome = join(externalParent, 'shared-home')
++    mkdirSync(externalHome)
++    const root = mkdtempSync(join(tmpdir(), 'dsh-portable-link-'))
++    mkdirSync(join(root, 'app'))
++    const linkType = process.platform === 'win32' ? 'junction' : 'dir'
++    symlinkSync(externalHome, join(root, 'home'), linkType)
++    const env: NodeJS.ProcessEnv = {}
++    const app = application()
++    configurePortableData(app, join(root, 'app', 'DeepSeek Harness.exe'), env)
++    expect(app.paths.get('userData')).toBe(join(root, 'data', 'electron'))
++    expect(env.DSH_PORTABLE_DOCUMENTS_DIR).toBe(join(root, 'data', 'documents'))
++    expect(existsSync(join(externalParent, 'data'))).toBe(false)
++    rmSync(externalHome, { recursive: true, force: true })
++    expect(() => configurePortableData(application(), join(root, 'app', 'DeepSeek Harness.exe'), {}))
++      .toThrow('broken or unreadable')
 +  })
 +
 +  it('两个包的实际 spill 和进程输出各自落盘，外部 Node 仍使用原用户环境', () => {
@@ -1511,7 +1592,7 @@ index 251328d2dad..183730a11fe 100644
  
  -----
 diff --git a/packages/api/workspace-controller/src/default-directory.ts b/packages/api/workspace-controller/src/default-directory.ts
-index b15fea8b94b..b17e86b6cc2 100644
+index b15fea8b94b..def47f74000 100644
 --- a/packages/api/workspace-controller/src/default-directory.ts
 +++ b/packages/api/workspace-controller/src/default-directory.ts
 @@ -7,6 +7,7 @@ import { DEFAULT_WORKSPACE_DIRECTORY } from './default-workspace.ts'
@@ -1528,15 +1609,15 @@ index b15fea8b94b..b17e86b6cc2 100644
    signal.throwIfAborted()
 -  let directory = documentsDirectory
 +  // 便携桌面将首次自动创建目录收进包内；明确配置仍有优先权。
-+  let directory = documentsDirectory ?? (internals.environment ?? process.env).DSH_PORTABLE_DOCUMENTS_DIR
++  let directory = documentsDirectory ?? ((internals.environment ?? process.env).DSH_PORTABLE_DOCUMENTS_DIR?.trim() || undefined)
    if (directory === undefined) {
      const run = internals.run ?? runNativeCommand
      let stdout: string
 diff --git a/packages/api/workspace-controller/tests/default-directory.host.spec.ts b/packages/api/workspace-controller/tests/default-directory.host.spec.ts
-index c382f410acc..e462edd384f 100644
+index c382f410acc..26dea5fdd92 100644
 --- a/packages/api/workspace-controller/tests/default-directory.host.spec.ts
 +++ b/packages/api/workspace-controller/tests/default-directory.host.spec.ts
-@@ -3,6 +3,16 @@ import type { NativeCommandRunner } from '@deepseek-ai/dsh-native-command'
+@@ -3,6 +3,21 @@ import type { NativeCommandRunner } from '@deepseek-ai/dsh-native-command'
  import { defaultWorkspaceDirectory, validateDocumentsDirectory } from '../src/default-directory.ts'
  
  describe('system Documents directory', () => {
@@ -1549,6 +1630,11 @@ index c382f410acc..e462edd384f 100644
 +    await expect(defaultWorkspaceDirectory('D:\\chosen', new AbortController().signal, internals))
 +      .resolves.toBe('D:\\chosen\\deepseek-harness\\default-workspace')
 +    expect(run).not.toHaveBeenCalled()
++    run.mockResolvedValueOnce({ stdout: 'D:\\SystemDocs\r\n', stderr: '' })
++    await expect(defaultWorkspaceDirectory(undefined, new AbortController().signal, {
++      platform: 'win32' as const, run, environment: { DSH_PORTABLE_DOCUMENTS_DIR: '   ' },
++    })).resolves.toBe('D:\\SystemDocs\\deepseek-harness\\default-workspace')
++    expect(run).toHaveBeenCalledOnce()
 +  })
    it.each([
      ['darwin', '/Users/a/文档/\n', '/Users/a/文档/deepseek-harness/default-workspace', 'osascript'],
@@ -2931,7 +3017,7 @@ index 6b073281702..0ed4716aee2 100644
  
    async saveText(input: SaveTextSpill): Promise<SpillRef> {
 diff --git a/packages/spill/spill-local/src/store.ts b/packages/spill/spill-local/src/store.ts
-index ba518cf035f..bfa2ee9d9d9 100644
+index ba518cf035f..11eef8c7c71 100644
 --- a/packages/spill/spill-local/src/store.ts
 +++ b/packages/spill/spill-local/src/store.ts
 @@ -34,10 +34,15 @@ let defaultRoot: string | undefined
@@ -2945,7 +3031,7 @@ index ba518cf035f..bfa2ee9d9d9 100644
  
 +/** DSH 专属临时根；普通运行方式保留系统默认值。 */
 +export function defaultRootsBase(): string {
-+  return process.env.DSH_TEMP_DIR || tmpdir()
++  return process.env.DSH_TEMP_DIR?.trim() || tmpdir()
 +}
 +
  // Spill keeps its empty-name policy local so storage backends stay decoupled.
@@ -2993,7 +3079,7 @@ index f78f06c8b1e..6f59348c1ce 100644
  
  `./output` 导出向进程适配器共享该收集器与保留 spill 的存储。`snapshot()` 返回保留的原始字节及总字节数，使远程适配器能够保留偏移量，而无需转发完整的流。
 diff --git a/packages/subprocess/subprocess-local/src/output.ts b/packages/subprocess/subprocess-local/src/output.ts
-index c30097e27c7..39405cd75df 100644
+index c30097e27c7..4b065f9f5b5 100644
 --- a/packages/subprocess/subprocess-local/src/output.ts
 +++ b/packages/subprocess/subprocess-local/src/output.ts
 @@ -33,7 +33,7 @@ let defaultSpillDir: string | undefined
@@ -3001,7 +3087,7 @@ index c30097e27c7..39405cd75df 100644
   */
  function privateSpillDir(): string {
 -  defaultSpillDir ??= mkdtempSync(join(tmpdir(), 'dsh-subprocess-'))
-+  defaultSpillDir ??= mkdtempSync(join(process.env.DSH_TEMP_DIR || tmpdir(), 'dsh-subprocess-'))
++  defaultSpillDir ??= mkdtempSync(join(process.env.DSH_TEMP_DIR?.trim() || tmpdir(), 'dsh-subprocess-'))
    return defaultSpillDir
  }
  
@@ -3010,7 +3096,7 @@ index c30097e27c7..39405cd75df 100644
  process.once('exit', () => {
    if (defaultSpillDir === undefined) return
 +  // 便携目录由用户管理，退出时保留包内验证和恢复文件。
-+  if (process.env.DSH_TEMP_DIR) return
++  if (process.env.DSH_TEMP_DIR?.trim()) return
    try { rmdirSync(defaultSpillDir) } catch (_spillDirKept) { /* ENOENT, ENOTEMPTY, EBUSY, or EPERM keeps the directory; exit continues. */ }
  })
  

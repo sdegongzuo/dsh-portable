@@ -618,7 +618,6 @@ if (check(existsSync(asarPath), 'app/resources/app.asar 在包里')) {
     [/configurePortableData\(app, process\.execPath, process\.env\)/u, '按包目录初始化数据与单实例归属（exe 和启动脚本共用）'],
     [/DSH_AGENTS_HOME:/u, '共享智能体目录归属便携包'],
     [/sessionData:/u, 'Chromium 会话数据归属便携包'],
-    [/DSH_DESKTOP_UPDATE_JOURNAL_DIR:/u, '更新日志归属便携包'],
     [/process\.env\.DSH_BROWSER_ELECTRON_HOST/u, '窗口宿主的早期分支'],
     // 2026-09-17 补：桌面端里 `cdp` 与 `electron` 会同时「可用」（前者 available() 乐观为真），
     // 没人指定 provider 就抛 BROWSER_PROVIDER_AMBIGUOUS —— `webpage_open` 直接失败，而

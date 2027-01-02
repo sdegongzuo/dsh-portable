@@ -23,6 +23,7 @@ describe('发布基包的目录隔离升级', () => {
     const evaluate = new Function(`${updated};return f`)()
     expect(evaluate('指定目录', { environment: { DSH_PORTABLE_DOCUMENTS_DIR: '包内目录' } })).toBe('指定目录')
     expect(evaluate(undefined, { environment: { DSH_PORTABLE_DOCUMENTS_DIR: '包内目录' } })).toBe('包内目录')
+    expect(evaluate(undefined, { environment: { DSH_PORTABLE_DOCUMENTS_DIR: '   ' } })).toBeUndefined()
     expect(() => portableWorkspaceModule(updated, patch)).toThrow('替换目标必须唯一')
   })
   it('alpha3 候选只改唯一 browser profile 锚点，重复或已修改输入拒绝', () => {
