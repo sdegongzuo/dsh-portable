@@ -1,4 +1,4 @@
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -44,5 +44,41 @@ describe('新实例可写目录权限', () => {
         ? { status: 0, stdout: 'S-1-5-21-123-456-789-1001' }
         : { status: 5, stderr: 'Access is denied.' },
     })).toThrow('Access is denied.')
+  })
+
+  it('目标祖先存在 symlink/junction 时拒绝授权，且不调用 icacls', () => {
+    const root = mkdtempSync(join(tmpdir(), 'mi-acl-link-'))
+    const realDir = join(root, 'real')
+    mkdirSync(realDir, { recursive: true })
+    const linkDir = join(root, 'junction')
+    symlinkSync(realDir, linkDir, 'junction')
+    const calls: string[] = []
+    expect(() => prepareInstanceWritableDirectories(join(linkDir, 'instance'), {
+      platform: 'win32', systemRoot: 'C:\\Windows',
+      run: (executable: string) => { calls.push(executable); return { status: 0, stdout: 'S-1-5-21-1' } },
+    })).toThrow(/符号链接或 junction/u)
+    expect(calls).toEqual([])
+  })
+
+  it('SystemRoot 环境变量缺失时回退 C:\\Windows，而不是报错', () => {
+    const root = mkdtempSync(join(tmpdir(), 'mi-acl-sysroot-'))
+    const saved = process.env.SystemRoot
+    delete process.env.SystemRoot
+    const executables: string[] = []
+    try {
+      const result = prepareInstanceWritableDirectories(root, {
+        platform: 'win32',
+        run: (executable: string) => {
+          executables.push(executable)
+          return { status: 0, stdout: 'S-1-5-21-123-456-789-1001' }
+        },
+      })
+      expect(result.granted).toBe(true)
+      expect(executables[0]).toBe(join('C:\\Windows', 'System32', 'whoami.exe'))
+      expect(executables[1]).toBe(join('C:\\Windows', 'System32', 'icacls.exe'))
+    } finally {
+      if (saved === undefined) delete process.env.SystemRoot
+      else process.env.SystemRoot = saved
+    }
   })
 })

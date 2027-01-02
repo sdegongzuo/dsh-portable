@@ -7,7 +7,8 @@ param(
   [switch]$WindowOverride,
   [switch]$DryRun,
   [string]$LogRoot = 'D:\dsh-build',
-  [string]$Stamp = ''
+  [string]$Stamp = '',
+  [string]$PnpmPath = ''
 )
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
@@ -35,14 +36,26 @@ $prepareBackup = Join-Path $LogRoot "prepare-dsh-backup-$Stamp.ts"
 
 function Log($m) { Add-Content -LiteralPath $log -Value ("{0} {1}" -f (Get-Date -Format o), $m) }
 
-# 本机构建宿主硬前置（见 docs/打包机制参考.md §2 末尾）
-$env:DOTNET_ROOT = 'D:\app\dotnet-sdk-10'
-$env:ProgramFiles = 'C:\Program Files'
-[Environment]::SetEnvironmentVariable('ProgramFiles(x86)', 'C:\Program Files (x86)', 'Process')
-$env:ProgramW6432 = 'C:\Program Files'
-$env:PATH = 'D:\app\dotnet-sdk-10;C:\Program Files\dotnet;D:\APP\PowerShell-7.7.0-win-x64;D:\app\Git\cmd;D:\app\nvm4w\nodejs;D:\Dev\pnpm;D:\Dev\pnpm\bin;' + $env:PATH
-$env:ELECTRON_BUILDER_CACHE = 'D:\dsh-build\electron-builder-cache'
-$env:CL = '/D_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS'
+# 本机构建宿主硬前置（见 docs/打包机制参考.md §2 末尾）；工具路径优先环境变量/已探测 PATH，存在才前置，避免写死盘符
+$dotnetRoot = if ($env:DSH_DOTNET_ROOT) { $env:DSH_DOTNET_ROOT } elseif (Test-Path -LiteralPath 'D:\app\dotnet-sdk-10') { 'D:\app\dotnet-sdk-10' } elseif ($env:DOTNET_ROOT) { $env:DOTNET_ROOT } else { '' }
+if ($dotnetRoot -and (Test-Path -LiteralPath $dotnetRoot)) { $env:DOTNET_ROOT = $dotnetRoot }
+$pf = $env:ProgramFiles; if (-not $pf) { $pf = 'C:\Program Files' }
+$pf86 = [Environment]::GetEnvironmentVariable('ProgramFiles(x86)'); if (-not $pf86) { $pf86 = 'C:\Program Files (x86)' }
+$env:ProgramFiles = $pf
+[Environment]::SetEnvironmentVariable('ProgramFiles(x86)', $pf86, 'Process')
+$env:ProgramW6432 = $pf
+$prependPaths = @(
+  $dotnetRoot,
+  (Join-Path $pf 'dotnet'),
+  (Join-Path $pf 'Git\cmd'),
+  $env:PNPM_HOME
+) | Where-Object { $_ -and (Test-Path -LiteralPath $_) }
+# 保留本机既有工具的兼容路径（仅当目录真实存在且尚未在前缀里才追加）
+foreach ($legacy in @('D:\APP\PowerShell-7.7.0-win-x64', 'D:\app\Git\cmd', 'D:\app\nvm4w\nodejs', 'D:\Dev\pnpm', 'D:\Dev\pnpm\bin')) {
+  if ((Test-Path -LiteralPath $legacy) -and ($prependPaths -notcontains $legacy)) { $prependPaths += $legacy }
+}
+$env:PATH = (($prependPaths + $env:PATH) -join ';').Trim(';')
+$env:ELECTRON_BUILDER_CACHE = if ($env:DSH_ELECTRON_BUILDER_CACHE) { $env:DSH_ELECTRON_BUILDER_CACHE } else { Join-Path $LogRoot 'electron-builder-cache' }
 
 if ($DryRun) {
   Write-Output "mode=$mode"
@@ -72,17 +85,18 @@ Log "lock_sha_before=$origLockSha"
 Log "prepare_sha_before=$origPrepareSha"
 
 $tempApplied = $false
+$origPrepareBytes = [IO.File]::ReadAllBytes($prepare)
 $oldLockMoved = $false
 $code = 1
 try {
   if ($WindowOverride) {
     Copy-Item -LiteralPath $prepare -Destination $prepareBackup -Force
-    $origText = [IO.File]::ReadAllText($prepare)
+    $origText = [Text.Encoding]::UTF8.GetString($origPrepareBytes)
     $old = "runPnpm(['install', '--lockfile-only'])"
     $new = "runPnpm(['install', '--lockfile-only', '--config.minimumReleaseAge=0'])"
     $count = ([regex]::Matches($origText, [regex]::Escape($old))).Count
     if ($count -ne 1) { throw "prepare-dsh.ts 中 lockfile 调用出现 $count 次（期望 1），拒绝替换" }
-    [IO.File]::WriteAllText($prepare, $origText.Replace($old, $new), [Text.UTF8Encoding]::new($false))
+    [IO.File]::WriteAllBytes($prepare, [Text.Encoding]::UTF8.GetBytes($origText.Replace($old, $new)))
     $tempApplied = $true
     Log "window_override_applied temp_prepare_sha=$((Get-FileHash -LiteralPath $prepare -Algorithm SHA256).Hash.ToLower())"
   }
@@ -94,8 +108,9 @@ try {
   $ErrorActionPreference = 'Continue'
   $pnpmArgs = @('harness:build')
   if ($RefreshLock) { $pnpmArgs += '--refresh-runtime-lock' }
-  Log ('build_start pnpm ' + ($pnpmArgs -join ' '))
-  & pnpm @pnpmArgs *>&1 | Tee-Object -FilePath $log -Append | ForEach-Object { $_ }
+  $pnpmCommand = if ($PnpmPath) { $PnpmPath } else { 'pnpm' }
+  Log ('build_start ' + $pnpmCommand + ' ' + ($pnpmArgs -join ' '))
+  & $pnpmCommand @pnpmArgs *>&1 | Tee-Object -FilePath $log -Append | ForEach-Object { $_ }
   $code = $LASTEXITCODE
   Log "build_exit=$code"
 } catch {
@@ -104,10 +119,16 @@ try {
 } finally {
   $ErrorActionPreference = 'Stop'
   if ($tempApplied) {
-    Copy-Item -LiteralPath $prepareBackup -Destination $prepare -Force
+    # 优先按原始字节还原（同时有磁盘备份兜底）；任何失败都令退出码非 0 并大声报错。
+    try {
+      [IO.File]::WriteAllBytes($prepare, $origPrepareBytes)
+    } catch {
+      if (Test-Path -LiteralPath $prepareBackup) { Copy-Item -LiteralPath $prepareBackup -Destination $prepare -Force }
+      else { throw }
+    }
     $restoredSha = (Get-FileHash -LiteralPath $prepare -Algorithm SHA256).Hash.ToLower()
     Log "prepare_sha_after=$restoredSha restored_match=$($restoredSha -eq $origPrepareSha)"
-    if ($restoredSha -ne $origPrepareSha) { $code = 1; Log 'RESTORE_HASH_MISMATCH' }
+    if ($restoredSha -ne $origPrepareSha) { $code = 1; Log 'RESTORE_HASH_MISMATCH'; Write-Error "prepare-dsh.ts 还原后哈希不匹配：$restoredSha != $origPrepareSha" -ErrorAction Continue }
   }
   if ($RefreshLock) {
     if (-not (Test-Path -LiteralPath $lock)) {

@@ -264,8 +264,11 @@ describe('便携数据归属（双击 exe 与启动脚本使用同一包目录�
       if (name === 'node:path') return nodePath
       if (name === 'node:fs') return {
         realpathSync: (value: string) => value,
+        existsSync: () => false,
+        statSync: () => ({ isFile: () => true }),
         mkdirSync: (value: string) => { directories.push(value) },
       }
+      if (name === 'node:os') return { tmpdir: () => nodePath.resolve('os-temp') }
       throw new Error(`不允许的测试依赖：${name}`)
     } })
     const configure = exports['configurePortableData'] as (app: typeof application, executable: string, env: NodeJS.ProcessEnv) => string | undefined
@@ -276,7 +279,7 @@ describe('便携数据归属（双击 exe 与启动脚本使用同一包目录�
   it('main.ts 在单实例锁和 ready 前初始化包内数据路径', () => {
     const main = patch.split('diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts')[1]?.split('\ndiff --git ')[0] ?? ''
     const start = main.indexOf('+const portableHome = configurePortableData(app, process.execPath, process.env)')
-    expect(main).toContain("+import { configurePortableData } from './portable-data.ts'")
+    expect(main).toContain("+import { configurePortableData, resolveBrowserHostScript } from './portable-data.ts'")
     expect(start, '启动入口没初始化便携路径').toBeGreaterThanOrEqual(0)
     expect(main.indexOf('claimDesktopSingleInstance(', start), '单实例锁必须晚于路径初始化').toBeGreaterThan(start)
     expect(main.indexOf('app.whenReady()', start), 'ready 必须晚于路径初始化').toBeGreaterThan(start)
@@ -313,13 +316,34 @@ describe('便携数据归属（双击 exe 与启动脚本使用同一包目录�
     expect(result.directories).toEqual([])
   })
 
-  it('浏览器宿主保留自身 userData/sessionData 隔离并使用包内日志和临时目录', () => {
+  it('浏览器宿主保留自身 userData/sessionData 隔离并使用包内日志和临时目录，且不建主应用专属目录', () => {
     const home = nodePath.resolve('测试包甲', 'home'), data = nodePath.join(nodePath.dirname(home), 'data')
-    const result = initialize(home, { DSH_BROWSER_ELECTRON_HOST: 'host.cjs' })
+    const environment: NodeJS.ProcessEnv = { DSH_BROWSER_ELECTRON_HOST: 'host.cjs' }
+    const result = initialize(home, environment)
     expect(result.paths).not.toHaveProperty('userData')
     expect(result.paths).not.toHaveProperty('sessionData')
+    expect(result.paths).not.toHaveProperty('appData')
+    expect(result.paths).not.toHaveProperty('crashDumps')
     expect(result.paths).toMatchObject({ temp: nodePath.join(data, 'temp'), logs: nodePath.join(data, 'logs', 'browser'),
       'log-file': nodePath.join(data, 'logs', 'browser', 'chromium-1234.log') })
+    // 精简分支只建 temp 与 browser 日志目录，不碰 documents/browser/.agents/app-data/crash-dumps。
+    expect([...result.directories].sort()).toEqual([nodePath.join(data, 'logs', 'browser'), nodePath.join(data, 'temp')].sort())
+    expect(environment.DSH_PORTABLE_DOCUMENTS_DIR).toBeUndefined()
+    expect(environment.DSH_BROWSER_USER_DATA_DIR).toBeUndefined()
+    expect(environment.DSH_AGENTS_HOME).toBeUndefined()
+  })
+
+  it('main.ts 在 require 宿主脚本前校验 DSH_BROWSER_ELECTRON_HOST，非法时 app.exit(1) 不抢单实例锁', () => {
+    const main = patch.split('diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts')[1]?.split('\ndiff --git ')[0] ?? ''
+    const checkAt = main.indexOf('browserHostScript = resolveBrowserHostScript(process.env.DSH_BROWSER_ELECTRON_HOST, process.execPath, process.env)')
+    const requireAt = main.indexOf('createRequire(import.meta.url)(browserHostScript)')
+    const lockAt = main.indexOf('claimDesktopSingleInstance(', requireAt)
+    expect(checkAt, 'main.ts 没调用 resolveBrowserHostScript 校验宿主脚本').toBeGreaterThan(0)
+    expect(requireAt, 'createRequire 必须在校验之后').toBeGreaterThan(checkAt)
+    expect(lockAt, '单实例锁分支必须在校验/require 之后').toBeGreaterThan(requireAt)
+    const between = main.slice(checkAt, requireAt)
+    expect(between).toContain('app.exit(1)')
+    expect(between).toContain('throw error')
   })
 
   it('便携判定保留在 paths.ts，共享模块解析真实路径', () => {

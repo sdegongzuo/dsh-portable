@@ -1,5 +1,5 @@
 diff --git a/apps/desktop-host/src/cli.ts b/apps/desktop-host/src/cli.ts
-index 10757b7ab13..8eda8184bf5 100644
+index 10757b7ab1..8eda8184bf 100644
 --- a/apps/desktop-host/src/cli.ts
 +++ b/apps/desktop-host/src/cli.ts
 @@ -1,6 +1,6 @@
@@ -47,7 +47,7 @@ index 10757b7ab13..8eda8184bf5 100644
 +  await runDesktopCli()
  }
 diff --git a/apps/desktop/README.md b/apps/desktop/README.md
-index 227a9723028..be1014204ac 100644
+index 227a972302..be1014204a 100644
 --- a/apps/desktop/README.md
 +++ b/apps/desktop/README.md
 @@ -6,6 +6,8 @@ description: "Desktop runs the Harness workspace in a native application. This r
@@ -60,7 +60,7 @@ index 227a9723028..be1014204ac 100644
  
  Desktop runs the Harness workspace in a native application. This reference covers application behavior, development and integration; the packaging, Windows signing and publication guides own build and release operations.
 diff --git a/apps/desktop/README.zh.md b/apps/desktop/README.zh.md
-index 4012ef2f213..e4d2d475a9b 100644
+index 4012ef2f21..e4d2d475a9 100644
 --- a/apps/desktop/README.zh.md
 +++ b/apps/desktop/README.zh.md
 @@ -6,6 +6,8 @@ description: "Desktop 在原生应用中运行 Harness 工作区。本参考文
@@ -73,7 +73,7 @@ index 4012ef2f213..e4d2d475a9b 100644
  
  Desktop 在原生应用中运行 Harness 工作区。本参考文档说明应用行为、开发与集成；打包、Windows 签名和发布指南分别维护构建与发布操作。
 diff --git a/apps/desktop/scripts/electron-builder-config.mjs b/apps/desktop/scripts/electron-builder-config.mjs
-index 660248fc7c8..45c37867f4d 100644
+index 660248fc7c..45c37867f4 100644
 --- a/apps/desktop/scripts/electron-builder-config.mjs
 +++ b/apps/desktop/scripts/electron-builder-config.mjs
 @@ -162,13 +162,17 @@ export function createElectronBuilderConfig(
@@ -98,7 +98,7 @@ index 660248fc7c8..45c37867f4d 100644
        // Windows tray bitmaps; macOS keeps the Dock and ships no menu bar icon.
        ...(packagesWindows ? [{ from: fileURLToPath(new URL('../resources/tray-windows.ico', import.meta.url)), to: 'tray.ico' }] : []),
 diff --git a/apps/desktop/scripts/prepare-dsh.ts b/apps/desktop/scripts/prepare-dsh.ts
-index ab38e47aa3a..037a2e09264 100644
+index ab38e47aa3..0898acacba 100644
 --- a/apps/desktop/scripts/prepare-dsh.ts
 +++ b/apps/desktop/scripts/prepare-dsh.ts
 @@ -3,12 +3,10 @@
@@ -111,7 +111,7 @@ index ab38e47aa3a..037a2e09264 100644
  import { tmpdir } from 'node:os'
 -import { delimiter, join, relative, resolve } from 'node:path'
 -import { desktopNodeEnvironment } from '../src/node-environment.ts'
-+import { dirname, join, relative, resolve } from 'node:path'
++import { basename, delimiter, dirname, join, relative, resolve } from 'node:path'
  import { createRuntimeProjectMetadata } from '../src/project-manager.ts'
  import { DESKTOP_HOST_PROTOCOL_VERSION } from '../src/host-protocol.ts'
  import { parseDesktopRelease, type DesktopRelease } from '../src/release.ts'
@@ -185,14 +185,68 @@ index ab38e47aa3a..037a2e09264 100644
  function desktopRelease(): DesktopRelease {
    const version = manifestVersion(join(APP_ROOT, 'package.json'), 'desktop package')
    const dshVersion = manifestVersion(resolve(APP_ROOT, '..', '..', 'package.json'), 'root dsh package')
-@@ -78,6 +126,26 @@ function desktopRelease(): DesktopRelease {
+@@ -78,6 +126,80 @@ function desktopRelease(): DesktopRelease {
    })
  }
  
-+function quoteWindowsArgument(value: string): string {
-+  if (value === '') return '""'
-+  if (!/[\s"&|<>^()%!]/u.test(value)) return value
-+  return `"${value.replace(/(\\*)"/gu, '$1$1\\"').replace(/(\\+)$/u, '$1$1')}"`
++interface PnpmCommand {
++  readonly file: string
++  readonly prefixArgs: readonly string[]
++}
++
++function findExecutableOnPath(name: string, environment: NodeJS.ProcessEnv): string | undefined {
++  const pathValue = environment.PATH ?? environment.Path ?? ''
++  for (const rawDirectory of pathValue.split(delimiter)) {
++    const directory = rawDirectory.trim().replace(/^"|"$/gu, '')
++    if (directory === '') continue
++    const candidate = join(directory, name)
++    if (existsSync(candidate)) return candidate
++  }
++  return undefined
++}
++
++/**
++ * 解析不经 cmd.exe / shell 的 pnpm 调用方式（数组 argv 直传 CreateProcess/execvp）。
++ *
++ * 根因：`cmd.exe /c "pnpm ..."` 即使双引号包裹也会展开参数里的 `%VAR%`，路径含 `&` 时还可能被截断。
++ * 改为定位 pnpm 的 JS 入口（`pnpm.cjs` / `pnpm.mjs`）并用 process.execPath（Node）直接执行：
++ * 1. `npm_execpath`（pnpm run / pnpm exec 下即当前 pnpm 入口 JS）；
++ * 2. PATH 上 `pnpm.cmd` 的标准相邻路径或 shim 文本中的入口路径（兼容 npm 全局 `node_modules/pnpm/bin/pnpm.cjs`
++ *    与独立版 `.tools/pnpm/<ver>/node_modules/pnpm/bin/pnpm.mjs`）；
++ * 3. 只有原生 `pnpm.exe` 时直接执行该 exe（不经 cmd）；
++ * 4. 都找不到则 fail-loud 抛错，绝不回退 `cmd.exe`。
++ */
++function resolvePnpmCommand(
++  environment: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform,
++): PnpmCommand {
++  if (platform !== 'win32') return { file: 'pnpm', prefixArgs: [] }
++  const npmExecPath = environment.npm_execpath ?? environment.NPM_EXECPATH
++  if (npmExecPath !== undefined && /^pnpm\.(?:cjs|mjs|js)$/iu.test(basename(npmExecPath)) && existsSync(npmExecPath)) {
++    return { file: process.execPath, prefixArgs: [npmExecPath] }
++  }
++  const shim = findExecutableOnPath('pnpm.cmd', environment)
++  if (shim !== undefined) {
++    const directory = dirname(shim)
++    const candidates = [
++      join(directory, 'node_modules', 'pnpm', 'bin', 'pnpm.cjs'),
++      join(directory, 'node_modules', 'pnpm', 'bin', 'pnpm.mjs'),
++    ]
++    try {
++      const content = readFileSync(shim, 'utf8')
++      for (const match of content.matchAll(/["']?([^"'\r\n]*node_modules[\\/]pnpm[\\/]bin[\\/]pnpm\.(?:cjs|mjs|js))["']?/giu)) {
++        const relativeToken = match[1]!.replace(/^%~?dp0%?[\\/]?/iu, '').replace(/^[\\/]+/u, '')
++        candidates.push(join(directory, relativeToken))
++      }
++    } catch {
++      // shim 读取失败时继续尝试标准相邻候选路径。
++    }
++    for (const candidate of candidates) {
++      if (existsSync(candidate)) return { file: process.execPath, prefixArgs: [candidate] }
++    }
++  }
++  const standaloneExe = findExecutableOnPath('pnpm.exe', environment)
++  if (standaloneExe !== undefined) return { file: standaloneExe, prefixArgs: [] }
++  throw new Error('desktop runtime: 无法在 Windows 上解析不经 cmd.exe 的 pnpm 入口（未找到 pnpm.mjs/pnpm.cjs 或 pnpm.exe）')
 +}
 +
 +function pnpmEnvironment(registry: string, userConfig: string, config: string): NodeJS.ProcessEnv {
@@ -212,7 +266,7 @@ index ab38e47aa3a..037a2e09264 100644
  function runPnpm(args: readonly string[]): Promise<void> {
    return new Promise((resolvePromise, reject) => {
      const [command, ...commandArgs] = args
-@@ -87,9 +155,7 @@ function runPnpm(args: readonly string[]): Promise<void> {
+@@ -87,9 +209,7 @@ function runPnpm(args: readonly string[]): Promise<void> {
      const userConfig = join(config, 'npmrc')
      mkdirSync(config, { recursive: true })
      writeFileSync(userConfig, '')
@@ -223,12 +277,16 @@ index ab38e47aa3a..037a2e09264 100644
        `--config.registry=${registry}`,
        `--config.store-dir=${STORE_ROOT}`,
        '--config.verify-store-integrity=true',
-@@ -100,24 +166,18 @@ function runPnpm(args: readonly string[]): Promise<void> {
+@@ -100,22 +220,12 @@ function runPnpm(args: readonly string[]): Promise<void> {
        `--os=${TARGET.platform}`,
        `--cpu=${TARGET.arch}`,
        ...commandArgs,
 -    ], {
--      cwd: BUILD_ROOT,
++    ]
++    // 直接 Node 执行 pnpm 入口 JS（非 Windows 直接 spawn pnpm）：不经 cmd.exe，%VAR% 不会被展开、& 路径安全。
++    const pnpmCommand = resolvePnpmCommand()
++    const child = spawn(pnpmCommand.file, [...pnpmCommand.prefixArgs, ...pnpmArgs], {
+       cwd: BUILD_ROOT,
 -      env: {
 -        ...Object.fromEntries(Object.entries(process.env).filter(([name]) => (
 -          name !== 'NODE_OPTIONS' && name !== 'NODE_PATH' && !/^DSH_DESKTOP_/u.test(name) && !/^(?:npm|pnpm|corepack)_/iu.test(name)
@@ -243,24 +301,11 @@ index ab38e47aa3a..037a2e09264 100644
 -        XDG_CONFIG_HOME: config,
 -        XDG_STATE_HOME: join(PNPM_BUILD_STATE, 'state'),
 -      },
--      stdio: 'inherit',
--    })
-+    ]
-+    const child = process.platform === 'win32'
-+      ? spawn(process.env.ComSpec ?? 'cmd.exe', ['/d', '/s', '/c', `pnpm ${pnpmArgs.map(quoteWindowsArgument).join(' ')}`], {
-+        cwd: BUILD_ROOT,
-+        env: pnpmEnvironment(registry, userConfig, config),
-+        stdio: 'inherit',
-+      })
-+      : spawn('pnpm', pnpmArgs, {
-+        cwd: BUILD_ROOT,
-+        env: pnpmEnvironment(registry, userConfig, config),
-+        stdio: 'inherit',
-+      })
++      env: pnpmEnvironment(registry, userConfig, config),
+       stdio: 'inherit',
+     })
      child.once('error', reject)
-     child.once('close', (code, signal) => {
-       if (code === 0) resolvePromise()
-@@ -141,15 +201,54 @@ async function main(): Promise<void> {
+@@ -141,15 +251,54 @@ async function main(): Promise<void> {
        createRuntimeProjectMetadata(BUILD_ROOT, release)
        return prepareRuntimePatches(BUILD_ROOT, resolve(APP_ROOT, '..', '..'))
      })
@@ -316,7 +361,7 @@ index ab38e47aa3a..037a2e09264 100644
      const targetName = resolveDesktopBuildTarget()
      const target = desktopTargetPlatform(targetName)
 diff --git a/apps/desktop/scripts/prepare-primary-runtime.ts b/apps/desktop/scripts/prepare-primary-runtime.ts
-index d67eadba2c9..4340909611f 100644
+index d67eadba2c..4340909611 100644
 --- a/apps/desktop/scripts/prepare-primary-runtime.ts
 +++ b/apps/desktop/scripts/prepare-primary-runtime.ts
 @@ -3,7 +3,7 @@
@@ -348,10 +393,18 @@ index d67eadba2c9..4340909611f 100644
      console.log('primary runtime: interpreter execution deferred to the target host')
      return
 diff --git a/apps/desktop/scripts/prepare-runtime.ts b/apps/desktop/scripts/prepare-runtime.ts
-index cd3df0ebece..ec8217265e6 100644
+index cd3df0ebec..8787df6590 100644
 --- a/apps/desktop/scripts/prepare-runtime.ts
 +++ b/apps/desktop/scripts/prepare-runtime.ts
-@@ -7,7 +7,6 @@ import { join } from 'node:path'
+@@ -1,13 +1,12 @@
+ /** Prepare Desktop resources and publish their versions after every preparation stage succeeds. */
+ 
+ import { execFileSync } from 'node:child_process'
+-import { chmodSync, cpSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
++import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+ import { createRequire } from 'node:module'
+-import { join } from 'node:path'
++import { basename, delimiter, dirname, join } from 'node:path'
  import { parseArgs } from 'node:util'
  import { downloadArtifact } from '@electron/get'
  import extractZip from 'extract-zip'
@@ -376,17 +429,76 @@ index cd3df0ebece..ec8217265e6 100644
    await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'prepare:cli', async () => { prepareCli(target) })
    writeFileSync(join(RUNTIME_ROOT, 'versions.json'), `${JSON.stringify({
      schemaVersion: 1,
-@@ -88,4 +86,18 @@ async function main(): Promise<void> {
+@@ -88,4 +86,77 @@ async function main(): Promise<void> {
    }, undefined, 2)}\n`)
  }
  
++interface PnpmCommand {
++  readonly file: string
++  readonly prefixArgs: readonly string[]
++}
++
++function findExecutableOnPath(name: string, environment: NodeJS.ProcessEnv): string | undefined {
++  const pathValue = environment.PATH ?? environment.Path ?? ''
++  for (const rawDirectory of pathValue.split(delimiter)) {
++    const directory = rawDirectory.trim().replace(/^"|"$/gu, '')
++    if (directory === '') continue
++    const candidate = join(directory, name)
++    if (existsSync(candidate)) return candidate
++  }
++  return undefined
++}
++
++/**
++ * 解析不经 cmd.exe / shell 的 pnpm 调用方式（数组 argv 直传 CreateProcess/execvp）。
++ *
++ * 根因：`cmd.exe /c "pnpm ..."` 即使双引号包裹也会展开参数里的 `%VAR%`，路径含 `&` 时还可能被截断。
++ * 改为定位 pnpm 的 JS 入口（`pnpm.cjs` / `pnpm.mjs`）并用 process.execPath（Node）直接执行：
++ * 1. `npm_execpath`（pnpm run / pnpm exec 下即当前 pnpm 入口 JS）；
++ * 2. PATH 上 `pnpm.cmd` 的标准相邻路径或 shim 文本中的入口路径（兼容 npm 全局 `node_modules/pnpm/bin/pnpm.cjs`
++ *    与独立版 `.tools/pnpm/<ver>/node_modules/pnpm/bin/pnpm.mjs`）；
++ * 3. 只有原生 `pnpm.exe` 时直接执行该 exe（不经 cmd）；
++ * 4. 都找不到则 fail-loud 抛错，绝不回退 `cmd.exe`。
++ */
++function resolvePnpmCommand(
++  environment: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform,
++): PnpmCommand {
++  if (platform !== 'win32') return { file: 'pnpm', prefixArgs: [] }
++  const npmExecPath = environment.npm_execpath ?? environment.NPM_EXECPATH
++  if (npmExecPath !== undefined && /^pnpm\.(?:cjs|mjs|js)$/iu.test(basename(npmExecPath)) && existsSync(npmExecPath)) {
++    return { file: process.execPath, prefixArgs: [npmExecPath] }
++  }
++  const shim = findExecutableOnPath('pnpm.cmd', environment)
++  if (shim !== undefined) {
++    const directory = dirname(shim)
++    const candidates = [
++      join(directory, 'node_modules', 'pnpm', 'bin', 'pnpm.cjs'),
++      join(directory, 'node_modules', 'pnpm', 'bin', 'pnpm.mjs'),
++    ]
++    try {
++      const content = readFileSync(shim, 'utf8')
++      for (const match of content.matchAll(/["']?([^"'\r\n]*node_modules[\\/]pnpm[\\/]bin[\\/]pnpm\.(?:cjs|mjs|js))["']?/giu)) {
++        const relativeToken = match[1]!.replace(/^%~?dp0%?[\\/]?/iu, '').replace(/^[\\/]+/u, '')
++        candidates.push(join(directory, relativeToken))
++      }
++    } catch {
++      // shim 读取失败时继续尝试标准相邻候选路径。
++    }
++    for (const candidate of candidates) {
++      if (existsSync(candidate)) return { file: process.execPath, prefixArgs: [candidate] }
++    }
++  }
++  const standaloneExe = findExecutableOnPath('pnpm.exe', environment)
++  if (standaloneExe !== undefined) return { file: standaloneExe, prefixArgs: [] }
++  throw new Error('desktop runtime: 无法在 Windows 上解析不经 cmd.exe 的 pnpm 入口（未找到 pnpm.mjs/pnpm.cjs 或 pnpm.exe）')
++}
 +/** 其他工具优先系统 pnpm；versions.json 记录系统 pnpm 版本，Office Python 仍由 primary runtime 提供。 */
 +function systemPnpmVersion(): string {
 +  let output: string
 +  try {
-+    output = process.platform === 'win32'
-+      ? execFileSync(process.env.ComSpec ?? 'cmd.exe', ['/d', '/s', '/c', 'pnpm --version'], { encoding: 'utf8' }).trim()
-+      : execFileSync('pnpm', ['--version'], { encoding: 'utf8' }).trim()
++    // 与 prepare-dsh 同一入口解析：不经 cmd.exe 执行 `pnpm --version`，避免 %VAR% 展开与 shim 引号问题。
++    const pnpmCommand = resolvePnpmCommand()
++    output = execFileSync(pnpmCommand.file, [...pnpmCommand.prefixArgs, '--version'], { encoding: 'utf8' }).trim()
 +  } catch (error) {
 +    throw new Error(`desktop runtime: pnpm is required on PATH (system runtime): ${error instanceof Error ? error.message : String(error)}`)
 +  }
@@ -396,7 +508,7 @@ index cd3df0ebece..ec8217265e6 100644
 +
  await main()
 diff --git a/apps/desktop/scripts/smoke-packaged-runtime.ts b/apps/desktop/scripts/smoke-packaged-runtime.ts
-index 2070a075180..801ca287f6e 100644
+index 2070a07518..801ca287f6 100644
 --- a/apps/desktop/scripts/smoke-packaged-runtime.ts
 +++ b/apps/desktop/scripts/smoke-packaged-runtime.ts
 @@ -1,4 +1,5 @@
@@ -429,7 +541,7 @@ index 2070a075180..801ca287f6e 100644
 +await smokePreparedRuntime(external ? externalRuntime : join(resources, 'app.asar', 'dsh'), executable,
 +  join(resources, 'runtime'), descriptor)
 diff --git a/apps/desktop/scripts/smoke-prepared-runtime.ts b/apps/desktop/scripts/smoke-prepared-runtime.ts
-index 576bddd616d..b4ddcd2ead8 100644
+index 576bddd616..b4ddcd2ead 100644
 --- a/apps/desktop/scripts/smoke-prepared-runtime.ts
 +++ b/apps/desktop/scripts/smoke-prepared-runtime.ts
 @@ -35,7 +35,7 @@ export async function smokePreparedRuntime(
@@ -442,7 +554,7 @@ index 576bddd616d..b4ddcd2ead8 100644
          if ('stdout' in error && typeof error.stdout === 'string') process.stdout.write(error.stdout)
          if ('stderr' in error && typeof error.stderr === 'string') process.stderr.write(error.stderr)
 diff --git a/apps/desktop/scripts/smoke-runtime.ts b/apps/desktop/scripts/smoke-runtime.ts
-index 175aa3e985d..20afe64f813 100644
+index 175aa3e985..20afe64f81 100644
 --- a/apps/desktop/scripts/smoke-runtime.ts
 +++ b/apps/desktop/scripts/smoke-runtime.ts
 @@ -50,7 +50,6 @@ export async function smokeDesktopRuntime(
@@ -463,7 +575,7 @@ index 175aa3e985d..20afe64f813 100644
      const skills = await fetch(new URL('/desktop-smoke-skills', ready.url), { headers: { cookie }, signal: AbortSignal.timeout(120_000) })
      if (!skills.ok) throw new Error(`desktop runtime: Office skill loading failed: ${await skills.text()}`)
 diff --git a/apps/desktop/scripts/windows-asar-unpack.mjs b/apps/desktop/scripts/windows-asar-unpack.mjs
-index d406c272358..36bb70f4fbb 100644
+index d406c27235..36bb70f4fb 100644
 --- a/apps/desktop/scripts/windows-asar-unpack.mjs
 +++ b/apps/desktop/scripts/windows-asar-unpack.mjs
 @@ -26,6 +26,14 @@ export async function prepareWindowsAsarUnpack(context, sourceRoot) {
@@ -482,7 +594,7 @@ index d406c272358..36bb70f4fbb 100644
    if (!inside(appDir, sourceRoot)) {
      // Builder's source matcher slices the appDir prefix even for external FileSets.
 diff --git a/apps/desktop/src/command-management.ts b/apps/desktop/src/command-management.ts
-index dd3b6ec90d7..60b127c0711 100644
+index dd3b6ec90d..60b127c071 100644
 --- a/apps/desktop/src/command-management.ts
 +++ b/apps/desktop/src/command-management.ts
 @@ -1,7 +1,8 @@
@@ -526,7 +638,7 @@ index dd3b6ec90d7..60b127c0711 100644
      let stdout: string
      try {
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index 800b85d65c8..7d3db98ddd4 100644
+index 800b85d65c..bedd7060e1 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
 @@ -7,8 +7,10 @@ import { DesktopUpdateSettings, type DesktopUpdateConfigVersion } from './update
@@ -547,7 +659,7 @@ index 800b85d65c8..7d3db98ddd4 100644
  } from 'electron'
 -import { resolveDesktopPaths } from './paths.ts'
 +import { resolveDesktopPaths, resolveInstanceName } from './paths.ts'
-+import { configurePortableData } from './portable-data.ts'
++import { configurePortableData, resolveBrowserHostScript } from './portable-data.ts'
  import { DesktopProjectManager } from './project-manager.ts'
  import { createDesktopSharedTextures } from './shared-texture/main.ts'
  import { DesktopHostFatalError, DesktopHostProcess, DesktopHostUncleanExitError } from './host-process.ts'
@@ -741,7 +853,7 @@ index 800b85d65c8..7d3db98ddd4 100644
    }
    automaticCheck()
    await reconcileBackend().catch(() => undefined)
-@@ -1854,32 +1923,44 @@ async function main(): Promise<void> {
+@@ -1854,32 +1923,52 @@ async function main(): Promise<void> {
    publishUpdate(updateState)
  }
  
@@ -751,7 +863,15 @@ index 800b85d65c8..7d3db98ddd4 100644
 +//
 +// 必须在 `claimDesktopSingleInstance` **之前**接管：先抢了单实例锁的话第二个实例会直接退出。
 +// 宿主只管开窗口，不碰 profile、也不开主窗口。
-+const browserHostScript = process.env.DSH_BROWSER_ELECTRON_HOST
++// 先校验宿主脚本路径再 createRequire：非法值直接报错退出，绝不静默落入主实例分支抢单实例锁。
++let browserHostScript: string | undefined
++try {
++  browserHostScript = resolveBrowserHostScript(process.env.DSH_BROWSER_ELECTRON_HOST, process.execPath, process.env)
++} catch (error) {
++  console.error('Invalid DSH_BROWSER_ELECTRON_HOST; refusing to launch browser host.', error)
++  app.exit(1)
++  throw error
++}
  const launchIdentity = process.platform === 'linux' && app.isPackaged && process.env.APPIMAGE
    ? { appImagePath: process.env.APPIMAGE, appVersion: app.getVersion() } : undefined
 -const ownsDesktopInstance = claimDesktopSingleInstance(app, (data) => {
@@ -781,7 +901,7 @@ index 800b85d65c8..7d3db98ddd4 100644
 -  await stopOperationReports()
 -  app.exit(1)
 -})
-+if (browserHostScript !== undefined && browserHostScript !== '') {
++if (browserHostScript !== undefined) {
 +  createRequire(import.meta.url)(browserHostScript)
 +} else {
 +  const ownsDesktopInstance = claimDesktopSingleInstance(app, (data) => {
@@ -813,7 +933,7 @@ index 800b85d65c8..7d3db98ddd4 100644
 +  })
 +}
 diff --git a/apps/desktop/src/paths.ts b/apps/desktop/src/paths.ts
-index cf03e38c365..e91ced24365 100644
+index cf03e38c36..e91ced2436 100644
 --- a/apps/desktop/src/paths.ts
 +++ b/apps/desktop/src/paths.ts
 @@ -1,6 +1,7 @@
@@ -885,14 +1005,15 @@ index cf03e38c365..e91ced24365 100644
 +}
 diff --git a/apps/desktop/src/portable-data.ts b/apps/desktop/src/portable-data.ts
 new file mode 100644
-index 00000000000..1848fef4d83
+index 0000000000..a586d32d41
 --- /dev/null
 +++ b/apps/desktop/src/portable-data.ts
-@@ -0,0 +1,62 @@
+@@ -0,0 +1,110 @@
 +/** 便携版在获取单实例锁前确定所有可写数据目录。 */
 +import { resolvePortableDshHome } from './paths.ts'
-+import { mkdirSync, realpathSync } from 'node:fs'
-+import { dirname, join } from 'node:path'
++import { existsSync, mkdirSync, realpathSync, statSync } from 'node:fs'
++import { tmpdir } from 'node:os'
++import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 +
 +/** Electron 启动阶段的目录设置接口。 */
 +export interface PortableApplicationPaths {
@@ -921,16 +1042,17 @@ index 00000000000..1848fef4d83
 +  const appData = join(data, 'app-data')
 +  const temporary = join(data, 'temp')
 +  const browserHost = (environment.DSH_BROWSER_ELECTRON_HOST ?? '') !== ''
-+  const electronPaths = {
-+    appData, temp: temporary, crashDumps: join(data, 'crash-dumps'),
-+    ...browserHost ? {} : { userData: join(data, 'electron'), sessionData: join(data, 'electron') },
-+  }
++  // browserHost 的 Chromium userData/sessionData 由调用方 --user-data-dir 传入（见 bridge.ts），
++  // 这里只重定向 temp 与独立 browser 日志，不设置主应用的 appData/crashDumps/userData/sessionData。
++  const electronPaths = browserHost
++    ? { temp: temporary }
++    : {
++        appData, temp: temporary, crashDumps: join(data, 'crash-dumps'),
++        userData: join(data, 'electron'), sessionData: join(data, 'electron'),
++      }
 +  const logs = join(data, 'logs', browserHost ? 'browser' : 'desktop')
 +  const overrides: Record<string, string> = browserHost
-+    ? {
-+        DSH_HOME: home, DSH_AGENTS_HOME: join(home, '.agents'),
-+        DSH_TEMP_DIR: temporary,
-+      }
++    ? { DSH_HOME: home, DSH_TEMP_DIR: temporary }
 +    : {
 +        DSH_HOME: home, DSH_AGENTS_HOME: join(home, '.agents'),
 +        DSH_PORTABLE_DOCUMENTS_DIR: join(data, 'documents'),
@@ -940,7 +1062,11 @@ index 00000000000..1848fef4d83
 +      }
 +  // 只设置 DSH 专属变量；外部工具继承原有用户目录、配置和临时目录。
 +  // DSH_DESKTOP_UPDATE_JOURNAL_DIR 保持上游 opt-in 语义，不再无条件开启。
-+  for (const directory of [logs, ...Object.values(electronPaths), ...Object.values(overrides)]) {
++  // browserHost 精简分支只建 temp 与 browser 日志目录，不建 documents/browser/.agents/app-data/crash-dumps。
++  const directoriesToCreate = browserHost
++    ? [logs, temporary]
++    : [logs, ...Object.values(electronPaths), ...Object.values(overrides)]
++  for (const directory of directoriesToCreate) {
 +    mkdirSync(directory, { recursive: true })
 +  }
 +  Object.assign(environment, overrides)
@@ -951,8 +1077,50 @@ index 00000000000..1848fef4d83
 +  application.commandLine.appendSwitch('log-file', join(logs, browserHost ? `chromium-${process.pid}.log` : 'chromium.log'))
 +  return home
 +}
++
++
++/**
++ * 校验并规范化 DSH_BROWSER_ELECTRON_HOST；未设置（或空串）返回 undefined，非法值抛 Error。
++ *
++ * 判定规则（全部在 realpath 之后，符号链接指向目录外会被拦截）：
++ * - 必须是非空、无首尾空白的绝对路径，且文件真实存在、是普通文件（不是目录）；
++ * - 文件名不区分大小写为 host.cjs：允许任意绝对位置（覆盖 probe --tmp-copy 到任意临时子目录）；
++ * - 自定义文件名：仅允许 .cjs 后缀，且 realpath 后必须位于当前安装包根/app 目录、
++ *   便携包 home 或 environment.DSH_HOME、或 os.tmpdir() 之内（兼容 probe --host 自定义 .cjs）。
++ * 非法值绝不静默回退主实例启动，由 main.ts 在 require 前捕获并 app.exit(1)。
++ */
++export function resolveBrowserHostScript(
++  value: string | undefined, executable: string, environment: NodeJS.ProcessEnv = process.env,
++  temporaryDirectory: string = tmpdir(),
++): string | undefined {
++  if (value === undefined || value === '') return undefined
++  if (value.trim() !== value) throw new Error(`DSH_BROWSER_ELECTRON_HOST 含首尾空白：${JSON.stringify(value)}`)
++  if (!isAbsolute(value)) throw new Error(`DSH_BROWSER_ELECTRON_HOST 必须是绝对路径：${value}`)
++  if (!existsSync(value)) throw new Error(`DSH_BROWSER_ELECTRON_HOST 不存在：${value}`)
++  const real = realpathSync(value)
++  if (!statSync(real).isFile()) throw new Error(`DSH_BROWSER_ELECTRON_HOST 不是普通文件：${value}`)
++  const appDir = dirname(executable)
++  const packageRoot = resolve(appDir, '..')
++  const roots = [packageRoot, appDir, temporaryDirectory]
++  if (environment.DSH_HOME !== undefined && environment.DSH_HOME.trim() !== '') roots.push(environment.DSH_HOME)
++  const resolvedRoots: string[] = []
++  for (const root of roots) {
++    try {
++      resolvedRoots.push(realpathSync(root))
++    } catch {
++      // 不存在的可选 root 不可能包含已存在的宿主文件，跳过。
++    }
++  }
++  const lowerName = basename(real).toLowerCase()
++  if (lowerName === 'host.cjs') return real
++  if (lowerName.endsWith('.cjs') && resolvedRoots.some((root) => {
++    const rel = relative(root, real)
++    return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel))
++  })) return real
++  throw new Error(`DSH_BROWSER_ELECTRON_HOST 超出允许范围（仅允许 host.cjs 或安装包/DSH_HOME/临时目录内的 .cjs 文件）：${real}`)
++}
 diff --git a/apps/desktop/src/tray.ts b/apps/desktop/src/tray.ts
-index 9de54cc034a..d9eb9febd6e 100644
+index 9de54cc034..d9eb9febd6 100644
 --- a/apps/desktop/src/tray.ts
 +++ b/apps/desktop/src/tray.ts
 @@ -7,6 +7,8 @@ import type { DesktopLocale } from './locale.ts'
@@ -976,7 +1144,7 @@ index 9de54cc034a..d9eb9febd6e 100644
        { label: messages.openApplication, click: () => { this.options.open() } },
        { type: 'separator' },
 diff --git a/apps/desktop/tests/desktop-cli.spec.ts b/apps/desktop/tests/desktop-cli.spec.ts
-index 020f3d79530..d62c388d91a 100644
+index 020f3d7953..d62c388d91 100644
 --- a/apps/desktop/tests/desktop-cli.spec.ts
 +++ b/apps/desktop/tests/desktop-cli.spec.ts
 @@ -1,6 +1,6 @@
@@ -1016,7 +1184,7 @@ index 020f3d79530..d62c388d91a 100644
  
  it('locates the archive of an ASAR-contained runtime and leaves a prepared runtime without one', () => {
 diff --git a/apps/desktop/tests/fixtures/runtime-payload-smoke.mjs b/apps/desktop/tests/fixtures/runtime-payload-smoke.mjs
-index a8d9df1e182..58ffeeda9c1 100644
+index a8d9df1e18..58ffeeda9c 100644
 --- a/apps/desktop/tests/fixtures/runtime-payload-smoke.mjs
 +++ b/apps/desktop/tests/fixtures/runtime-payload-smoke.mjs
 @@ -2,13 +2,12 @@
@@ -1065,7 +1233,7 @@ index a8d9df1e182..58ffeeda9c1 100644
  })
 diff --git a/apps/desktop/tests/instance-name.spec.ts b/apps/desktop/tests/instance-name.spec.ts
 new file mode 100644
-index 00000000000..76f0f348082
+index 0000000000..76f0f34808
 --- /dev/null
 +++ b/apps/desktop/tests/instance-name.spec.ts
 @@ -0,0 +1,35 @@
@@ -1106,18 +1274,18 @@ index 00000000000..76f0f348082
 +})
 diff --git a/apps/desktop/tests/portable-data.spec.ts b/apps/desktop/tests/portable-data.spec.ts
 new file mode 100644
-index 00000000000..5639ead9e17
+index 0000000000..6cda55c7b4
 --- /dev/null
 +++ b/apps/desktop/tests/portable-data.spec.ts
-@@ -0,0 +1,194 @@
-+import { mkdirSync, mkdtempSync, existsSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+@@ -0,0 +1,264 @@
++import { mkdirSync, mkdtempSync, existsSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 +import { tmpdir } from 'node:os'
-+import { join, relative, isAbsolute } from 'node:path'
++import { dirname, join, relative, isAbsolute } from 'node:path'
 +import { homedir } from 'node:os'
 +import { spawnSync } from 'node:child_process'
 +import { fileURLToPath, pathToFileURL } from 'node:url'
 +import { describe, expect, it, vi } from 'vitest'
-+import { configurePortableData, type PortableApplicationPaths } from '../src/portable-data.ts'
++import { configurePortableData, resolveBrowserHostScript, type PortableApplicationPaths } from '../src/portable-data.ts'
 +import { claimDesktopSingleInstance } from '../src/single-instance.ts'
 +
 +function fixture() {
@@ -1224,9 +1392,15 @@ index 00000000000..5639ead9e17
 +      'log-file',
 +      join(root, 'data', 'logs', 'browser', `chromium-${process.pid}.log`),
 +    )
++    expect(app.paths.has('appData')).toBe(false)
++    expect(app.paths.has('crashDumps')).toBe(false)
++    expect(app.paths.get('temp')).toBe(join(root, 'data', 'temp'))
 +    expect(existsSync(join(root, 'data', 'documents'))).toBe(false)
 +    expect(existsSync(join(root, 'data', 'browser'))).toBe(false)
++    expect(existsSync(join(root, 'data', 'app-data'))).toBe(false)
++    expect(existsSync(join(root, 'data', 'crash-dumps'))).toBe(false)
 +    expect(existsSync(join(root, 'data', 'update-journals'))).toBe(false)
++    expect(existsSync(join(root, 'home', '.agents'))).toBe(false)
 +    expect(env.DSH_PORTABLE_DOCUMENTS_DIR).toBeUndefined()
 +    expect(env.DSH_BROWSER_USER_DATA_DIR).toBeUndefined()
 +    expect(env.DSH_DESKTOP_UPDATE_JOURNAL_DIR).toBeUndefined()
@@ -1304,8 +1478,72 @@ index 00000000000..5639ead9e17
 +    expect(a.output).not.toBe(b.output)
 +  })
 +})
++
++describe('resolveBrowserHostScript 宿主脚本校验', () => {
++  function writeScript(path: string): string {
++    mkdirSync(dirname(path), { recursive: true })
++    writeFileSync(path, 'module.exports = {}\n')
++    return path
++  }
++
++  it('未设置或空串返回 undefined，标准 host.cjs 与临时拷贝 host.cjs 放行', () => {
++    const { root, executable } = fixture()
++    const tempRoot = join(root, 'fake-tmp')
++    mkdirSync(tempRoot)
++    expect(resolveBrowserHostScript(undefined, executable, {}, tempRoot)).toBeUndefined()
++    expect(resolveBrowserHostScript('', executable, {}, tempRoot)).toBeUndefined()
++
++    const packaged = writeScript(join(root, 'home', 'profiles', 'desktop', 'node_modules', 'dsh-webops-plugin', 'lib', 'browser-electron', 'host.cjs'))
++    expect(resolveBrowserHostScript(packaged, executable, {}, tempRoot)).toBe(realpathSync(packaged))
++
++    const copied = writeScript(join(tempRoot, 'dsh-probe-browser-123', 'node_modules', 'dsh-webops-plugin', 'lib', 'browser-electron', 'host.cjs'))
++    expect(resolveBrowserHostScript(copied, executable, {}, tempRoot)).toBe(realpathSync(copied))
++  })
++
++  it('probe --host 自定义 .cjs 在包目录、DSH_HOME 或临时目录内放行', () => {
++    const { root, executable } = fixture()
++    const tempRoot = join(root, 'fake-tmp')
++    mkdirSync(tempRoot)
++    const inPackage = writeScript(join(root, 'app', 'custom-host.cjs'))
++    const inHome = writeScript(join(root, 'home', 'custom-host.cjs'))
++    const inTemp = writeScript(join(tempRoot, 'custom-host.cjs'))
++    const env = { DSH_HOME: join(root, 'home') }
++    expect(resolveBrowserHostScript(inPackage, executable, env, tempRoot)).toBe(realpathSync(inPackage))
++    expect(resolveBrowserHostScript(inHome, executable, env, tempRoot)).toBe(realpathSync(inHome))
++    expect(resolveBrowserHostScript(inTemp, executable, env, tempRoot)).toBe(realpathSync(inTemp))
++  })
++
++  it('拒绝相对路径、首尾空白、不存在文件、目录和非 .cjs 后缀', () => {
++    const { root, executable } = fixture()
++    const tempRoot = join(root, 'fake-tmp')
++    mkdirSync(tempRoot)
++    writeScript(join(root, 'app', 'script.mjs'))
++    mkdirSync(join(root, 'app', 'host.cjs'))
++    expect(() => resolveBrowserHostScript('host.cjs', executable, {}, tempRoot)).toThrow('绝对路径')
++    expect(() => resolveBrowserHostScript(join(root, 'app', 'script.mjs') + ' ', executable, {}, tempRoot)).toThrow('首尾空白')
++    expect(() => resolveBrowserHostScript(join(root, 'app', 'missing.cjs'), executable, {}, tempRoot)).toThrow('不存在')
++    expect(() => resolveBrowserHostScript(join(root, 'app', 'host.cjs'), executable, {}, tempRoot)).toThrow('普通文件')
++    expect(() => resolveBrowserHostScript(join(root, 'app', 'script.mjs'), executable, {}, tempRoot)).toThrow('允许范围')
++  })
++
++  it('拒绝允许目录之外的自定义 .cjs，且 junction 符号链接逃逸也被 realpath 拦截', () => {
++    const { root, executable } = fixture()
++    const tempRoot = join(root, 'fake-tmp')
++    mkdirSync(tempRoot)
++    const outsideParent = mkdtempSync(join(tmpdir(), 'dsh-host-outside-'))
++    try {
++      const outsideScript = writeScript(join(outsideParent, 'evil.cjs'))
++      expect(() => resolveBrowserHostScript(outsideScript, executable, {}, tempRoot)).toThrow('允许范围')
++      const linkDir = join(root, 'app', 'linked-outside')
++      symlinkSync(outsideParent, linkDir, process.platform === 'win32' ? 'junction' : 'dir')
++      expect(() => resolveBrowserHostScript(join(linkDir, 'evil.cjs'), executable, {}, tempRoot)).toThrow('允许范围')
++    } finally {
++      rmSync(outsideParent, { recursive: true, force: true })
++    }
++  })
++})
 diff --git a/apps/desktop/tests/primary-runtime-preparation.spec.ts b/apps/desktop/tests/primary-runtime-preparation.spec.ts
-index ec9dda7edba..15aa5144d0d 100644
+index ec9dda7edb..15aa5144d0 100644
 --- a/apps/desktop/tests/primary-runtime-preparation.spec.ts
 +++ b/apps/desktop/tests/primary-runtime-preparation.spec.ts
 @@ -6,13 +6,13 @@ import { join } from 'node:path'
@@ -1326,10 +1564,10 @@ index ec9dda7edba..15aa5144d0d 100644
    } finally { await rm(root, { recursive: true, force: true }) }
  })
 diff --git a/apps/desktop/tests/runtime-preparation.spec.ts b/apps/desktop/tests/runtime-preparation.spec.ts
-index f5c35b58d92..42f5549b885 100644
+index f5c35b58d9..05aed8e4a4 100644
 --- a/apps/desktop/tests/runtime-preparation.spec.ts
 +++ b/apps/desktop/tests/runtime-preparation.spec.ts
-@@ -15,7 +15,7 @@ const state = vi.hoisted(() => ({
+@@ -15,9 +15,10 @@ const state = vi.hoisted(() => ({
    failure: undefined as 'electron' | 'primary' | 'cli' | undefined,
    preparePrimary: vi.fn(),
    patchElectron: vi.fn(),
@@ -1337,14 +1575,18 @@ index f5c35b58d92..42f5549b885 100644
 +  execFile: vi.fn((file: string, _args?: readonly string[], _options?: unknown) => file === '/usr/libexec/PlistBuddy' ? '12.0\n' : '24.18.1\n'),
    extractElectron: vi.fn(),
    commandLink: vi.fn(),
++  pnpmCalls: [] as Array<{ file: string; args: readonly string[] }>,
  }))
-@@ -30,7 +30,13 @@ vi.mock('@electron/get', () => ({ downloadArtifact: async () => 'electron.zip' }
+ vi.mock('../scripts/desktop-build-paths.mjs', async importOriginal => ({
+   ...await importOriginal<typeof import('../scripts/desktop-build-paths.mjs')>(),
+@@ -30,7 +31,14 @@ vi.mock('@electron/get', () => ({ downloadArtifact: async () => 'electron.zip' }
  vi.mock('extract-zip', () => ({ default: state.extractElectron }))
  vi.mock('node:child_process', async importOriginal => ({
    ...await importOriginal<typeof import('node:child_process')>(),
 -  execFileSync: state.execFile,
 +  execFileSync: (file: string, args: readonly string[] = [], options?: unknown) => {
-+    if (file === 'pnpm' || (/cmd\.exe$/iu.test(file) && String(args.at(-1)).includes('pnpm --version'))) {
++    if (file === 'pnpm' || args.at(-1) === '--version') {
++      state.pnpmCalls.push({ file, args: [...args] })
 +      if (state.pnpm === undefined) throw new Error('pnpm is not installed')
 +      return `${state.pnpm}\n`
 +    }
@@ -1353,7 +1595,15 @@ index f5c35b58d92..42f5549b885 100644
  }))
  vi.mock('../scripts/prepare-command-link.ts', () => ({ prepareCommandLink: state.commandLink }))
  // The compiled command manager is a build input; all source resource copies use real files.
-@@ -67,12 +73,10 @@ beforeEach(() => {
+@@ -59,6 +67,7 @@ beforeEach(() => {
+   state.target = 'mac-arm64'
+   state.pnpm = '11.7.0'
+   state.failure = undefined
++  state.pnpmCalls = []
+   process.argv = [process.execPath, 'prepare-runtime.ts']
+   vi.stubEnv('DSH_DESKTOP_PACKAGING_RUN_DIR', undefined)
+   state.extractElectron.mockImplementation(async () => {
+@@ -67,12 +76,10 @@ beforeEach(() => {
    state.preparePrimary.mockImplementation(async () => {
      if (state.failure === 'primary') throw new Error('primary preparation failed')
      const root = join(state.root, 'runtime', 'primary-runtime')
@@ -1368,7 +1618,7 @@ index f5c35b58d92..42f5549b885 100644
      }))
    })
  })
-@@ -83,7 +87,7 @@ afterEach(async () => {
+@@ -83,7 +90,7 @@ afterEach(async () => {
    await rm(state.root, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 })
  })
  
@@ -1377,7 +1627,7 @@ index f5c35b58d92..42f5549b885 100644
    state.target = target
    const { platform, arch } = desktopTargetPlatform(target)
    const windows = platform === 'win32'
-@@ -92,7 +96,7 @@ it.each(['mac-arm64', 'mac-x64', 'win-x64', 'win-arm64', 'linux-x64'] as const)(
+@@ -92,7 +99,7 @@ it.each(['mac-arm64', 'mac-x64', 'win-x64', 'win-arm64', 'linux-x64'] as const)(
    mkdirSync(join(runtime, 'pnpm'), { recursive: true })
    await import('../scripts/prepare-runtime.ts')
    expect(existsSync(join(runtime, 'pnpm'))).toBe(false)
@@ -1386,7 +1636,18 @@ index f5c35b58d92..42f5549b885 100644
    expect(existsSync(join(runtime, 'bin', 'node'))).toBe(true)
    expect(existsSync(join(runtime, 'cli', 'bin', windows ? 'dsh.cmd' : 'dsh'))).toBe(true)
    expect(readFileSync(join(runtime, 'cli', 'command-manager.js'), 'utf8')).toBe('command manager fixture')
-@@ -141,9 +145,9 @@ it.each([
+@@ -100,6 +107,10 @@ it.each(['mac-arm64', 'mac-x64', 'win-x64', 'win-arm64', 'linux-x64'] as const)(
+   expect(JSON.parse(readFileSync(join(runtime, 'versions.json'), 'utf8'))).toEqual({
+     schemaVersion: 1, node: '24.18.1', pnpm: '11.7.0',
+   })
++  // pnpm 版本探测必须直接走 Node/入口 JS 或 pnpm，绝不回退 cmd.exe（cmd 会展开 %VAR%）。
++  expect(state.pnpmCalls.length).toBeGreaterThan(0)
++  expect(state.pnpmCalls.every(call => !/cmd\.exe$/iu.test(call.file))).toBe(true)
++  if (process.platform === 'win32') expect(state.pnpmCalls[0]!.file).toBe(process.execPath)
+   const electron = join(state.root, 'electron')
+   if (target === 'win-arm64') expect(state.patchElectron).not.toHaveBeenCalled()
+   else {
+@@ -141,9 +152,9 @@ it.each([
  })
  
  it.each([
@@ -1400,7 +1661,7 @@ index f5c35b58d92..42f5549b885 100644
    process.argv.push('--defer-primary-runtime-smoke')
    state.pnpm = pnpm
 diff --git a/apps/desktop/tests/tray.spec.ts b/apps/desktop/tests/tray.spec.ts
-index 11c3a488659..e974c17410a 100644
+index 11c3a48865..e974c17410 100644
 --- a/apps/desktop/tests/tray.spec.ts
 +++ b/apps/desktop/tests/tray.spec.ts
 @@ -27,11 +27,11 @@ vi.mock('electron', () => ({
@@ -1433,7 +1694,7 @@ index 11c3a488659..e974c17410a 100644
    const f = setup()
    f.native.emit('click')
 diff --git a/docs/tool-catalog.md b/docs/tool-catalog.md
-index 114cdd05d1a..927296d76ec 100644
+index 114cdd05d1..927296d76e 100644
 --- a/docs/tool-catalog.md
 +++ b/docs/tool-catalog.md
 @@ -1166,7 +1166,7 @@ Deliveries belong to the calling Session; Web ui-deliverables supplies source-fi
@@ -1475,7 +1736,7 @@ index 114cdd05d1a..927296d76ec 100644
    "required": [
 diff --git a/docs/upgrade-guide/v0.2.1-alpha.2/portable-data/guide.i18n.yaml b/docs/upgrade-guide/v0.2.1-alpha.2/portable-data/guide.i18n.yaml
 new file mode 100644
-index 00000000000..cb57abea66b
+index 0000000000..cb57abea66
 --- /dev/null
 +++ b/docs/upgrade-guide/v0.2.1-alpha.2/portable-data/guide.i18n.yaml
 @@ -0,0 +1,19 @@
@@ -1500,7 +1761,7 @@ index 00000000000..cb57abea66b
 +  zh: 278c7efc5f04fc84
 diff --git a/docs/upgrade-guide/v0.2.1-alpha.2/portable-data/guide.md b/docs/upgrade-guide/v0.2.1-alpha.2/portable-data/guide.md
 new file mode 100644
-index 00000000000..7752feafab6
+index 0000000000..7752feafab
 --- /dev/null
 +++ b/docs/upgrade-guide/v0.2.1-alpha.2/portable-data/guide.md
 @@ -0,0 +1,20 @@
@@ -1526,7 +1787,7 @@ index 00000000000..7752feafab6
 +4. Launch bundles from two different directories, create separate sessions and change configuration in each. Restart and verify that sessions, configuration and `data/electron` remain separate. Launching the same directory again should focus the running window.
 diff --git a/docs/upgrade-guide/v0.2.1-alpha.2/portable-data/guide.zh.md b/docs/upgrade-guide/v0.2.1-alpha.2/portable-data/guide.zh.md
 new file mode 100644
-index 00000000000..03218a6383f
+index 0000000000..03218a6383
 --- /dev/null
 +++ b/docs/upgrade-guide/v0.2.1-alpha.2/portable-data/guide.zh.md
 @@ -0,0 +1,20 @@
@@ -1551,7 +1812,7 @@ index 00000000000..03218a6383f
 +3. 如需原共享智能体配置，将所需文件复制到 `home/.agents`。外部工具继续使用原用户配置，无需迁移 npm 或 Python 配置。
 +4. 启动两个不同目录的便携包，分别建立会话和修改配置。重启后核对各自会话、配置与 `data/electron` 均保持独立。同目录再次启动应聚焦已运行的窗口。
 diff --git a/packages/api/workspace-controller/README.i18n.yaml b/packages/api/workspace-controller/README.i18n.yaml
-index 5d3ee67c9e6..d509b911778 100644
+index 5d3ee67c9e..d509b91177 100644
 --- a/packages/api/workspace-controller/README.i18n.yaml
 +++ b/packages/api/workspace-controller/README.i18n.yaml
 @@ -21,8 +21,8 @@
@@ -1566,7 +1827,7 @@ index 5d3ee67c9e6..d509b911778 100644
    en: 4f399d6a27daf683
    zh: 13811489fe636127
 diff --git a/packages/api/workspace-controller/README.md b/packages/api/workspace-controller/README.md
-index 2dfc17a102e..f73be12d59e 100644
+index 2dfc17a102..f73be12d59 100644
 --- a/packages/api/workspace-controller/README.md
 +++ b/packages/api/workspace-controller/README.md
 @@ -63,6 +63,8 @@ The [Workspace registry](../../workspace/workspace/README.md#first-use-workspace
@@ -1579,7 +1840,7 @@ index 2dfc17a102e..f73be12d59e 100644
  
  -----
 diff --git a/packages/api/workspace-controller/README.zh.md b/packages/api/workspace-controller/README.zh.md
-index 251328d2dad..183730a11fe 100644
+index 251328d2da..183730a11f 100644
 --- a/packages/api/workspace-controller/README.zh.md
 +++ b/packages/api/workspace-controller/README.zh.md
 @@ -63,6 +63,8 @@ Client 入口提供 `ClientWorkspaceModel` 和 `createWorkspaceStateStream()`。
@@ -1592,7 +1853,7 @@ index 251328d2dad..183730a11fe 100644
  
  -----
 diff --git a/packages/api/workspace-controller/src/default-directory.ts b/packages/api/workspace-controller/src/default-directory.ts
-index b15fea8b94b..def47f74000 100644
+index b15fea8b94..def47f7400 100644
 --- a/packages/api/workspace-controller/src/default-directory.ts
 +++ b/packages/api/workspace-controller/src/default-directory.ts
 @@ -7,6 +7,7 @@ import { DEFAULT_WORKSPACE_DIRECTORY } from './default-workspace.ts'
@@ -1614,7 +1875,7 @@ index b15fea8b94b..def47f74000 100644
      const run = internals.run ?? runNativeCommand
      let stdout: string
 diff --git a/packages/api/workspace-controller/tests/default-directory.host.spec.ts b/packages/api/workspace-controller/tests/default-directory.host.spec.ts
-index c382f410acc..26dea5fdd92 100644
+index c382f410ac..26dea5fdd9 100644
 --- a/packages/api/workspace-controller/tests/default-directory.host.spec.ts
 +++ b/packages/api/workspace-controller/tests/default-directory.host.spec.ts
 @@ -3,6 +3,21 @@ import type { NativeCommandRunner } from '@deepseek-ai/dsh-native-command'
@@ -1640,7 +1901,7 @@ index c382f410acc..26dea5fdd92 100644
      ['darwin', '/Users/a/文档/\n', '/Users/a/文档/deepseek-harness/default-workspace', 'osascript'],
      ['win32', 'D:\\Redirected Documents\r\n', 'D:\\Redirected Documents\\deepseek-harness\\default-workspace', 'powershell.exe'],
 diff --git a/packages/bundle/base/cordis.patch.yml b/packages/bundle/base/cordis.patch.yml
-index 7380de1a4c8..caee04e5001 100644
+index 7380de1a4c..caee04e500 100644
 --- a/packages/bundle/base/cordis.patch.yml
 +++ b/packages/bundle/base/cordis.patch.yml
 @@ -95,6 +95,8 @@
@@ -1662,7 +1923,7 @@ index 7380de1a4c8..caee04e5001 100644
        config:
          # The launcher applies DSH_TELEMETRY_MODE after overlays.
 diff --git a/packages/bundle/web-app/cordis.patch.yml b/packages/bundle/web-app/cordis.patch.yml
-index 02bba9b1794..ab1333da4d2 100644
+index 02bba9b179..d92f1c7051 100644
 --- a/packages/bundle/web-app/cordis.patch.yml
 +++ b/packages/bundle/web-app/cordis.patch.yml
 @@ -43,7 +43,8 @@
@@ -1670,8 +1931,8 @@ index 02bba9b1794..ab1333da4d2 100644
      - id: desktop-product-telemetry
        name: '@deepseek-ai/dsh-host-product-telemetry-otel'
 -      disabled: !!js "ctx.get('profileContext')?.name !== 'desktop' && (ctx.get('profileContext')?.name !== 'web' || !ctx.get('profileContext')?.runtimeVersion)"
-+      # 便携桌面版停用产品遥测上报。
-+      disabled: true
++      # desktop profile 停用产品遥测上报；web（有 runtimeVersion）保持上游开启，其余非 desktop 保持上游关闭。
++      disabled: !!js "ctx.get('profileContext')?.name === 'desktop' || (ctx.get('profileContext')?.name !== 'web' || !ctx.get('profileContext')?.runtimeVersion)"
        config:
          scheduledDelayMillis: 30000
          timeoutMillis: 15000
@@ -1680,8 +1941,8 @@ index 02bba9b1794..ab1333da4d2 100644
      - id: product-analytics
        name: '@deepseek-ai/dsh-client-product-analytics'
 -      disabled: !!js "ctx.get('profileContext')?.name !== 'desktop' && (ctx.get('profileContext')?.name !== 'web' || !ctx.get('profileContext')?.runtimeVersion)"
-+      # 便携桌面版停用产品埋点与静态主机信息采集。
-+      disabled: true
++      # desktop profile 停用产品埋点与静态主机信息采集；web（有 runtimeVersion）保持上游开启。
++      disabled: !!js "ctx.get('profileContext')?.name === 'desktop' || (ctx.get('profileContext')?.name !== 'web' || !ctx.get('profileContext')?.runtimeVersion)"
        config:
          enabled: true
          appVersion: !!js "ctx.get('profileContext')?.name === 'web' ? ctx.get('profileContext').runtimeVersion : process.env.DSH_CLIENT_VERSION"
@@ -1709,7 +1970,7 @@ index 02bba9b1794..ab1333da4d2 100644
      - id: ui-sidebar-browser
        name: '@deepseek-ai/dsh-client-ui-sidebar-browser'
 -      disabled: !!js "ctx.get('profileContext')?.name !== 'desktop'"
-+      # 便携桌面版默认停用右侧栏内置浏览器页签。
++      # desktop profile 停用右侧栏浏览器页签（非 desktop 上游默认即停用，故此处恒 true 与非 desktop 行为一致）。
 +      disabled: true
  
      - id: ui-sidebar-terminal
@@ -1750,7 +2011,7 @@ index 02bba9b1794..ab1333da4d2 100644
          stagingDirectory: !!js dshHomePath('cache', 'deepseek-chat-import')
  
 diff --git a/packages/bundle/web-app/presets/chat.patch.yml b/packages/bundle/web-app/presets/chat.patch.yml
-index 2532f224a7d..cc1f72de75c 100644
+index 2532f224a7..cc1f72de75 100644
 --- a/packages/bundle/web-app/presets/chat.patch.yml
 +++ b/packages/bundle/web-app/presets/chat.patch.yml
 @@ -25,6 +25,8 @@
@@ -1763,7 +2024,7 @@ index 2532f224a7d..cc1f72de75c 100644
              config:
                fetch: true
 diff --git a/packages/bundle/web-app/presets/ptc.patch.yml b/packages/bundle/web-app/presets/ptc.patch.yml
-index 67d6c3589b5..3d819bc86bd 100644
+index 67d6c3589b..3d819bc86b 100644
 --- a/packages/bundle/web-app/presets/ptc.patch.yml
 +++ b/packages/bundle/web-app/presets/ptc.patch.yml
 @@ -112,6 +112,8 @@
@@ -1776,7 +2037,7 @@ index 67d6c3589b5..3d819bc86bd 100644
              config:
                fetch: true
 diff --git a/packages/bundle/web-app/presets/standard.patch.yml b/packages/bundle/web-app/presets/standard.patch.yml
-index 1feead767de..accb6a99791 100644
+index 1feead767d..accb6a9979 100644
 --- a/packages/bundle/web-app/presets/standard.patch.yml
 +++ b/packages/bundle/web-app/presets/standard.patch.yml
 @@ -113,6 +113,8 @@
@@ -1789,7 +2050,7 @@ index 1feead767de..accb6a99791 100644
              config:
                fetch: true
 diff --git a/packages/client/ui-sidebar/src/client/SidebarRoot.tsx b/packages/client/ui-sidebar/src/client/SidebarRoot.tsx
-index f9641590a2f..5526bff4343 100644
+index f9641590a2..5526bff434 100644
 --- a/packages/client/ui-sidebar/src/client/SidebarRoot.tsx
 +++ b/packages/client/ui-sidebar/src/client/SidebarRoot.tsx
 @@ -324,7 +324,7 @@ export function SidebarRoot({
@@ -1802,7 +2063,7 @@ index f9641590a2f..5526bff4343 100644
                  onClick={(event) => {
                    if ((event.target as Element).closest('[data-copy-version]') !== null) return
 diff --git a/packages/client/ui-sidebar/src/client/locales.ts b/packages/client/ui-sidebar/src/client/locales.ts
-index b2af2d5e59c..1073708a241 100644
+index b2af2d5e59..1073708a24 100644
 --- a/packages/client/ui-sidebar/src/client/locales.ts
 +++ b/packages/client/ui-sidebar/src/client/locales.ts
 @@ -6,6 +6,7 @@ export const zh = {
@@ -1870,7 +2131,7 @@ index b2af2d5e59c..1073708a241 100644
    'toggle.collapse': 'Recolher barra lateral',
    'panels.label': 'Painéis globais',
 diff --git a/packages/client/ui-sidebar/tests/__snapshots__/sidebar-snapshot.client.spec.tsx.snap b/packages/client/ui-sidebar/tests/__snapshots__/sidebar-snapshot.client.spec.tsx.snap
-index 9d5c9d31d43..d203b42f3b0 100644
+index 9d5c9d31d4..d203b42f3b 100644
 --- a/packages/client/ui-sidebar/tests/__snapshots__/sidebar-snapshot.client.spec.tsx.snap
 +++ b/packages/client/ui-sidebar/tests/__snapshots__/sidebar-snapshot.client.spec.tsx.snap
 @@ -128,7 +128,7 @@ exports[`sidebar shell snapshots > renders Windows caption controls in expanded
@@ -1901,7 +2162,7 @@ index 9d5c9d31d43..d203b42f3b0 100644
          type="button"
        >
 diff --git a/packages/client/ui-sidebar/tests/sidebar-root.client.spec.tsx b/packages/client/ui-sidebar/tests/sidebar-root.client.spec.tsx
-index 5e081721aeb..26ecf37144a 100644
+index 5e081721ae..26ecf37144 100644
 --- a/packages/client/ui-sidebar/tests/sidebar-root.client.spec.tsx
 +++ b/packages/client/ui-sidebar/tests/sidebar-root.client.spec.tsx
 @@ -151,7 +151,10 @@ describe('SidebarRoot shell', () => {
@@ -1977,7 +2238,7 @@ index 5e081721aeb..26ecf37144a 100644
      expect(b.startSession).toHaveBeenCalledTimes(2)
      expect(b.trackEntryClick.mock.calls).toEqual([
 diff --git a/packages/client/ui-sidebar/tests/sidebar-snapshot.client.spec.tsx b/packages/client/ui-sidebar/tests/sidebar-snapshot.client.spec.tsx
-index 701815b7cb0..7fe998f6e0c 100644
+index 701815b7cb..7fe998f6e0 100644
 --- a/packages/client/ui-sidebar/tests/sidebar-snapshot.client.spec.tsx
 +++ b/packages/client/ui-sidebar/tests/sidebar-snapshot.client.spec.tsx
 @@ -58,7 +58,8 @@ describe('sidebar shell snapshots', () => {
@@ -2026,7 +2287,7 @@ index 701815b7cb0..7fe998f6e0c 100644
    })
  
 diff --git a/packages/core/tool-registry-ptc/README.md b/packages/core/tool-registry-ptc/README.md
-index eeb3c069b9d..e17157c9ae8 100644
+index eeb3c069b9..e17157c9ae 100644
 --- a/packages/core/tool-registry-ptc/README.md
 +++ b/packages/core/tool-registry-ptc/README.md
 @@ -110,14 +110,14 @@ Custom host integrations that mount their own root through `mountRoot()` retain
@@ -2047,7 +2308,7 @@ index eeb3c069b9d..e17157c9ae8 100644
  `run_code({ code: "inspect(await tools.bash({ description: 'Show current directory', command: 'pwd' }))", description: "Show current directory" })`
  
 diff --git a/packages/core/tool-registry-ptc/README.zh.md b/packages/core/tool-registry-ptc/README.zh.md
-index ba308d55527..cb876f045c6 100644
+index ba308d5552..cb876f045c 100644
 --- a/packages/core/tool-registry-ptc/README.zh.md
 +++ b/packages/core/tool-registry-ptc/README.zh.md
 @@ -110,14 +110,14 @@ TypeScript 中的 `read_image` 与 CUA 截图操作返回 `Image`，其中包含
@@ -2068,7 +2329,7 @@ index ba308d55527..cb876f045c6 100644
  `run_code({ code: "inspect(await tools.bash({ description: 'Show current directory', command: 'pwd' }))", description: "Show current directory" })`
  
 diff --git a/packages/core/tool-registry-ptc/src/index.ts b/packages/core/tool-registry-ptc/src/index.ts
-index fc8193f385d..a04a1c02b40 100644
+index fc8193f385..a04a1c02b4 100644
 --- a/packages/core/tool-registry-ptc/src/index.ts
 +++ b/packages/core/tool-registry-ptc/src/index.ts
 @@ -7,13 +7,13 @@ import { RUN_CODE_NAME } from '@deepseek-ai/dsh-tools'
@@ -2097,7 +2358,7 @@ index fc8193f385d..a04a1c02b40 100644
        throw new CodeResetFailedError(`Program environment reset failed: ${errorMessage(error)}. State may not be cleared; retry the host reset before running more code.`)
      }
 diff --git a/packages/core/tool-registry-ptc/src/ptc.ts b/packages/core/tool-registry-ptc/src/ptc.ts
-index a7676e28ed9..45bd3a6e161 100644
+index a7676e28ed..caf08299e9 100644
 --- a/packages/core/tool-registry-ptc/src/ptc.ts
 +++ b/packages/core/tool-registry-ptc/src/ptc.ts
 @@ -17,7 +17,7 @@ import { createUserMessage, HarnessError, resolveImageAttachmentAccess } from '@
@@ -2109,7 +2370,7 @@ index a7676e28ed9..45bd3a6e161 100644
  import type { PtcJsonValue, PtcOutput } from '@deepseek-ai/dsh-ptc-runtime'
  import type { PtcBindingFunction, PtcRunResult, PtcRunSandbox, PtcRuntime } from '@deepseek-ai/dsh-ptc-runtime'
  import type {} from '@deepseek-ai/dsh-exec-host'
-@@ -220,8 +220,15 @@ async function resolveWorkingDirectory(ctx: Context, exec: ToolRunContext): Prom
+@@ -220,8 +220,19 @@ async function resolveWorkingDirectory(ctx: Context, exec: ToolRunContext): Prom
    return directories.ensure(exec.agent, exec.signal)
  }
  
@@ -2122,10 +2383,14 @@ index a7676e28ed9..45bd3a6e161 100644
  interface RetainedProgram {
    readonly runtimes: WeakSet<PtcRuntime>
 +  owner: object
++  /** Owners whose release failed when rotating to a fresh owner; retried until one release succeeds. */
++  readonly retiredOwners: object[]
++  /** In-flight release promises per owner token, deduplicating concurrent effect/workspace disposers. */
++  readonly ownerReleases: Map<object, Promise<void>>
    pending: boolean
    proposed?: MessageId
    releasing?: Promise<void>
-@@ -235,6 +242,11 @@ type ProgramOwner = Agent & {
+@@ -235,6 +246,11 @@ type ProgramOwner = Agent & {
    [activePtcRuntimes]?: Map<PtcRuntime, Set<ToolExecutionToken>>
  }
  
@@ -2137,12 +2402,12 @@ index a7676e28ed9..45bd3a6e161 100644
  function retainedProgram(agent: ProgramOwner, name: string, initiallyPending: boolean): RetainedProgram {
    let programs = agent[retainedPrograms]
    if (programs === undefined) {
-@@ -243,10 +255,10 @@ function retainedProgram(agent: ProgramOwner, name: string, initiallyPending: bo
+@@ -243,10 +259,10 @@ function retainedProgram(agent: ProgramOwner, name: string, initiallyPending: bo
    }
    const existing = programs.get(name)
    if (existing !== undefined) return existing
 -  const state: RetainedProgram = { runtimes: new WeakSet(), pending: initiallyPending }
-+  const state: RetainedProgram = { runtimes: new WeakSet(), owner: agent, pending: initiallyPending }
++  const state: RetainedProgram = { runtimes: new WeakSet(), owner: agent, retiredOwners: [], ownerReleases: new Map(), pending: initiallyPending }
    programs.set(name, state)
    agent.ctx.on('ptc-runtime/state-lost', ({ runtime, owner }) => {
 -    if (owner === agent && state.runtimes.has(runtime)) state.pending = true
@@ -2150,18 +2415,54 @@ index a7676e28ed9..45bd3a6e161 100644
    })
    agent.ctx.on('session/event', (session, event) => {
      if (session !== agent.session || event.type !== 'user/message' || event.data.id !== state.proposed) return
-@@ -380,9 +392,9 @@ export function createRunCodeTransport(
+@@ -256,6 +272,35 @@ function retainedProgram(agent: ProgramOwner, name: string, initiallyPending: bo
+   return state
+ }
+ 
++/**
++ * Release the current retained owner together with any retired (previously failed) owners.
++ * Concurrent effect/workspace disposers share one in-flight promise per owner token; each
++ * failure is logged and never blocks the remaining releases. A retired owner leaves
++ * retiredOwners only after a release resolves, so later disposers can retry it.
++ */
++function releaseRetainedOwners(
++  runtime: PtcRuntime, state: RetainedProgram, toolName: string,
++  logger: { warn(message: string): void }, extraOwners: readonly object[] = [],
++): Promise<void> {
++  const tasks: Promise<void>[] = []
++  for (const owner of new Set([state.owner, ...extraOwners, ...state.retiredOwners])) {
++    let task = state.ownerReleases.get(owner)
++    if (task === undefined) {
++      task = runtime.release(owner).then(() => {
++        const index = state.retiredOwners.indexOf(owner)
++        if (index !== -1) state.retiredOwners.splice(index, 1)
++      }).catch((error: unknown) => {
++        logger.warn(`tools: ${toolName} retained owner release failed: ${errorMessage(error)}`)
++      }).finally(() => {
++        state.ownerReleases.delete(owner)
++      })
++      state.ownerReleases.set(owner, task)
++    }
++    tasks.push(task)
++  }
++  return Promise.all(tasks).then(() => undefined)
++}
++
+ /**
+  * Recovery instructions shared by startup, host reset, and runtime invalidation.
+  * @param agent - Agent whose environment is empty.
+@@ -380,9 +425,9 @@ export function createRunCodeTransport(
      description: TYPESCRIPT_FLAVOR.description,
      parameters: {
        code: { type: 'string', required: true, description: TYPESCRIPT_FLAVOR.codeDescription },
-+      /** The model schema requires this label, but execution accepts its omission. */
++      /** Execution accepts an omitted label (static spec has no `required`); the model-facing parameters getter still requires it. */
        description: {
          type: 'string',
 -        required: true,
          description: RUN_CODE_DESCRIPTION_PARAM_DESCRIPTION,
        },
        ...RUN_CODE_CONTROLS,
-@@ -408,7 +420,7 @@ export function createRunCodeTransport(
+@@ -408,7 +453,7 @@ export function createRunCodeTransport(
        render: (_args, value) => renderRunOutput(value, '', undefined, toolName),
      },
      async execute(args, exec): Promise<RunCodeOutput> {
@@ -2170,16 +2471,17 @@ index a7676e28ed9..45bd3a6e161 100644
          throw new ToolArgsError(['invalid description: expected a non-empty string'])
        }
        const runtime = getRuntime()
-@@ -785,7 +797,7 @@ export function createRunCodeTransport(
+@@ -785,7 +830,8 @@ export function createRunCodeTransport(
          const escalatedMode = callPolicy !== undefined && callPolicy.mode !== sessionPolicy?.mode ? callPolicy.mode : undefined
          const runtimePolicy = exec.host === undefined ? callPolicy : sessionPolicy
          const runtimeEscalated = runtimePolicy !== undefined && runtimePolicy.mode !== sessionPolicy?.mode
 -        let stateOwner: Agent | undefined
 +        let stateOwner: object | undefined
++        let retainedState: RetainedProgram | undefined
          const releaseExecutionMode = escalatedMode === undefined
            ? undefined : ctx.get('sandboxPolicy')?.registerExecutionMode(exec.token, escalatedMode)
          let result: PtcRunResult
-@@ -808,15 +820,17 @@ export function createRunCodeTransport(
+@@ -808,15 +854,16 @@ export function createRunCodeTransport(
              if (ownerBusy && runtime.retainsState) {
                ephemeralNotice = "Note: this nested program ran in a temporary environment without the enclosing program's retained variables."
              }
@@ -2188,7 +2490,6 @@ index a7676e28ed9..45bd3a6e161 100644
 -              const agent = stateOwner
 -              const state = retainedProgram(agent, toolName, false)
 +            const retainedAgent = runtimeEscalated || ownerBusy ? undefined : exec.agent
-+            let retainedState: RetainedProgram | undefined
 +            if (retainedAgent !== undefined) {
 +              const state = retainedProgram(retainedAgent, toolName, false)
 +              retainedState = state
@@ -2198,14 +2499,14 @@ index a7676e28ed9..45bd3a6e161 100644
 -                agent.ctx.on('session/event', (session, event) => {
 -                  if (session !== agent.session || event.type !== 'workspace-root/change' || calls.isActive(session.id)) return
 -                  const releasing = calls.reset(session.id, () => runtime.release(agent)).catch(() => undefined).finally(() => {
-+                retainedAgent.ctx.effect(() => () => runtime.release(state.owner), 'PTC retained environment')
++                retainedAgent.ctx.effect(() => () => releaseRetainedOwners(runtime, state, toolName, logger), 'PTC retained environment')
 +                retainedAgent.ctx.on('session/event', (session, event) => {
 +                  if (session !== retainedAgent.session || event.type !== 'workspace-root/change' || calls.isActive(session.id)) return
-+                  const releasing = calls.reset(session.id, () => runtime.release(state.owner)).catch(() => undefined).finally(() => {
++                  const releasing = calls.reset(session.id, () => releaseRetainedOwners(runtime, state, toolName, logger)).catch(() => undefined).finally(() => {
                      if (state.releasing === releasing) delete state.releasing
                    })
                    state.releasing = releasing
-@@ -824,10 +838,10 @@ export function createRunCodeTransport(
+@@ -824,10 +871,10 @@ export function createRunCodeTransport(
                  state.runtimes.add(provider)
                }
              }
@@ -2218,7 +2519,7 @@ index a7676e28ed9..45bd3a6e161 100644
                bindings: [{
                  global: 'tools',
                  functions,
-@@ -838,12 +852,12 @@ export function createRunCodeTransport(
+@@ -838,12 +885,12 @@ export function createRunCodeTransport(
                ...runtimePolicy !== undefined ? { sandboxPolicy: runtimePolicy } : {},
                ...args.timeoutMs !== undefined ? { timeoutMs: args.timeoutMs } : {},
              })
@@ -2235,7 +2536,7 @@ index a7676e28ed9..45bd3a6e161 100644
                let providers = owner[activePtcRuntimes]
                if (providers === undefined) {
                  providers = new Map()
-@@ -856,12 +870,31 @@ export function createRunCodeTransport(
+@@ -856,12 +903,34 @@ export function createRunCodeTransport(
                }
                tokens.add(exec.token)
                try {
@@ -2251,11 +2552,14 @@ index a7676e28ed9..45bd3a6e161 100644
 +            } catch (error) {
 +              if (stateOwner === undefined || !isIncompleteCleanupError(error)) throw error
 +              let retryOwner: object = stateOwner
++              const failedOwner: object = stateOwner
 +              try {
-+                await runtime.release(stateOwner)
++                await runtime.release(failedOwner)
 +              } catch (releaseError) {
 +                logger.warn(`tools: ${toolName} retained environment cleanup failed; starting fresh owner: ${errorMessage(releaseError)}`)
 +                if (retainedState === undefined) throw releaseError
++                // Keep the failed owner so agent dispose and workspace-root release can retry it later.
++                retainedState.retiredOwners.push(failedOwner)
 +                const freshOwner = {}
 +                retainedState.owner = freshOwner
 +                retainedState.pending = true
@@ -2268,7 +2572,17 @@ index a7676e28ed9..45bd3a6e161 100644
            } catch (error) {
              // Runtimes reject only contract misuse; a rejection without its own code becomes CODE_RUN_FAILED.
              // The cancellation itself passes through for the registry to classify as ABORTED.
-@@ -965,9 +998,11 @@ export function createRunCodeTransport(
+@@ -875,7 +944,8 @@ export function createRunCodeTransport(
+             try {
+               await drainDispatches()
+               if (stateOwner !== undefined && callSignal.reason instanceof WorkspaceRootChanged) {
+-                await runtime.release(stateOwner)
++                if (retainedState !== undefined) await releaseRetainedOwners(runtime, retainedState, toolName, logger, [stateOwner])
++                else await runtime.release(stateOwner)
+               }
+             } finally {
+               releaseExecutionMode?.()
+@@ -965,9 +1035,11 @@ export function createRunCodeTransport(
      },
      // The model-authored description is the call's always-visible UI label
      // (the bash `description` precedent); the program itself rides rawInput.
@@ -2282,7 +2596,7 @@ index a7676e28ed9..45bd3a6e161 100644
        rawInput: args.code,
      }),
 diff --git a/packages/core/tool-registry-ptc/tests/ptc.spec.ts b/packages/core/tool-registry-ptc/tests/ptc.spec.ts
-index 98fe8b44a61..8af72cadf64 100644
+index 98fe8b44a6..8af72cadf6 100644
 --- a/packages/core/tool-registry-ptc/tests/ptc.spec.ts
 +++ b/packages/core/tool-registry-ptc/tests/ptc.spec.ts
 @@ -570,6 +570,7 @@ describe('mode-aware wire contribution', () => {
@@ -2311,7 +2625,7 @@ index 98fe8b44a61..8af72cadf64 100644
        await ctx.fiber.dispose()
      }
 diff --git a/packages/core/tool-registry-ptc/tests/run-code.spec.ts b/packages/core/tool-registry-ptc/tests/run-code.spec.ts
-index 79a96fda4db..1011acfba00 100644
+index 79a96fda4d..632902b170 100644
 --- a/packages/core/tool-registry-ptc/tests/run-code.spec.ts
 +++ b/packages/core/tool-registry-ptc/tests/run-code.spec.ts
 @@ -3,7 +3,7 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
@@ -2323,7 +2637,7 @@ index 79a96fda4db..1011acfba00 100644
  import SandboxPolicy from '@deepseek-ai/dsh-sandbox-policy'
  import { type SessionId } from '@deepseek-ai/dsh-session'
  import SessionStore from '@deepseek-ai/dsh-session-store'
-@@ -302,4 +302,55 @@ describe('included PTC registry', () => {
+@@ -302,4 +302,57 @@ describe('included PTC registry', () => {
      expect(PtcToolRegistry.Config({})).toEqual({ maxSubCallsPerMinute: 1024, maxParallelSubCalls: 10 })
      expect(ctx.tools.get('duplicate_program')).toBeUndefined()
    })
@@ -2375,12 +2689,14 @@ index 79a96fda4db..1011acfba00 100644
 +    expect(second).toMatchObject({ isError: false, value: { logs: ['fresh\n'] } })
 +    expect(seenOwners[2]).toBe(seenOwners[1])
 +
-+    await agentContext.fiber.dispose()
++    // 旧失败 owner 在 agent dispose 时也会被重试释放；它再次失败只记日志、不影响其余释放与 dispose 完成。
++    await expect(agentContext.fiber.dispose()).resolves.toBeUndefined()
 +    expect(release).toHaveBeenCalledWith(seenOwners[1])
++    expect(release.mock.calls.filter(([owner]) => owner === agent).length).toBeGreaterThanOrEqual(2)
 +  })
  })
 diff --git a/packages/experimental/session-search/cordis.patch.yml b/packages/experimental/session-search/cordis.patch.yml
-index e97e10b9d6c..14b226f3222 100644
+index e97e10b9d6..14b226f322 100644
 --- a/packages/experimental/session-search/cordis.patch.yml
 +++ b/packages/experimental/session-search/cordis.patch.yml
 @@ -5,3 +5,5 @@
@@ -2390,7 +2706,7 @@ index e97e10b9d6c..14b226f3222 100644
 +          config:
 +            allowCrossWorkspace: true
 diff --git a/packages/experimental/terminal-panel/src/backend.ts b/packages/experimental/terminal-panel/src/backend.ts
-index 81ab233a761..1bfd66f3269 100644
+index 81ab233a76..1bfd66f326 100644
 --- a/packages/experimental/terminal-panel/src/backend.ts
 +++ b/packages/experimental/terminal-panel/src/backend.ts
 @@ -11,7 +11,8 @@ import { changedWithin, closeOrRelease, inspect, now, PanelTerminalSession, wait
@@ -2404,7 +2720,7 @@ index 81ab233a761..1bfd66f3269 100644
  /** Services the backend reaches for each new terminal. */
  export interface PanelBackendServices {
 diff --git a/packages/experimental/terminal-panel/src/index.ts b/packages/experimental/terminal-panel/src/index.ts
-index 39aa9a1b154..0a41548ce67 100644
+index 39aa9a1b15..0a41548ce6 100644
 --- a/packages/experimental/terminal-panel/src/index.ts
 +++ b/packages/experimental/terminal-panel/src/index.ts
 @@ -22,7 +22,9 @@ export const name = 'terminal-panel'
@@ -2419,7 +2735,7 @@ index 39aa9a1b154..0a41548ce67 100644
  /**
   * Register the sidebar terminal backend, its guidance and, when enabled, the user-terminal tools.
 diff --git a/packages/experimental/tool-session-query/src/index.ts b/packages/experimental/tool-session-query/src/index.ts
-index 2767c0b6235..41cc0f79c9e 100644
+index 2767c0b623..41cc0f79c9 100644
 --- a/packages/experimental/tool-session-query/src/index.ts
 +++ b/packages/experimental/tool-session-query/src/index.ts
 @@ -31,17 +31,21 @@ export interface Config {
@@ -2524,7 +2840,7 @@ index 2767c0b6235..41cc0f79c9e 100644
 +  return { maxSearchResults, searchTimeoutMs, allowCrossWorkspace: config.allowCrossWorkspace === true }
  }
 diff --git a/packages/experimental/tool-session-query/src/operations.ts b/packages/experimental/tool-session-query/src/operations.ts
-index a54b174a670..7c4725ef54e 100644
+index a54b174a67..7c4725ef54 100644
 --- a/packages/experimental/tool-session-query/src/operations.ts
 +++ b/packages/experimental/tool-session-query/src/operations.ts
 @@ -94,10 +94,11 @@ async function executeSessionSearch(
@@ -2610,7 +2926,7 @@ index a54b174a670..7c4725ef54e 100644
    await workspaceAccess.authorizeTarget(ctx, caller, sessionId, exec.signal)
    const window = await serviceBoundary.call(ctx, exec.signal, 'event read', () =>
 diff --git a/packages/experimental/tool-session-query/src/workspace-access.ts b/packages/experimental/tool-session-query/src/workspace-access.ts
-index 60bf2651296..e1c0f042bd6 100644
+index 60bf265129..e1c0f042bd 100644
 --- a/packages/experimental/tool-session-query/src/workspace-access.ts
 +++ b/packages/experimental/tool-session-query/src/workspace-access.ts
 @@ -24,6 +24,8 @@ interface Caller {
@@ -2680,7 +2996,7 @@ index 60bf2651296..e1c0f042bd6 100644
    for (const record of records) {
      if (requested.has(record.header.id) && recordAuthorized(record, caller)) {
 diff --git a/packages/experimental/tool-session-query/tests/tool-session-query.spec.ts b/packages/experimental/tool-session-query/tests/tool-session-query.spec.ts
-index 34b99233ad3..62bdddecf74 100644
+index 34b99233ad..62bdddecf7 100644
 --- a/packages/experimental/tool-session-query/tests/tool-session-query.spec.ts
 +++ b/packages/experimental/tool-session-query/tests/tool-session-query.spec.ts
 @@ -369,7 +369,7 @@ describe('registration and schemas', () => {
@@ -2718,7 +3034,7 @@ index 34b99233ad3..62bdddecf74 100644
      const mounted = await mount({}, null)
      const own = await mounted.call('session_trace', {})
 diff --git a/packages/fs/fs-local/tests/fsio.spec.ts b/packages/fs/fs-local/tests/fsio.spec.ts
-index d70a6783ecc..02a2c69319e 100644
+index d70a6783ec..02a2c69319 100644
 --- a/packages/fs/fs-local/tests/fsio.spec.ts
 +++ b/packages/fs/fs-local/tests/fsio.spec.ts
 @@ -146,6 +146,19 @@ describe('resolveLocalTarget', () => {
@@ -2742,7 +3058,7 @@ index d70a6783ecc..02a2c69319e 100644
      const physical = join(dir, 'physical')
      await mkdir(join(physical, 'nested'), { recursive: true })
 diff --git a/packages/preset/agent-preset/skills/dsh-doc/references/packages.md b/packages/preset/agent-preset/skills/dsh-doc/references/packages.md
-index 92471c804f5..8741be85b20 100644
+index 92471c804f..8741be85b2 100644
 --- a/packages/preset/agent-preset/skills/dsh-doc/references/packages.md
 +++ b/packages/preset/agent-preset/skills/dsh-doc/references/packages.md
 @@ -523,7 +523,6 @@ Every package below exports a Cordis plugin that a bundle patch can name in a Lo
@@ -2754,7 +3070,7 @@ index 92471c804f5..8741be85b20 100644
  ## spill
  
 diff --git a/packages/ptc-runtime/ptc-runtime-node/src/environment.ts b/packages/ptc-runtime/ptc-runtime-node/src/environment.ts
-index 368bea4f13d..4af0ba0ef66 100644
+index 368bea4f13..4af0ba0ef6 100644
 --- a/packages/ptc-runtime/ptc-runtime-node/src/environment.ts
 +++ b/packages/ptc-runtime/ptc-runtime-node/src/environment.ts
 @@ -2,7 +2,11 @@
@@ -2771,7 +3087,7 @@ index 368bea4f13d..4af0ba0ef66 100644
  /** Warnings that the runtime's own use of experimental Node features emits once per process. */
  const RUNTIME_WARNINGS = new Set([
 diff --git a/packages/sandbox/sandbox-local/src/index.ts b/packages/sandbox/sandbox-local/src/index.ts
-index a5f26c6553c..9ce437da7a7 100644
+index a5f26c6553..9ce437da7a 100644
 --- a/packages/sandbox/sandbox-local/src/index.ts
 +++ b/packages/sandbox/sandbox-local/src/index.ts
 @@ -153,6 +153,29 @@ interface AclTempCapability {
@@ -2823,18 +3139,9 @@ index a5f26c6553c..9ce437da7a7 100644
      const sourceConfig = fileURLToPath(new URL('../../../../tsconfig.base.json', import.meta.url))
      const registration = `import { register } from ${JSON.stringify(import.meta.resolve('tsx/esm/api'))}; register({ tsconfig: ${JSON.stringify(sourceConfig)} });`
 diff --git a/packages/shell/tool-pwsh/src/index.ts b/packages/shell/tool-pwsh/src/index.ts
-index 9011e65a721..b3b792fa3a4 100644
+index 9011e65a72..96a0da690b 100644
 --- a/packages/shell/tool-pwsh/src/index.ts
 +++ b/packages/shell/tool-pwsh/src/index.ts
-@@ -17,7 +17,7 @@ import type { JobId, JobRegistry, JobView } from '@deepseek-ai/dsh-jobs'
- import type {} from '@deepseek-ai/dsh-shell-env'
- import type {} from '@deepseek-ai/dsh-user-approval'
- import type { SandboxExecutionPolicy, SandboxMode } from '@deepseek-ai/dsh-sandbox'
--import { ESCALATION_SCHEMA_FIELDS, ESCALATION_TARGETS, approveEscalation, validateEscalationArgs } from '@deepseek-ai/dsh-sandbox'
-+import { ESCALATION_TARGETS, approveEscalation, sandboxPermissionsDescription, validateEscalationArgs } from '@deepseek-ai/dsh-sandbox'
- import { subprocessSpawnFailure } from '@deepseek-ai/dsh-subprocess'
- import type { SandboxPolicyService } from '@deepseek-ai/dsh-sandbox-policy'
- import type { ShellExecRequest, ShellExecSpec, ShellExecution, ShellRunResult } from '@deepseek-ai/dsh-shell'
 @@ -136,16 +136,14 @@ function validatePwshArgs(args: PwshToolArgs, advertised: AdvertisedArgs): void
  /* jscpd:ignore-end */
  
@@ -2881,7 +3188,7 @@ index 9011e65a721..b3b792fa3a4 100644
  }
  
  /** Resolve a relative per-call override against the Session's current directory. */
-@@ -417,22 +409,30 @@ export function apply(ctx: Context, config: Config = {}): void {
+@@ -417,20 +409,18 @@ export function apply(ctx: Context, config: Config = {}): void {
        parameters: {
          description: {
            type: 'string',
@@ -2904,24 +3211,11 @@ index 9011e65a721..b3b792fa3a4 100644
          ...background ? {
 -          run_in_background: { type: 'boolean' as const, description: 'Run in the background and return a job id immediately (collect with job_output, stop with job_kill). No timeout applies.' },
 +          run_in_background: { type: 'boolean' as const, description: 'Run in the background and return a job id immediately (collect with job_output, stop with job_kill). No timeout.' },
-+        } : {},
-+        ...escalationModes.length > 0 ? {
-+          sandbox_permissions: {
-+            type: 'string' as const,
-+            enum: [...escalationModes],
-+            description: sandboxPermissionsDescription('command'),
-+          },
-+          justification: {
-+            type: 'string' as const,
-+            description: 'Required with sandbox_permissions: one sentence for the user explaining why this exact command needs wider access, in the user’s language.',
-+          },
          } : {},
--        ...escalationModes.length > 0 ? ESCALATION_SCHEMA_FIELDS.command : {},
+         ...escalationModes.length > 0 ? ESCALATION_SCHEMA_FIELDS.command : {},
        },
-       /* jscpd:ignore-end */
-       output: {
 diff --git a/packages/shell/tool-pwsh/tests/tools.spec.ts b/packages/shell/tool-pwsh/tests/tools.spec.ts
-index 4ccf34f1b5d..cacf5c70130 100644
+index 4ccf34f1b5..cacf5c7013 100644
 --- a/packages/shell/tool-pwsh/tests/tools.spec.ts
 +++ b/packages/shell/tool-pwsh/tests/tools.spec.ts
 @@ -356,7 +356,7 @@ describe('registration', () => {
@@ -2947,7 +3241,7 @@ index 4ccf34f1b5d..cacf5c70130 100644
      for (const [args, message] of [
        [{ command: 'Write-Output ok', sandbox_permissions: 'workspace-write' }, 'sandbox_permissions requires a justification'],
 diff --git a/packages/spill/spill-local/README.i18n.yaml b/packages/spill/spill-local/README.i18n.yaml
-index 8a20b9663f5..d1d62c0893a 100644
+index 8a20b9663f..d1d62c0893 100644
 --- a/packages/spill/spill-local/README.i18n.yaml
 +++ b/packages/spill/spill-local/README.i18n.yaml
 @@ -18,8 +18,8 @@
@@ -2962,7 +3256,7 @@ index 8a20b9663f5..d1d62c0893a 100644
    en: c8aca7d0d3fe321e
    zh: b7f7a168d3ca78e0
 diff --git a/packages/spill/spill-local/README.md b/packages/spill/spill-local/README.md
-index bccc7f0981a..85abf20aa09 100644
+index bccc7f0981..85abf20aa0 100644
 --- a/packages/spill/spill-local/README.md
 +++ b/packages/spill/spill-local/README.md
 @@ -29,6 +29,8 @@ Mount this backend in a composition that spills text to the local filesystem. It
@@ -2975,7 +3269,7 @@ index bccc7f0981a..85abf20aa09 100644
  
  ```yaml
 diff --git a/packages/spill/spill-local/README.zh.md b/packages/spill/spill-local/README.zh.md
-index c56231ae5f8..dea19826fa6 100644
+index c56231ae5f..dea19826fa 100644
 --- a/packages/spill/spill-local/README.zh.md
 +++ b/packages/spill/spill-local/README.zh.md
 @@ -29,6 +29,8 @@ kind: "package-reference"
@@ -2988,7 +3282,7 @@ index c56231ae5f8..dea19826fa6 100644
  
  ```yaml
 diff --git a/packages/spill/spill-local/src/index.ts b/packages/spill/spill-local/src/index.ts
-index 6b073281702..0ed4716aee2 100644
+index 6b07328170..0ed4716aee 100644
 --- a/packages/spill/spill-local/src/index.ts
 +++ b/packages/spill/spill-local/src/index.ts
 @@ -11,14 +11,13 @@
@@ -3017,7 +3311,7 @@ index 6b073281702..0ed4716aee2 100644
  
    async saveText(input: SaveTextSpill): Promise<SpillRef> {
 diff --git a/packages/spill/spill-local/src/store.ts b/packages/spill/spill-local/src/store.ts
-index ba518cf035f..11eef8c7c71 100644
+index ba518cf035..11eef8c7c7 100644
 --- a/packages/spill/spill-local/src/store.ts
 +++ b/packages/spill/spill-local/src/store.ts
 @@ -34,10 +34,15 @@ let defaultRoot: string | undefined
@@ -3038,7 +3332,7 @@ index ba518cf035f..11eef8c7c71 100644
  /* jscpd:ignore-start */
  /**
 diff --git a/packages/subprocess/subprocess-local/README.i18n.yaml b/packages/subprocess/subprocess-local/README.i18n.yaml
-index c6d90f51828..1edcca224bc 100644
+index c6d90f5182..1edcca224b 100644
 --- a/packages/subprocess/subprocess-local/README.i18n.yaml
 +++ b/packages/subprocess/subprocess-local/README.i18n.yaml
 @@ -24,8 +24,8 @@
@@ -3053,7 +3347,7 @@ index c6d90f51828..1edcca224bc 100644
    en: 7f14cd108b614c98
    zh: da54e49e2b1896d2
 diff --git a/packages/subprocess/subprocess-local/README.md b/packages/subprocess/subprocess-local/README.md
-index 0767daef822..2f6b18bd65a 100644
+index 0767daef82..2f6b18bd65 100644
 --- a/packages/subprocess/subprocess-local/README.md
 +++ b/packages/subprocess/subprocess-local/README.md
 @@ -44,6 +44,8 @@ Windows ordinary subprocesses start the private Job runner with `windowsHide` an
@@ -3066,7 +3360,7 @@ index 0767daef822..2f6b18bd65a 100644
  
  The `./output` export shares this collector and retained-spill storage with process adapters. `snapshot()` returns the retained raw bytes and total byte count, allowing remote adapters to preserve offsets without forwarding the complete stream.
 diff --git a/packages/subprocess/subprocess-local/README.zh.md b/packages/subprocess/subprocess-local/README.zh.md
-index f78f06c8b1e..6f59348c1ce 100644
+index f78f06c8b1..6f59348c1c 100644
 --- a/packages/subprocess/subprocess-local/README.zh.md
 +++ b/packages/subprocess/subprocess-local/README.zh.md
 @@ -44,6 +44,8 @@ Windows 普通子进程通过 `windowsHide` 启动私有 Job runner，并为原
@@ -3079,7 +3373,7 @@ index f78f06c8b1e..6f59348c1ce 100644
  
  `./output` 导出向进程适配器共享该收集器与保留 spill 的存储。`snapshot()` 返回保留的原始字节及总字节数，使远程适配器能够保留偏移量，而无需转发完整的流。
 diff --git a/packages/subprocess/subprocess-local/src/output.ts b/packages/subprocess/subprocess-local/src/output.ts
-index c30097e27c7..4b065f9f5b5 100644
+index c30097e27c..4b065f9f5b 100644
 --- a/packages/subprocess/subprocess-local/src/output.ts
 +++ b/packages/subprocess/subprocess-local/src/output.ts
 @@ -33,7 +33,7 @@ let defaultSpillDir: string | undefined
@@ -3101,7 +3395,7 @@ index c30097e27c7..4b065f9f5b5 100644
  })
  
 diff --git a/packages/util/file-operations/src/index.ts b/packages/util/file-operations/src/index.ts
-index 5911a4cdc0a..dc0b49bade4 100644
+index 5911a4cdc0..dc0b49bade 100644
 --- a/packages/util/file-operations/src/index.ts
 +++ b/packages/util/file-operations/src/index.ts
 @@ -609,11 +609,15 @@ export async function fileOperation(
@@ -3124,7 +3418,7 @@ index 5911a4cdc0a..dc0b49bade4 100644
  
    // A missing target keeps its identity across creation: the nearest existing ancestor's realpath plus the rest.
 diff --git a/packages/util/workspace-path/README.i18n.yaml b/packages/util/workspace-path/README.i18n.yaml
-index 165928ecde4..33dc7bf33e9 100644
+index 165928ecde..33dc7bf33e 100644
 --- a/packages/util/workspace-path/README.i18n.yaml
 +++ b/packages/util/workspace-path/README.i18n.yaml
 @@ -15,8 +15,8 @@
@@ -3139,7 +3433,7 @@ index 165928ecde4..33dc7bf33e9 100644
    en: 1e6d448f4f0030c4
    zh: c050dd5e470fe47b
 diff --git a/packages/util/workspace-path/README.md b/packages/util/workspace-path/README.md
-index 95aa8cbb1d9..24ee34120a7 100644
+index 95aa8cbb1d..24ee34120a 100644
 --- a/packages/util/workspace-path/README.md
 +++ b/packages/util/workspace-path/README.md
 @@ -26,7 +26,7 @@ Browser-safe path helpers shared by Workspace-facing client and controller packa
@@ -3152,7 +3446,7 @@ index 95aa8cbb1d9..24ee34120a7 100644
  `fileMediaUrl(base, path, target?)` builds an authenticated file-route URL from an already-decoded absolute path and an optional `{ sessionId, hostId? }` target; a target with `hostId` adds `sessionId=...&host=...`. It accepts HTTP(S) application bases and the Desktop `dsh-app://app/` origin, preserves literal percent signs and deployment prefixes, and rejects other application bases, relative paths, network-path prefixes, and control characters. Markdown owners decode authored URLs before calling it; native file-card paths are passed unchanged.
  
 diff --git a/packages/util/workspace-path/README.zh.md b/packages/util/workspace-path/README.zh.md
-index 89d6cf244a5..7810a7750a0 100644
+index 89d6cf244a..7810a7750a 100644
 --- a/packages/util/workspace-path/README.zh.md
 +++ b/packages/util/workspace-path/README.zh.md
 @@ -26,7 +26,7 @@ kind: "package-library"
@@ -3165,7 +3459,7 @@ index 89d6cf244a5..7810a7750a0 100644
  `fileMediaUrl(base, path, target?)` 从已解码的绝对路径与可选 `{ sessionId, hostId? }` 目标生成带认证文件路由的 URL，目标带 `hostId` 时附加 `sessionId=...&host=...`，支持 HTTP(S) 应用基址与桌面端 `dsh-app://app/` 来源，保留字面量百分号与部署前缀，并拒绝其他应用基址、相对路径、网络路径前缀和控制字符。Markdown 调用方先解码所写 URL；原生文件卡片路径原样传入。
  
 diff --git a/packages/util/workspace-path/src/file-address.ts b/packages/util/workspace-path/src/file-address.ts
-index 5d70927c27e..6c2a8cb9bd1 100644
+index 5d70927c27..6c2a8cb9bd 100644
 --- a/packages/util/workspace-path/src/file-address.ts
 +++ b/packages/util/workspace-path/src/file-address.ts
 @@ -58,6 +58,19 @@ function isDriveSegment(segment: string | undefined): boolean {
@@ -3198,7 +3492,7 @@ index 5d70927c27e..6c2a8cb9bd1 100644
    return `${FILE_ADDRESS_PREFIX}session/${encodeSegment(sessionId)}/${encodePath(normalized)}${query}`
  }
 diff --git a/packages/util/workspace-path/src/index.ts b/packages/util/workspace-path/src/index.ts
-index 705aaf3e64c..5e8920ddce5 100644
+index 705aaf3e64..5e8920ddce 100644
 --- a/packages/util/workspace-path/src/index.ts
 +++ b/packages/util/workspace-path/src/index.ts
 @@ -2,7 +2,7 @@
@@ -3250,7 +3544,7 @@ index 705aaf3e64c..5e8920ddce5 100644
 +  return new URL(`api/file?path=${encodeURIComponent(spelled)}${query}`, base).href
  }
 diff --git a/packages/util/workspace-path/tests/file-address.spec.ts b/packages/util/workspace-path/tests/file-address.spec.ts
-index 80bdb993152..c7ebf0cd0ea 100644
+index 80bdb99315..c7ebf0cd0e 100644
 --- a/packages/util/workspace-path/tests/file-address.spec.ts
 +++ b/packages/util/workspace-path/tests/file-address.spec.ts
 @@ -33,6 +33,16 @@ describe('file addresses', () => {
@@ -3271,7 +3565,7 @@ index 80bdb993152..c7ebf0cd0ea 100644
      '../outside/a.txt',
      'dir/../outside/a.txt',
 diff --git a/packages/util/workspace-path/tests/file-media-url.spec.ts b/packages/util/workspace-path/tests/file-media-url.spec.ts
-index 84b749812a9..055d34dc3a0 100644
+index 84b749812a..055d34dc3a 100644
 --- a/packages/util/workspace-path/tests/file-media-url.spec.ts
 +++ b/packages/util/workspace-path/tests/file-media-url.spec.ts
 @@ -14,6 +14,13 @@ describe('fileMediaUrl', () => {
@@ -3289,7 +3583,7 @@ index 84b749812a9..055d34dc3a0 100644
      'serves decoded native paths through the Desktop application %s', (base) => {
        for (const path of ['/work/测试 文件#100%.png', 'C:\\work\\测试 文件.png']) {
 diff --git a/packages/util/workspace-path/tests/index.spec.ts b/packages/util/workspace-path/tests/index.spec.ts
-index 788170bed0c..fd3b8b04ab2 100644
+index 788170bed0..fd3b8b04ab 100644
 --- a/packages/util/workspace-path/tests/index.spec.ts
 +++ b/packages/util/workspace-path/tests/index.spec.ts
 @@ -35,6 +35,10 @@ describe('Workspace path helpers', () => {
@@ -3330,7 +3624,7 @@ index 788170bed0c..fd3b8b04ab2 100644
      expect(abbreviateHomePath('/Users/u', '/Users/u')).toBe('~')
      expect(abbreviateHomePath('/Users/u/', '/Users/u')).toBe('~')
 diff --git a/snapshots/sdk/desktop-ptc-context-scoped/system-prompt.expected.md b/snapshots/sdk/desktop-ptc-context-scoped/system-prompt.expected.md
-index e1786fb674e..425f98738e0 100644
+index e1786fb674..425f98738e 100644
 --- a/snapshots/sdk/desktop-ptc-context-scoped/system-prompt.expected.md
 +++ b/snapshots/sdk/desktop-ptc-context-scoped/system-prompt.expected.md
 @@ -4,7 +4,7 @@ You are a coding agent powered by the deepseek-v4-flash model.
@@ -3343,7 +3637,7 @@ index e1786fb674e..425f98738e0 100644
  Tokens prefixed with @ are paths the user explicitly referenced. Relative paths resolve from the workspace root; absolute paths identify files or directories on the host. A trailing slash marks a directory: list it when its contents matter. Anything else is a file: use the read tool when its contents are needed, and do not claim to have inspected it before reading. @"..." quotes a path containing spaces.
  
 diff --git a/snapshots/sdk/tool-error-details-scoped/system-prompt.expected.md b/snapshots/sdk/tool-error-details-scoped/system-prompt.expected.md
-index bb1161d90a1..9e669bafe54 100644
+index bb1161d90a..9e669bafe5 100644
 --- a/snapshots/sdk/tool-error-details-scoped/system-prompt.expected.md
 +++ b/snapshots/sdk/tool-error-details-scoped/system-prompt.expected.md
 @@ -32,7 +32,7 @@ Bash, formatters, code generators, and scripts can overwrite concurrent edits wi
@@ -3356,7 +3650,7 @@ index bb1161d90a1..9e669bafe54 100644
  ## Writing code for run_code
  
 diff --git a/snapshots/session/advanced-toolchain-scoped/system-prompt.expected.md b/snapshots/session/advanced-toolchain-scoped/system-prompt.expected.md
-index 6d45904ee2f..758a00903d3 100644
+index 6d45904ee2..758a00903d 100644
 --- a/snapshots/session/advanced-toolchain-scoped/system-prompt.expected.md
 +++ b/snapshots/session/advanced-toolchain-scoped/system-prompt.expected.md
 @@ -32,7 +32,7 @@ Bash, formatters, code generators, and scripts can overwrite concurrent edits wi
@@ -3369,7 +3663,7 @@ index 6d45904ee2f..758a00903d3 100644
  ## Writing code for run_code
  
 diff --git a/snapshots/session/both-mode-turn-scoped/system-prompt.expected.md b/snapshots/session/both-mode-turn-scoped/system-prompt.expected.md
-index 5e9ca8cdc13..f7031f41705 100644
+index 5e9ca8cdc1..f7031f4170 100644
 --- a/snapshots/session/both-mode-turn-scoped/system-prompt.expected.md
 +++ b/snapshots/session/both-mode-turn-scoped/system-prompt.expected.md
 @@ -4,7 +4,7 @@ You are a coding assistant powered by the deepseek-v4-flash model.
@@ -3382,7 +3676,7 @@ index 5e9ca8cdc13..f7031f41705 100644
  Check the [exit code: N] marker on every bash result; investigate failures before moving on.
  
 diff --git a/snapshots/session/computer-use-cua-driver-mcp-ptc-scoped/system-prompt.expected.md b/snapshots/session/computer-use-cua-driver-mcp-ptc-scoped/system-prompt.expected.md
-index 2228f571d6a..e33e211edd9 100644
+index 2228f571d6..e33e211edd 100644
 --- a/snapshots/session/computer-use-cua-driver-mcp-ptc-scoped/system-prompt.expected.md
 +++ b/snapshots/session/computer-use-cua-driver-mcp-ptc-scoped/system-prompt.expected.md
 @@ -4,7 +4,7 @@ You are a coding assistant powered by the deepseek-v4-flash-vision-exp model. Yo
@@ -3395,7 +3689,7 @@ index 2228f571d6a..e33e211edd9 100644
  Check the [exit code: N] marker on every bash result; investigate failures before moving on.
  
 diff --git a/snapshots/session/cua-ptc-scoped/system-prompt.expected.md b/snapshots/session/cua-ptc-scoped/system-prompt.expected.md
-index 73c578bf404..5285e4e1d4a 100644
+index 73c578bf40..5285e4e1d4 100644
 --- a/snapshots/session/cua-ptc-scoped/system-prompt.expected.md
 +++ b/snapshots/session/cua-ptc-scoped/system-prompt.expected.md
 @@ -4,7 +4,7 @@ You are a coding assistant powered by the deepseek-v4-flash-vision-exp model.
@@ -3408,7 +3702,7 @@ index 73c578bf404..5285e4e1d4a 100644
  Check the [exit code: N] marker on every bash result; investigate failures before moving on.
  
 diff --git a/snapshots/session/cua-run-code-ptc-scoped/system-prompt.expected.md b/snapshots/session/cua-run-code-ptc-scoped/system-prompt.expected.md
-index 7c6ebcfce4f..360df3ad8ec 100644
+index 7c6ebcfce4..360df3ad8e 100644
 --- a/snapshots/session/cua-run-code-ptc-scoped/system-prompt.expected.md
 +++ b/snapshots/session/cua-run-code-ptc-scoped/system-prompt.expected.md
 @@ -4,7 +4,7 @@ You are a coding assistant powered by the deepseek-v4-flash model.
@@ -3421,7 +3715,7 @@ index 7c6ebcfce4f..360df3ad8ec 100644
  Check the [exit code: N] marker on every bash result; investigate failures before moving on.
  
 diff --git a/snapshots/session/mcp-resources-ptc-scoped/system-prompt.expected.md b/snapshots/session/mcp-resources-ptc-scoped/system-prompt.expected.md
-index 213d3524cbd..24eb92698b0 100644
+index 213d3524cb..24eb92698b 100644
 --- a/snapshots/session/mcp-resources-ptc-scoped/system-prompt.expected.md
 +++ b/snapshots/session/mcp-resources-ptc-scoped/system-prompt.expected.md
 @@ -4,7 +4,7 @@ You are a coding assistant powered by the deepseek-v4-flash model. Your bash too
@@ -3434,7 +3728,7 @@ index 213d3524cbd..24eb92698b0 100644
  Check the [exit code: N] marker on every bash result; investigate failures before moving on.
  
 diff --git a/snapshots/session/office-progressive-ptc-scoped/system-prompt.expected.md b/snapshots/session/office-progressive-ptc-scoped/system-prompt.expected.md
-index 68f9d410d07..5874d4ed49a 100644
+index 68f9d410d0..5874d4ed49 100644
 --- a/snapshots/session/office-progressive-ptc-scoped/system-prompt.expected.md
 +++ b/snapshots/session/office-progressive-ptc-scoped/system-prompt.expected.md
 @@ -4,7 +4,7 @@ You are a coding assistant powered by the deepseek-v4-flash model. Your bash too
@@ -3447,7 +3741,7 @@ index 68f9d410d07..5874d4ed49a 100644
  Use the read tool — not shell commands like cat, sed, head, or tail — to inspect text files. Use offset and limit to read a line range or continue a large file.
  
 diff --git a/snapshots/session/ptc-policy-change/system-prompt.expected.md b/snapshots/session/ptc-policy-change/system-prompt.expected.md
-index 8e34ef04429..dc5f6d0f6a1 100644
+index 8e34ef0442..dc5f6d0f6a 100644
 --- a/snapshots/session/ptc-policy-change/system-prompt.expected.md
 +++ b/snapshots/session/ptc-policy-change/system-prompt.expected.md
 @@ -4,7 +4,7 @@ You are a coding assistant powered by the deepseek-v4-flash model.
@@ -3460,7 +3754,7 @@ index 8e34ef04429..dc5f6d0f6a1 100644
  Check the [exit code: N] marker on every bash result; investigate failures before moving on.
  
 diff --git a/snapshots/session/ptc-read-image-scoped/system-prompt.expected.md b/snapshots/session/ptc-read-image-scoped/system-prompt.expected.md
-index 016d50029d5..1dc17a91c91 100644
+index 016d50029d..1dc17a91c9 100644
 --- a/snapshots/session/ptc-read-image-scoped/system-prompt.expected.md
 +++ b/snapshots/session/ptc-read-image-scoped/system-prompt.expected.md
 @@ -4,7 +4,7 @@ You are a coding assistant powered by the deepseek-v4-flash-vision-exp model.
@@ -3473,7 +3767,7 @@ index 016d50029d5..1dc17a91c91 100644
  Check the [exit code: N] marker on every bash result; investigate failures before moving on.
  
 diff --git a/snapshots/session/ptc-scoped-repl/system-prompt.expected.md b/snapshots/session/ptc-scoped-repl/system-prompt.expected.md
-index badfe61c5e0..64aed94d1fb 100644
+index badfe61c5e..64aed94d1f 100644
 --- a/snapshots/session/ptc-scoped-repl/system-prompt.expected.md
 +++ b/snapshots/session/ptc-scoped-repl/system-prompt.expected.md
 @@ -4,7 +4,7 @@ You are a coding assistant powered by the deepseek-flash model.
@@ -3486,7 +3780,7 @@ index badfe61c5e0..64aed94d1fb 100644
  Check the [exit code: N] marker on every bash result; investigate failures before moving on.
  
 diff --git a/snapshots/session/ptc-worktree/system-prompt.expected.md b/snapshots/session/ptc-worktree/system-prompt.expected.md
-index 7ef526cde7b..7a00b10da62 100644
+index 7ef526cde7..7a00b10da6 100644
 --- a/snapshots/session/ptc-worktree/system-prompt.expected.md
 +++ b/snapshots/session/ptc-worktree/system-prompt.expected.md
 @@ -4,7 +4,7 @@ You are a coding assistant powered by the deepseek-v4-flash model.
@@ -3499,7 +3793,7 @@ index 7ef526cde7b..7a00b10da62 100644
  Check the [exit code: N] marker on every bash result; investigate failures before moving on.
  
 diff --git a/snapshots/session/pwsh-tool-turn/tool-schemas.expected.json b/snapshots/session/pwsh-tool-turn/tool-schemas.expected.json
-index 6800c2d2ac9..7a5f51d8feb 100644
+index 6800c2d2ac..7a5f51d8fe 100644
 --- a/snapshots/session/pwsh-tool-turn/tool-schemas.expected.json
 +++ b/snapshots/session/pwsh-tool-turn/tool-schemas.expected.json
 @@ -176,13 +176,13 @@
@@ -3547,7 +3841,7 @@ index 6800c2d2ac9..7a5f51d8feb 100644
          },
          "required": [
 diff --git a/snapshots/web/official-subagent-bundle/system-prompt.expected.md b/snapshots/web/official-subagent-bundle/system-prompt.expected.md
-index cfa008a425f..6c912b70e31 100644
+index cfa008a425..6c912b70e3 100644
 --- a/snapshots/web/official-subagent-bundle/system-prompt.expected.md
 +++ b/snapshots/web/official-subagent-bundle/system-prompt.expected.md
 @@ -4,7 +4,7 @@ You are a coding agent powered by the deepseek-v4-flash model.
@@ -3560,7 +3854,7 @@ index cfa008a425f..6c912b70e31 100644
  Tokens prefixed with @ are paths the user explicitly referenced. Relative paths resolve from the workspace root; absolute paths identify files or directories on the host. A trailing slash marks a directory: list it when its contents matter. Anything else is a file: use the read tool when its contents are needed, and do not claim to have inspected it before reading. @"..." quotes a path containing spaces.
  
 diff --git a/snapshots/web/optional-string-editor/system-prompt.expected.md b/snapshots/web/optional-string-editor/system-prompt.expected.md
-index b4b6adfa157..ed528d315e9 100644
+index b4b6adfa15..ed528d315e 100644
 --- a/snapshots/web/optional-string-editor/system-prompt.expected.md
 +++ b/snapshots/web/optional-string-editor/system-prompt.expected.md
 @@ -4,7 +4,7 @@ You are a coding agent powered by the deepseek-v4-flash model.
@@ -3573,7 +3867,7 @@ index b4b6adfa157..ed528d315e9 100644
  Tokens prefixed with @ are paths the user explicitly referenced. Relative paths resolve from the workspace root; absolute paths identify files or directories on the host. A trailing slash marks a directory: list it when its contents matter. Anything else is a file: use the read tool when its contents are needed, and do not claim to have inspected it before reading. @"..." quotes a path containing spaces.
  
 diff --git a/snapshots/web/ptc-round-scoped/system-prompt.expected.md b/snapshots/web/ptc-round-scoped/system-prompt.expected.md
-index 18a04f2dd47..760280e3985 100644
+index 18a04f2dd4..760280e398 100644
 --- a/snapshots/web/ptc-round-scoped/system-prompt.expected.md
 +++ b/snapshots/web/ptc-round-scoped/system-prompt.expected.md
 @@ -4,7 +4,7 @@ You are a coding agent powered by the deepseek-v4-flash model.

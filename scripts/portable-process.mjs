@@ -1,4 +1,63 @@
 /** 便携实例身份校验与独立启动。 */
+
+let cachedPowerShell
+let cachedPython
+
+/**
+ * 解析 PowerShell 可执行文件：优先 PATH 上可用的 pwsh.exe，缺失时回退
+ * SystemRoot 下的 Windows PowerShell 5.1（再退 PATH 的 powershell.exe）。
+ * 结果缓存；传 options（如测试注入 spawnSyncImpl / existsSyncImpl）时不读写缓存。
+ */
+export function resolvePowerShellExecutable(options = {}) {
+  const custom = Object.keys(options).length > 0
+  if (!custom && cachedPowerShell !== undefined) return cachedPowerShell
+  const spawnImpl = options.spawnSyncImpl ?? spawnSync
+  const existsImpl = options.existsSyncImpl ?? existsSync
+  const env = options.env ?? process.env
+  const probe = spawnImpl('pwsh.exe', ['-NoProfile', '-NonInteractive', '-Command', 'exit 0'], {
+    windowsHide: true, timeout: 10_000, stdio: 'ignore',
+  })
+  let resolved
+  if (!probe.error && probe.status === 0) {
+    resolved = 'pwsh.exe'
+  } else {
+    const systemRoot = env.SystemRoot || 'C:\\Windows'
+    const winPs = join(systemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
+    resolved = existsImpl(winPs) ? winPs : 'powershell.exe'
+  }
+  if (!custom) cachedPowerShell = resolved
+  return resolved
+}
+
+/**
+ * 解析 Python 解释器：PYTHON 环境变量（显式指定则校验后严格使用）→ PATH python → py -3。
+ * 返回 { command, prefixArgs }；找不到时抛出带 PYTHON 提示的错误，由调用方在 spawn 前处理。
+ */
+export function resolvePythonExecutable(options = {}) {
+  const custom = Object.keys(options).length > 0
+  if (!custom && cachedPython !== undefined) return cachedPython
+  const spawnImpl = options.spawnSyncImpl ?? spawnSync
+  const env = options.env ?? process.env
+  const probe = (command, prefixArgs) => {
+    try {
+      const r = spawnImpl(command, [...prefixArgs, '--version'], { windowsHide: true, timeout: 10_000, encoding: 'utf8' })
+      return !r.error && r.status === 0
+    } catch { return false }
+  }
+  let found
+  const explicit = (env.PYTHON ?? '').trim()
+  if (explicit !== '') {
+    if (probe(explicit, [])) found = { command: explicit, prefixArgs: [] }
+    else throw Error(`环境变量 PYTHON 指定的解释器不可执行（--version 探测失败）：${explicit}`)
+  } else {
+    if (probe('python', [])) found = { command: 'python', prefixArgs: [] }
+    else if (probe('python.exe', [])) found = { command: 'python.exe', prefixArgs: [] }
+    else if (probe('py.exe', ['-3'])) found = { command: 'py.exe', prefixArgs: ['-3'] }
+    else throw Error('找不到可用的 Python 解释器（已尝试 PATH 的 python 与 py -3）；请安装 Python 或设置环境变量 PYTHON 指向 python.exe')
+  }
+  if (!custom) cachedPython = found
+  return found
+}
 import { spawnSync } from 'node:child_process'
 import { existsSync, realpathSync, statSync } from 'node:fs'
 import { basename, dirname, isAbsolute, join } from 'node:path'
@@ -63,7 +122,7 @@ export function launchPortableProcess(exePath, args = []) {
     '[Console]::WriteLine($launch.ProcessId)',
   ].join('\n')
   const encoded = Buffer.from(script, 'utf16le').toString('base64')
-  const result = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', encoded], {
+  const result = spawnSync(resolvePowerShellExecutable(), ['-NoProfile', '-NonInteractive', '-EncodedCommand', encoded], {
     encoding: 'utf8', windowsHide: true,
   })
   if (result.error) throw result.error

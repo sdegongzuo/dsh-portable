@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { findInstanceProcesses, findPortListener, listProcesses } from './local-multi-instance-lib.mjs'
-import { assertPortableCallerHome, portableRootForExecutable } from './portable-process.mjs'
+import { assertPortableCallerHome, portableRootForExecutable, resolvePowerShellExecutable, resolvePythonExecutable } from './portable-process.mjs'
 
 export async function stopPortable(exePath, { force = false, endSession = false, audit = () => {} } = {}) {
   const root = portableRootForExecutable(exePath)
@@ -30,8 +30,10 @@ export async function stopPortable(exePath, { force = false, endSession = false,
   } else if (endSession) {
     request('end-session')
     const script = fileURLToPath(new URL('./graceful-stop-dsh-instance.py', import.meta.url))
-    const result = spawnSync('python', [script, exePath, '--end-session', '--pid', String(main.pid)], { stdio: 'inherit', windowsHide: true })
-    if (result.error) throw result.error
+    let python
+    try { python = resolvePythonExecutable() } catch (error) { throw Error(`无法运行结束会话脚本：${error.message}`) }
+    const result = spawnSync(python.command, [...python.prefixArgs, script, exePath, '--end-session', '--pid', String(main.pid)], { stdio: 'inherit', windowsHide: true })
+    if (result.error) throw Error(`启动 Python（${python.command}）失败：${result.error.message}（可设置环境变量 PYTHON 指定解释器）`)
     if (result.status !== 0) throw Error(`结束会话请求失败，退出码 ${result.status}`)
     if (await waitUntilGone(exePath, main, 20_000)) return settled('end-session')
   } else {
@@ -48,31 +50,89 @@ export async function stopPortable(exePath, { force = false, endSession = false,
   throw Error(`实例仍有进程在运行，请在 ${root} 的「应用 → 退出」完成退出后重试`)
 }
 
-/** 同一个 Process 持有句柄，先核验映像与创建时间，再发送关窗请求或执行明确授权的强退。 */
-function nativeStop(target, force) {
-  const script = [
+/** 生成 PS5.1 兼容的退出脚本（不含 ?? 等 PS7 专有语法）。 */
+export function buildNativeStopScript(force) {
+  return [
     "$ErrorActionPreference = 'Stop'",
+    '$ProgressPreference = \'SilentlyContinue\'',
     '[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)',
     '$target = Get-Process -Id ([int]$env:MI_TARGET_PID) -ErrorAction SilentlyContinue',
     'if ($null -eq $target) { [Console]::WriteLine($false); exit 0 }',
     'try {',
     '  $null = $target.Handle',
     '  if ($target.HasExited) { [Console]::WriteLine($false); exit 0 }',
-    '  if (![string]::Equals($target.Path, $env:MI_TARGET_EXE, [StringComparison]::OrdinalIgnoreCase) -or',
-    '      ([DateTimeOffset]$target.StartTime).ToUnixTimeMilliseconds() -ne [long]$env:MI_TARGET_CREATED_AT) {',
+    '  $targetPath = if ($target.Path) { [IO.Path]::GetFullPath($target.Path) } else { \'\' }',
+    '  $expectedPath = [IO.Path]::GetFullPath($env:MI_TARGET_EXE)',
+    '  if (![string]::Equals($targetPath, $expectedPath, [StringComparison]::OrdinalIgnoreCase) -or',
+      '      ([DateTimeOffset]$target.StartTime).ToUnixTimeMilliseconds() -ne [long]$env:MI_TARGET_CREATED_AT) {',
     '    throw "退出目标身份已变化（PID $($target.Id)，当前映像 $($target.Path)），拒绝操作"',
     '  }',
-    force ? '  $target.Kill(); [Console]::WriteLine($true)' : '  [Console]::WriteLine($target.CloseMainWindow())',
+    ...(force ? [
+      // 强杀前先收集根进程的全部后代 PID（BFS 顺序即父先子后，反转后就是先杀子后杀父）。
+      '  $selfAncestors = @($PID)',
+      '  $curPid = $PID',
+      '  $all = @(Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId)',
+      '  for ($d = 0; $d -lt 32 -and $curPid; $d++) {',
+        '    $row = $all | Where-Object { $_.ProcessId -eq $curPid } | Select-Object -First 1',
+      '    if ($null -eq $row -or -not $row.ParentProcessId) { break }',
+      '    $curPid = [int]$row.ParentProcessId',
+      '    if ($curPid -and ($selfAncestors -notcontains $curPid)) { $selfAncestors += $curPid }',
+      '  }',
+      '  $childrenOf = @{}',
+      '  foreach ($p in $all) {',
+        '    $ppidKey = [string][int]$p.ParentProcessId',
+        '    if (-not $childrenOf.ContainsKey($ppidKey)) { $childrenOf[$ppidKey] = @() }',
+        '    $childrenOf[$ppidKey] = @($childrenOf[$ppidKey]) + [int]$p.ProcessId',
+      '  }',
+      '  $bfs = New-Object System.Collections.Generic.List[int]',
+      '  $queue = New-Object System.Collections.Generic.Queue[int]',
+      '  $visited = New-Object "System.Collections.Generic.HashSet[int]"',
+      '  [void]$visited.Add([int]$target.Id)',
+      '  $queue.Enqueue([int]$target.Id)',
+      '  while ($queue.Count -gt 0) {',
+      '    $head = $queue.Dequeue()',
+      '    $key = [string]$head',
+      '    if ($childrenOf.ContainsKey($key)) {',
+      '      foreach ($childPid in $childrenOf[$key]) {',
+      '        if ($visited.Add($childPid)) { $bfs.Add($childPid); $queue.Enqueue($childPid) }',
+      '      }',
+      '    }',
+      '  }',
+      '  $ordered = @($bfs.ToArray())',
+      '  [array]::Reverse($ordered)',
+      // 杀子前重新核验根句柄、Path、StartTime 均未变且未退出，防止窗口期内误杀被替换进程。
+      '  $target.Refresh()',
+      '  $targetPath = if ($target.Path) { [IO.Path]::GetFullPath($target.Path) } else { \'\' }',
+      '  if ($target.HasExited -or ![string]::Equals($targetPath, $expectedPath, [StringComparison]::OrdinalIgnoreCase) -or ([DateTimeOffset]$target.StartTime).ToUnixTimeMilliseconds() -ne [long]$env:MI_TARGET_CREATED_AT) {',
+      '    throw "强退前目标身份再次核验失败（PID $($target.Id)），已中止"',
+      '  }',
+      '  foreach ($childPid in $ordered) {',
+      '    if ($selfAncestors -contains $childPid) { continue }',
+      '    Stop-Process -Id $childPid -Force -ErrorAction SilentlyContinue',
+      '  }',
+      '  $target.Refresh()',
+      '  if (-not $target.HasExited) { $target.Kill() }',
+      '  [Console]::WriteLine($true)',
+    ] : [
+      '  [Console]::WriteLine($target.CloseMainWindow())',
+    ]),
     '} finally { $target.Dispose() }',
   ].join('\n')
+}
+
+/** 同一个 Process 持有句柄，先核验映像与创建时间，再发送关窗请求或执行明确授权的强退（含子进程树）。 */
+export function nativeStop(target, force, options = {}) {
+  const script = buildNativeStopScript(force)
   const encoded = Buffer.from(script, 'utf16le').toString('base64')
-  const result = spawnSync('pwsh.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', encoded], {
-    encoding: 'utf8', windowsHide: true,
+  const psExe = options.powerShell ?? resolvePowerShellExecutable()
+  const spawnImpl = options.spawnSyncImpl ?? spawnSync
+  const result = spawnImpl(psExe, ['-NoProfile', '-NonInteractive', '-EncodedCommand', encoded], {
+    encoding: 'utf8', windowsHide: true, timeout: 60_000,
     env: { ...process.env, MI_TARGET_PID: String(target.pid), MI_TARGET_EXE: target.exePath, MI_TARGET_CREATED_AT: String(target.createdAt) },
   })
-  if (result.error) throw result.error
-  if (result.status !== 0) throw Error(`退出请求失败：${result.stderr.trim() || `exit=${result.status}`}`)
-  return result.stdout.trim() === 'True'
+  if (result.error) throw Error(`PowerShell（${psExe}）调用失败：${result.error.message}`)
+  if (result.status !== 0) throw Error(`退出请求失败：${(result.stderr ?? '').trim() || `exit=${result.status}`}`)
+  return (result.stdout ?? '').trim() === 'True'
 }
 
 function findOriginalMain(exePath, target, snapshot) {

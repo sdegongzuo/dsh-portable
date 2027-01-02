@@ -1,14 +1,25 @@
 /** 比对出厂运行时清单；只放行明确登记的运行期可变文件，其余差异一律失败。 */
 export const CUA_WINDOWS_RUNTIME_LOG = 'node_modules/@deepseek-ai/dsh-cua-windows/native/bin/win-x64/dsh-cua-windows.log'
 
+function toUniqueMap(files, label) {
+  const map = new Map()
+  for (const file of files) {
+    if (map.has(file.path)) throw new Error(`desktop runtime: duplicate inventory path in ${label}: ${file.path}`)
+    map.set(file.path, file)
+  }
+  return map
+}
+
 export function compareRuntimeInventory(expectedFiles, actualFiles, mutablePaths = []) {
-  const expected = new Map(expectedFiles.map(file => [file.path, file]))
-  const actual = new Map(actualFiles.map(file => [file.path, file]))
+  const expected = toUniqueMap(expectedFiles, 'expected')
+  const actual = toUniqueMap(actualFiles, 'actual')
   const mutable = new Set(mutablePaths)
   const missing = [...expected.keys()].filter(path => !actual.has(path)).sort()
   const changed = expectedFiles.filter(file => {
     const found = actual.get(file.path)
-    return found !== undefined && (found.sha256 !== file.sha256 || found.bytes !== file.bytes)
+    if (found === undefined) return false
+    return found.sha256 !== file.sha256 || found.bytes !== file.bytes
+      || (file.executable !== undefined && found.executable !== undefined && found.executable !== file.executable)
   }).map(file => file.path).sort()
   const extra = [...actual.keys()].filter(path => !expected.has(path)).sort()
   const knownMutable = extra.filter(path => mutable.has(path))

@@ -22,4 +22,18 @@ describe('便携运行时运行期文件豁免', () => {
     expect(() => assertRuntimeInventory([{ ...shipped, path }], [{ ...shipped, path, bytes: 9 }], [path])).toThrow(`changed=${path}`)
     expect(compareRuntimeInventory([{ ...shipped, path }], [{ ...shipped, path }], [path]).knownMutable).toEqual([])
   })
+
+  it('清单里重复 path 直接抛错，不被 Map 静默覆盖', () => {
+    const evil = { ...shipped, sha256: 'evil-sha', bytes: 999 }
+    // 反向验证：若 Map 后值覆盖前值，[shipped, evil] 对 [evil] 会漏报 changed 而静默通过
+    expect(() => assertRuntimeInventory([shipped, evil], [evil])).toThrow(/duplicate inventory path in expected.*index\.js/u)
+    expect(() => compareRuntimeInventory([evil, shipped], [evil])).toThrow(/duplicate inventory path in expected/u)
+    expect(() => compareRuntimeInventory([shipped], [shipped, { ...shipped, bytes: 99 }])).toThrow(/duplicate inventory path in actual/u)
+  })
+
+  it('带 executable 元数据时权限位变化也算改动（未提供则不强制）', () => {
+    const withExec = { ...shipped, executable: false }
+    expect(compareRuntimeInventory([withExec], [{ ...shipped, executable: true }]).changed).toEqual([shipped.path])
+    expect(compareRuntimeInventory([withExec], [shipped]).changed).toEqual([])
+  })
 })

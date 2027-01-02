@@ -36,6 +36,9 @@ const registration = await import(new URL('../scripts/plugin-registration.mjs', 
   pluginFileSpecForTarball(tarballName: string): string
   pluginTarballName(pluginName: string, version: string): string
 }
+const lazyToolsMeta = (await import(new URL('../scripts/lazy-tools-bundle.mjs', import.meta.url).href) as {
+  readLazyToolsMeta(): { version: string, tarballName: string, spec: string }
+}).readLazyToolsMeta()
 const testRoot = join(localPaths.buildRoot(), 'desktop-package-test-evidence')
 if (process.platform === 'win32' && !/^D:[\\/]/i.test(testRoot)) {
   throw new Error('保留式打包测试需要将 DSH_DESKTOP_BUILD_ROOT 配置到 D 盘，拒绝向其他盘写入测试文件')
@@ -230,9 +233,11 @@ describe('每次发布的完整便携包', () => {
     const resolvedInZip = posix.normalize(posix.join('home/profiles/desktop', spec.slice('file:'.length)))
     expect(resolvedInZip).toBe(`vendor/${tarballName}`)
     expect(zip.names).toContain(resolvedInZip)
-    const lazySpec = registration.pluginFileSpec('dsh-lazy-tools', '0.1.0')
-    expect(zip.profile.dependencies['dsh-lazy-tools']).toBe(lazySpec)
-    expect(zip.names).toContain('vendor/dsh-lazy-tools-0.1.0.tgz')
+    // 版本号取自 lazy-tools 包真实 package.json（经 readLazyToolsMeta），升版后无需改测试硬编码。
+    expect(lazyToolsMeta.spec).toBe(registration.pluginFileSpec('dsh-lazy-tools', lazyToolsMeta.version))
+    expect(zip.profile.dependencies['dsh-lazy-tools']).toBe(lazyToolsMeta.spec)
+    expect(zip.names).toContain(`vendor/${lazyToolsMeta.tarballName}`)
+    expect(posix.normalize(posix.join('home/profiles/desktop', lazyToolsMeta.spec.slice('file:'.length)))).toBe(`vendor/${lazyToolsMeta.tarballName}`)
     // 未发布 npm 的随包第三方插件同样走 file: 指向包根 tarball，否则更新其它插件时 pnpm 全量解析会 404。
     for (const name of ['@sdegongzuo/dsh-rtk', 'dsh-elevate-plugin']) {
       const plugin = vendorManifest.plugins.find((item: { name: string }) => item.name === name)

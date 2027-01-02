@@ -18,6 +18,13 @@
  *   - Calling `cua_run_code` or `cua` before activating `cua` automatically
  *     activates `cua` and returns the full CUA instructions in the denial
  *     message so the model can retry immediately, still with zero system mutation.
+ *   - On PTC, `tools:sdk` is parsed by real Markdown tool blocks (or legacy interface
+ *     members) so stripping and per-block diffing keep managed tools out of
+ *     system prompt diffs and never misclassify them as external MCP deltas.
+ *   - Activation calls are serialized per agent (both `activate_capability` and
+ *     CUA auto-activation). Resume and fork (startup with a seeded session history)
+ *     restore frozen catalog/SDK, external deltas, and delivered docs from
+ *     committed session events before route masks are applied.
  */
 
 export const name = 'dsh-lazy-tools'
@@ -97,8 +104,8 @@ export const CAPABILITIES = Object.freeze([
     id: 'plugin_manager',
     label: 'Plugin Manager',
     summary:
-      'List, install, uninstall, enable, disable, or inspect DSH plugins and bundles (`plugin_manager`).',
-    tools: Object.freeze(['plugin_manager']),
+      'List, install, uninstall, enable, disable, or inspect DSH plugins and bundles and search the plugin market (`plugin_manager`, `plugin_market`).',
+    tools: Object.freeze(['plugin_manager', 'plugin_market']),
     toolPrefixes: Object.freeze([]),
     sections: Object.freeze([]),
     detectSections: Object.freeze([]),
@@ -273,58 +280,56 @@ const ACTIVATION_META_VERSION = 1
 const CATALOG_MANIFEST_PREFIX = '<!-- lazy-tools:catalog-manifest '
 const CATALOG_MANIFEST_SUFFIX = ' -->'
 
+const MARKDOWN_TOOL_HEADING_RE = /^Available `run_code` tool `(.*)`:$/
+const INTERFACE_OPEN_RE = /^\s*(?:export\s+)?interface\s+(?:ToolArgsMap|ToolOutputMap|ToolArgs|ToolOutput)\s*\{\s*$/
+const MEMBER_PROP_RE = /^\s*(?:"([^"]+)"|'([^']+)'|([A-Za-z_$][\w$-]*))\s*\??\s*:/
+
+function isMarkdownToolBlocksText(text) {
+  return typeof text === 'string' && /^Available `run_code` tool /m.test(text)
+}
+
 /**
- * Extract only the newly inserted TypeScript declaration chunks between a base
- * `tools:sdk` snapshot and a superset `tools:sdk` snapshot after lifting a
- * tool restriction. Runs in O(N) without touching any unchanged declarations.
+ * Parse the real upstream renderToolsSdk() Markdown layout into a non-tool
+ * prefix plus ordered per-tool blocks (heading + description + fenced ts block).
+ * Heading tool names are unescaped per upstream escape rule so keys match
+ * original tool names in `managedToolNames`.
  */
-export function extractSdkDelta(baseSdk, fullSdk) {
-  if (!baseSdk || !fullSdk || baseSdk === fullSdk) return ''
-  const baseLines = baseSdk.split('\n')
-  const fullLines = fullSdk.split('\n')
-  const chunks = []
-  let i = 0
-  let j = 0
-  let current = []
-  while (j < fullLines.length) {
-    if (i < baseLines.length && fullLines[j] === baseLines[i]) {
-      if (current.length > 0) {
-        chunks.push(current.join('\n'))
-        current = []
-      }
-      i += 1
-      j += 1
-    } else {
-      current.push(fullLines[j])
-      j += 1
-    }
+function parseMarkdownSdk(sdkText) {
+  const lines = sdkText.split('\n')
+  const headings = []
+  for (let i = 0; i < lines.length; i += 1) {
+    const match = lines[i].match(MARKDOWN_TOOL_HEADING_RE)
+    if (match) headings.push({ lineIndex: i, name: match[1].replaceAll('\\`', '`') })
   }
-  if (current.length > 0) chunks.push(current.join('\n'))
-  return chunks.join('\n\n')
+  if (headings.length === 0) return undefined
+  const prefixText = lines.slice(0, headings[0].lineIndex).join('\n').replace(/\n+$/, '')
+  const blocks = []
+  for (let i = 0; i < headings.length; i += 1) {
+    const start = headings[i].lineIndex
+    const end = i + 1 < headings.length ? headings[i + 1].lineIndex : lines.length
+    const text = lines.slice(start, end).join('\n').replace(/\n+$/, '')
+    blocks.push({ name: headings[i].name, text })
+  }
+  return { prefixText, blocks }
+}
+
+function joinMarkdownSdk(prefixText, blockTexts) {
+  const parts = []
+  if (prefixText.length > 0) parts.push(prefixText)
+  for (const text of blockTexts) {
+    if (text.length > 0) parts.push(text)
+  }
+  return parts.join('\n\n')
 }
 
 /**
- * Lossless compaction for PTC `tools:sdk`:
- *   1. Strips JSDoc comments inside `interface ToolOutputMap { ... }` (keeps all
- *      types and preserves all parameter descriptions in `ToolArgsMap`).
- *   2. Removes redundant leading indentation on every line.
+ * Scan one line of TS code: track brace depth and cross-line string/comment
+ * state while returning comment-free code (string literals preserved, so URLs
+ * like "https://..." never truncate a trailing semicolon).
  */
-export function compactToolsSdk(sdkText) {
-  if (typeof sdkText !== 'string' || sdkText.length === 0) return sdkText
-  const strippedOutputDocs = sdkText.replace(
-    /interface ToolOutputMap \{[\s\S]*?\n\}/,
-    block => block.replace(/\/\*\*[\s\S]*?\*\/\s*/g, ''),
-  )
-  return strippedOutputDocs
-    .replace(/^[ \t]+/gm, '')
-    .replace(/\n{3,}/g, '\n\n')
-}
-
-/**
- * 统计一行 TS 代码中对 `{` / `}` 嵌套深度的净增量，正确跳过字符串字面量、单行注释与块注释。
- */
-function scanLineStructure(line, state) {
+function scanLine(line, state) {
   let depthDelta = 0
+  let code = ''
   let i = 0
   while (i < line.length) {
     const ch = line[i]
@@ -339,7 +344,9 @@ function scanLineStructure(line, state) {
       continue
     }
     if (state.quote !== null) {
+      code += ch
       if (ch === '\\') {
+        if (i + 1 < line.length) code += next
         i += 2
         continue
       }
@@ -353,26 +360,147 @@ function scanLineStructure(line, state) {
       i += 2
       continue
     }
-    if (ch === '"' || ch === '\'' || ch === '`') {
+    if (ch === '"' || ch === "'" || ch === '`') {
       state.quote = ch
+      code += ch
       i += 1
       continue
     }
     if (ch === '{') depthDelta += 1
     else if (ch === '}') depthDelta -= 1
+    code += ch
     i += 1
   }
-  return depthDelta
+  return { depthDelta, code }
 }
 
-/** 去掉行尾 `// ...` 与 `/* ... *\/` 后判断是否以 `;` 结束当前顶层成员。 */
-function endsWithSemicolon(line) {
-  const trimmed = line.replace(/\/\/.*$/, '').replace(/\/\*[\s\S]*?\*\/\s*$/, '').trimEnd()
-  return trimmed.endsWith(';')
+function trimLeadingBlankLines(lines) {
+  let start = 0
+  while (start < lines.length && lines[start].trim() === '') start += 1
+  return lines.slice(start).join('\n')
 }
 
 /**
- * 仅从 `tools:sdk` 的顶层接口块中剥离属于 `managedToolNames` 的工具声明（含前置 JSDoc）。
+ * Extract legacy TS interface member blocks (JSDoc + property lines), keyed by
+ * member property name. With `allowBare`, also accepts bare member lines
+ * (e.g. extracted from an external delta block without its interface wrapper).
+ */
+function parseLegacyMembers(sdkText, { allowBare = false } = {}) {
+  const lines = sdkText.split('\n')
+  const members = []
+  const scanState = { inBlockComment: false, quote: null }
+  let globalDepth = 0
+  let interfaceDepth = null
+  let pending = []
+  let currentProp = null
+  let sawInterface = false
+
+  for (const line of lines) {
+    const openMatch = line.match(INTERFACE_OPEN_RE)
+    if (interfaceDepth === null && openMatch) {
+      sawInterface = true
+      const { depthDelta } = scanLine(line, scanState)
+      globalDepth += depthDelta
+      interfaceDepth = globalDepth
+      pending = []
+      currentProp = null
+      continue
+    }
+
+    const baseDepth = interfaceDepth !== null ? interfaceDepth : 0
+    const relDepthBefore = globalDepth - baseDepth
+    const preInBlockComment = scanState.inBlockComment
+    const preQuote = scanState.quote
+    const { depthDelta, code } = scanLine(line, scanState)
+    const closingInterface = interfaceDepth !== null && globalDepth + depthDelta < interfaceDepth
+    if (closingInterface) {
+      globalDepth += depthDelta
+      interfaceDepth = null
+      pending = []
+      currentProp = null
+      continue
+    }
+
+    const inCollectScope = interfaceDepth !== null || (allowBare && globalDepth === 0)
+    const bareNoise = allowBare && interfaceDepth === null && (/^\s*#/.test(line) || /^\s*```/.test(line))
+    if (inCollectScope && !bareNoise) {
+      if (currentProp === null && relDepthBefore === 0 && !preInBlockComment && preQuote === null) {
+        const match = code.match(MEMBER_PROP_RE)
+        if (match) currentProp = match[1] ?? match[2] ?? match[3]
+      }
+      pending.push(line)
+      globalDepth += depthDelta
+      const relDepthAfter = globalDepth - baseDepth
+      if (currentProp !== null && relDepthAfter === 0 && !scanState.inBlockComment && scanState.quote === null && code.trimEnd().endsWith(';')) {
+        const text = trimLeadingBlankLines(pending)
+        if (text.length > 0) members.push({ name: currentProp, text })
+        pending = []
+        currentProp = null
+      }
+      continue
+    }
+    globalDepth += depthDelta
+  }
+  return { sawInterface, members }
+}
+
+/**
+ * Extract only newly added or changed tool blocks between two `tools:sdk` snapshots.
+ *   - Real Markdown SDK: diffs a `Map<toolName, block>`; only blocks in `fullSdk`
+ *     that are missing or byte-different from `baseSdk` are returned (with their
+ *     original headings and ts code fences, joined by blank lines). Reordered,
+ *     deleted, or edited lines in unrelated blocks never cause a full dump.
+ *   - Legacy interface SDK: diffs member declarations by property name and
+ *     returns the changed/new member lines (with their JSDoc).
+ */
+export function extractSdkDelta(baseSdk, fullSdk) {
+  if (!baseSdk || !fullSdk || baseSdk === fullSdk) return ''
+  const fullMarkdown = parseMarkdownSdk(fullSdk)
+  if (fullMarkdown !== undefined) {
+    const baseMarkdown = parseMarkdownSdk(baseSdk)
+    const baseMap = new Map((baseMarkdown?.blocks ?? []).map(block => [block.name, block.text]))
+    const changed = []
+    for (const block of fullMarkdown.blocks) {
+      if (!baseMap.has(block.name) || baseMap.get(block.name) !== block.text) changed.push(block.text)
+    }
+    return changed.join('\n\n')
+  }
+  const baseMembers = new Map(parseLegacyMembers(baseSdk, { allowBare: true }).members.map(m => [m.name, m.text]))
+  const fullMembers = parseLegacyMembers(fullSdk, { allowBare: true }).members
+  const changed = []
+  for (const member of fullMembers) {
+    if (!baseMembers.has(member.name) || baseMembers.get(member.name) !== member.text) changed.push(member.text)
+  }
+  return changed.join('\n')
+}
+
+/**
+ * Compaction for PTC `tools:sdk`:
+ *   - Real Markdown SDK: returned verbatim — `stripManagedToolsFromSdk` already
+ *     removed managed blocks, and stripping indentation would corrupt Markdown
+ *     descriptions and nested code fences. Keeping it untouched keeps `frozenSdk`
+ *     and later `currentExternalSdk` in the exact same format.
+ *   - Legacy interface SDK: strips JSDoc inside `interface ToolOutputMap` and
+ *     redundant leading indentation.
+ */
+export function compactToolsSdk(sdkText) {
+  if (typeof sdkText !== 'string' || sdkText.length === 0) return sdkText
+  if (parseMarkdownSdk(sdkText) !== undefined || isMarkdownToolBlocksText(sdkText)) return sdkText
+  const strippedOutputDocs = sdkText.replace(
+    /interface ToolOutputMap \{[\s\S]*?\n\}/,
+    block => block.replace(/\/\*\*[\s\S]*?\*\/\s*/g, ''),
+  )
+  return strippedOutputDocs
+    .replace(/^[ \t]+/gm, '')
+    .replace(/\n{3,}/g, '\n\n')
+}
+
+/**
+ * 从 `tools:sdk` 剥离属于 `managedToolNames` 的工具声明：
+ *   - 上游真实 Markdown 格式：按工具标题块过滤（Available run_code tool <name>），
+ *     preamble / instructions / 其余工具块与换行结构逐字节保持不变。
+ *   - 旧 interface 格式：在顶层接口块内按成员属性名剥离（含前置 JSDoc），字符串与注释
+ *     状态机判断成员结束分号，不会被同行 URL 注释符干扰。
  *
  * 这样激活 `dsh-lazy-tools` 托管能力时 `tools:sdk` 仍保持逐字节稳定（保 KV-cache），
  * 而第三方插件（如 `dsh-webops-plugin`）通过 `tools.restrict()` 动态解锁的新工具声明
@@ -383,12 +511,18 @@ export function stripManagedToolsFromSdk(sdkText, managedToolNames) {
   const managed = managedToolNames instanceof Set ? managedToolNames : new Set(managedToolNames ?? [])
   if (managed.size === 0) return sdkText
 
+  const markdown = parseMarkdownSdk(sdkText)
+  if (markdown !== undefined) {
+    const kept = markdown.blocks.filter(block => !managed.has(block.name)).map(block => block.text)
+    return joinMarkdownSdk(markdown.prefixText, kept)
+  }
+
   const lines = sdkText.split('\n')
   const out = []
   let i = 0
   while (i < lines.length) {
     const line = lines[i]
-    if (/^\s*interface\s+(?:ToolArgsMap|ToolOutputMap|ToolArgs|ToolOutput)\s*\{\s*$/.test(line)) {
+    if (INTERFACE_OPEN_RE.test(line)) {
       out.push(line)
       i += 1
       const scanState = { inBlockComment: false, quote: null }
@@ -397,21 +531,24 @@ export function stripManagedToolsFromSdk(sdkText, managedToolNames) {
       let currentProp = null
       while (i < lines.length) {
         const cur = lines[i]
-        if (currentProp === null && depth === 0 && !scanState.inBlockComment && /^\s*\}\s*$/.test(cur)) {
+        const preRelDepth = depth
+        const preInBlockComment = scanState.inBlockComment
+        const preQuote = scanState.quote
+        const { depthDelta, code } = scanLine(cur, scanState)
+        const nextDepth = depth + depthDelta
+        if (currentProp === null && preRelDepth === 0 && nextDepth === 0 && !preInBlockComment && preQuote === null && code.trim() === '}') {
           out.push(...pending)
           out.push(cur)
           i += 1
           break
         }
-        if (currentProp === null && depth === 0 && !scanState.inBlockComment) {
-          const match = cur.match(/^\s*(?:"([^"]+)"|'([^']+)'|([A-Za-z_$][\w$-]*))\s*\??\s*:/)
-          if (match) {
-            currentProp = match[1] ?? match[2] ?? match[3]
-          }
+        if (currentProp === null && preRelDepth === 0 && !preInBlockComment && preQuote === null) {
+          const match = code.match(MEMBER_PROP_RE)
+          if (match) currentProp = match[1] ?? match[2] ?? match[3]
         }
         pending.push(cur)
-        depth += scanLineStructure(cur, scanState)
-        if (currentProp !== null && depth === 0 && !scanState.inBlockComment && endsWithSemicolon(cur)) {
+        depth = nextDepth
+        if (currentProp !== null && depth === 0 && !scanState.inBlockComment && scanState.quote === null && code.trimEnd().endsWith(';')) {
           if (!managed.has(currentProp)) out.push(...pending)
           pending = []
           currentProp = null
@@ -714,11 +851,74 @@ function capabilityIdsFromCatalog(catalogText) {
   return ids
 }
 
+function mergeNamedBlocks(baseBlocks, deltaBlocks) {
+  const byName = new Map()
+  const order = []
+  for (const block of [...baseBlocks, ...deltaBlocks]) {
+    if (!byName.has(block.name)) order.push(block.name)
+    byName.set(block.name, block.text)
+  }
+  return order.map(name => ({ name, text: byName.get(name) }))
+}
+
+function externalDeltaMemberLines(entryText) {
+  const stripped = entryText
+    .split('\n')
+    .filter(line => !/^\s*#/.test(line) && !/^\s*```/.test(line))
+    .join('\n')
+  return parseLegacyMembers(stripped, { allowBare: true }).members
+}
+
+/**
+ * Rebuild the `lastExternalSdk` baseline after resume/fork from the committed
+ * `frozenSdk` plus already-committed external delta sections. Combined with
+ * per-block `extractSdkDelta`, tools already delivered in those blocks are not
+ * re-emitted, while late-arriving MCP tools (not yet in the baseline) still produce
+ * an external delta on the next assembly.
+ */
+function synthesizeExternalBaseline(state) {
+  const frozen = state.frozenSdk ?? ''
+  const deltaEntries = state.externalDeltas ?? []
+  const isMarkdown = parseMarkdownSdk(frozen) !== undefined
+    || deltaEntries.some(entry => parseMarkdownSdk(entry.text) !== undefined)
+  if (isMarkdown) {
+    const baseBlocks = parseMarkdownSdk(frozen)?.blocks ?? []
+    const deltaBlocks = deltaEntries.flatMap(entry => parseMarkdownSdk(entry.text)?.blocks ?? [])
+    return mergeNamedBlocks(baseBlocks, deltaBlocks).map(block => block.text).join('\n\n')
+  }
+  const baseMembers = parseLegacyMembers(frozen, { allowBare: true }).members
+  const deltaMembers = deltaEntries.flatMap(entry => externalDeltaMemberLines(entry.text))
+  const merged = mergeNamedBlocks(baseMembers, deltaMembers)
+  return 'interface ToolArgsMap {\n' + merged.map(m => m.text).join('\n') + '\n}'
+}
+
+function formatSdkDeltaBlock(title, deltaText) {
+  const trimmed = deltaText.trim()
+  if (isMarkdownToolBlocksText(trimmed)) return title + '\n\n' + trimmed
+  return title + '\n\n' + '```ts\n' + trimmed + '\n```'
+}
+
+/** True when CUA progressiveDisclosure replaced the inline manual with a short skill-loading hint. */
+function isCuaProgressiveDisclosureHint(text) {
+  return typeof text === 'string' && text.includes('computer-use') && text.includes('NOT in this prompt')
+}
+
+function nextExternalDeltaSeq(entries) {
+  let max = entries.length
+  for (const entry of entries) {
+    const n = Number(String(entry.name).slice(EXTERNAL_SDK_DELTA_SECTION_NAME.length + 1))
+    if (Number.isInteger(n) && n > max) max = n
+  }
+  return max + 1
+}
+
 function restoreResumedState(agent, state, events) {
   deriveHistoryFromEvents(events, state.activated, state.deliveredDocs)
   state.compactionCount = countCompactions(events)
   const committed = committedSectionsFromEvents(events)
   const catalog = committed.get(CATALOG_SECTION_NAME)
+  // Never mark a fresh (uncommitted) prompt as frozen: only a committed
+  // lazy-tools:catalog in system/message history proves a prior frozen layout.
   if (catalog?.text !== undefined) {
     state.initializedPrompt = true
     state.frozenCatalog = catalog.text
@@ -746,9 +946,9 @@ function restoreResumedState(agent, state, events) {
   if (recovery?.text !== undefined) {
     state.compactedActivatedDocsText = recovery.text
   }
-  // The first post-resume assembly establishes the external baseline from the
-  // already-committed external delta sections instead of re-emitting them.
-  state.lastExternalSdk = undefined
+  state.lastExternalSdk = state.mode === 'ptc' && state.frozenSdk !== undefined
+    ? compactToolsSdk(synthesizeExternalBaseline(state))
+    : undefined
   state.lastSdk = undefined
 }
 
@@ -870,6 +1070,8 @@ export async function apply(ctx) {
       capturedSections: new Map(),
       capturedContexts: new Map(),
       deliveredDocs,
+      activateQueue: Promise.resolve(),
+      restorePromise: undefined,
       ToolStepClass: undefined,
       routeReady: false,
       routeKey: '',
@@ -1029,9 +1231,27 @@ export async function apply(ctx) {
     return state
   }
 
+  /**
+   * Restore frozen state from persisted session events once per agent.
+   * Covers both source === 'resume' and fork (source === 'startup' with parent
+   * history events from async session.readEvents()). Fresh startup sessions
+   * with no committed catalog are unaffected (initializedPrompt stays false).
+   */
+  function ensureSessionRestore(agent, state) {
+    if (!state) return Promise.resolve()
+    if (state.restorePromise === undefined) {
+      state.restorePromise = (async () => {
+        const events = await readSessionEvents(agent?.session)
+        if (Array.isArray(events)) restoreResumedState(agent, state, events)
+      })()
+    }
+    return state.restorePromise
+  }
+
   async function prepareAgentState(agent, selection, signal) {
     const state = ensureAgentState(agent)
     if (!state) return undefined
+    if (state.restorePromise !== undefined) await state.restorePromise
     await ensureRoutePolicy(agent, state, selection, signal)
     return state
   }
@@ -1070,25 +1290,136 @@ export async function apply(ctx) {
     }
   }
 
-  function buildCapabilityDoc(cap, state, probedSections, probedContexts, sdkDelta) {
-    const blocks = [`### ${cap.label} (\`${cap.id}\`)`]
+  function getSkillsService(agent) {
+    for (const candidateCtx of [agent?.ctx, ctx]) {
+      if (!candidateCtx) continue
+      try {
+        if (typeof candidateCtx.get === 'function') {
+          const svc = candidateCtx.get('skills')
+          if (svc && typeof svc.get === 'function') return svc
+        }
+      } catch { /* skills service unavailable */ }
+      try {
+        if (candidateCtx.skills && typeof candidateCtx.skills.get === 'function') return candidateCtx.skills
+      } catch { /* ignore */ }
+    }
+    return undefined
+  }
+
+  async function loadComputerUseSkillText(agent) {
+    const svc = getSkillsService(agent)
+    if (!svc) return undefined
+    for (const options of [{ scope: agent }, undefined]) {
+      try {
+        const def = options === undefined ? await svc.get('computer-use') : await svc.get('computer-use', options)
+        if (typeof def?.content === 'string' && def.content.trim().length > 0) return def.content.trim()
+      } catch { /* try next lookup form */ }
+    }
+    return undefined
+  }
+
+  function buildToolSchemaFallback(agent, state, cap, extraNames = []) {
+    const toolsSvc = agent?.ctx?.tools
+    if (!toolsSvc) return undefined
+    const names = new Set([...(state.capabilityTools.get(cap.id) ?? cap.tools), ...extraNames])
+    const seen = new Set()
+    const definitions = []
+    const pushDef = (def) => {
+      if (!def || typeof def.name !== 'string' || seen.has(def.name) || !names.has(def.name)) return
+      seen.add(def.name)
+      const entry = { name: def.name }
+      if (typeof def.description === 'string') entry.description = def.description
+      if (def.parameters !== undefined) entry.parameters = def.parameters
+      definitions.push(entry)
+    }
+    if (typeof toolsSvc.get === 'function') {
+      for (const name of [...names].sort()) {
+        for (const scope of [agent, undefined]) {
+          try {
+            const def = toolsSvc.get(name, scope)
+            if (def) {
+              pushDef(def)
+              break
+            }
+          } catch { /* try root scope */ }
+        }
+      }
+    }
+    if (definitions.length === 0 && typeof toolsSvc.getAll === 'function') {
+      for (const scope of [agent, undefined]) {
+        try {
+          const all = toolsSvc.getAll(scope)
+          if (Array.isArray(all)) {
+            for (const def of all) pushDef(def)
+            if (definitions.length > 0) break
+          }
+        } catch { /* try next scope */ }
+      }
+    }
+    if (definitions.length === 0) return undefined
+    return '#### Tool Definitions (fallback from tool registry)\n\n' + '```json\n' + JSON.stringify(definitions, null, 2) + '\n```'
+  }
+
+  async function buildCapabilityDoc(agent, cap, state, probedSections, probedContexts, sdkDelta) {
+    const body = []
+    const cuaHints = []
+    let cuaManualLoaded = false
 
     for (const secName of cap.sections) {
       const text = (probedSections?.get(secName) ?? state.capturedSections.get(secName) ?? '').trim()
-      if (text.length > 0) blocks.push(text)
+      if (text.length === 0) continue
+      if (cap.id === 'cua' && isCuaProgressiveDisclosureHint(text)) {
+        cuaHints.push(text)
+        continue
+      }
+      body.push(text)
+      if (cap.id === 'cua' && secName === 'computer-use:dsh-cua') cuaManualLoaded = true
     }
+
+    if (cap.id === 'cua' && (cuaHints.length > 0 || !cuaManualLoaded)) {
+      const skillText = await loadComputerUseSkillText(agent)
+      if (skillText !== undefined) {
+        body.unshift(skillText)
+      } else {
+        // Skill lookup failed: keep the section hint text (which itself tells the
+        // model to call skill computer-use) plus explicit fallback guidance.
+        body.push(...cuaHints)
+        body.push('CUA API guidance is not cached here yet. Load the `computer-use` skill (via the `skill` tool or `tools.skill({ name: "computer-use" })` in `run_code`) for the full API reference and platform rules, or retry activating `cua` / the tool once skills are available.')
+        const schemaFallback = buildToolSchemaFallback(agent, state, cap, cap.interceptTools)
+        if (schemaFallback !== undefined) body.push(schemaFallback)
+      }
+    }
+
     for (const ctxName of cap.contexts) {
       const text = (probedContexts?.get(ctxName) ?? state.capturedContexts.get(ctxName) ?? '').trim()
-      if (text.length > 0) blocks.push(text)
+      if (text.length > 0) body.push(text)
+    }
+    if (body.length === 0) {
+      const schemaFallback = buildToolSchemaFallback(agent, state, cap, cap.interceptTools)
+      if (schemaFallback !== undefined) body.push(schemaFallback)
     }
     if (sdkDelta && sdkDelta.trim().length > 0) {
-      blocks.push(`#### Newly Unlocked Tool Signatures (available in \`run_code\` via \`tools.*\`)\n\n\`\`\`ts\n${sdkDelta.trim()}\n\`\`\``)
+      body.push(formatSdkDeltaBlock('#### Newly Unlocked Tool Signatures (available in `run_code` via `tools.*`)', sdkDelta))
     }
 
-    return blocks.join('\n\n')
+    return [`### ${cap.label} (\`${cap.id}\`)`, ...body].join('\n\n')
   }
 
-  async function activateAndBuildDocs(agent, capabilityIds) {
+  /**
+   * Serialize activations per agent so concurrent `activate_capability` calls and
+   * `tools/pre-execute` CUA auto-activation cannot interleave before-SDK probes,
+   * mask disposal, `state.lastSdk` updates, and `deliveredDocs` writes.
+   */
+  function activateAndBuildDocs(agent, capabilityIds) {
+    const state = ensureAgentState(agent)
+    if (!state) return Promise.resolve({ activated: [], alreadyActive: [], docs: [] })
+    const run = () => activateAndBuildDocsInner(agent, capabilityIds)
+    const result = state.activateQueue.then(run, run)
+    state.activateQueue = result.then(() => undefined, () => undefined)
+    return result
+  }
+
+  async function activateAndBuildDocsInner(agent, capabilityIds) {
     const state = await prepareAgentState(agent)
     const activated = []
     const alreadyActive = []
@@ -1152,7 +1483,7 @@ export async function apply(ctx) {
         }
       }
 
-      const doc = buildCapabilityDoc(cap, state, probedSections, probedContexts, sdkDelta)
+      const doc = await buildCapabilityDoc(agent, cap, state, probedSections, probedContexts, sdkDelta)
       state.deliveredDocs.set(id, doc)
       docs.push({ id, text: doc })
     }
@@ -1168,12 +1499,9 @@ export async function apply(ctx) {
   }
 
   ctx.on('agent/created', async ({ agent, source, signal }) => {
-    const resumedEvents = source === 'resume' ? await readSessionEvents(agent?.session) : undefined
     const state = ensureAgentState(agent)
     if (!state) return
-    if (source === 'resume' && Array.isArray(resumedEvents)) {
-      restoreResumedState(agent, state, resumedEvents)
-    }
+    await ensureSessionRestore(agent, state)
     await prepareAgentState(agent, undefined, signal)
   })
 
@@ -1312,11 +1640,11 @@ export async function apply(ctx) {
         const delta = extractSdkDelta(state.lastExternalSdk, currentExternalSdk).trim()
         state.lastExternalSdk = currentExternalSdk
         if (delta.length > 0) {
-          const seq = state.externalDeltas.length + 1
+          const seq = nextExternalDeltaSeq(state.externalDeltas)
           state.externalDeltas.push({
             name: `${EXTERNAL_SDK_DELTA_SECTION_NAME}:${seq}`,
             order: 2600 + seq,
-            text: `### Newly Unlocked Tool Signatures (available in \`run_code\` via \`tools.*\`)\n\n\`\`\`ts\n${delta}\n\`\`\``,
+            text: formatSdkDeltaBlock('### Newly Unlocked Tool Signatures (available in `run_code` via `tools.*`)', delta),
           })
         }
       }
@@ -1399,10 +1727,10 @@ export async function apply(ctx) {
     const cap = INTERCEPT_TO_CAP.get(exec.name)
     if (cap !== undefined && exec.agent !== undefined) {
       const state = await prepareAgentState(exec.agent)
-      if (state.canActivate && !state.activated.has(cap.id)) {
-      const { docs } = await activateAndBuildDocs(exec.agent, [cap.id])
-      const docBlock = docs.map(entry => entry.text).join('\n\n')
-      return {
+      if (state?.canActivate && !state.activated.has(cap.id)) {
+        const { docs } = await activateAndBuildDocs(exec.agent, [cap.id])
+        const docBlock = docs.map(entry => entry.text).join('\n\n')
+        return {
           kind: 'deny',
           reason: `Capability "${cap.id}" (${cap.label}) ${AUTO_ACTIVATION_NOTICE}. Read the instructions below and retry ${exec.name}:\n\n${docBlock}`,
         }
@@ -1487,7 +1815,7 @@ export async function apply(ctx) {
       const headerParts = []
       if (activated.length > 0) {
         headerParts.push(mode === 'ptc'
-          ? `Activated: ${activated.join(', ')}. In this PTC session the unlocked tools become callable in the next run_code call.`
+          ? `Activated: ${activated.join(', ')}. In this PTC session the unlocked tools become callable in a run_code call on the next turn (not the current turn).`
           : `Activated: ${activated.join(', ')}. The unlocked tools are now callable immediately.`)
       }
       if (alreadyActive.length > 0) {
@@ -1512,10 +1840,9 @@ export async function apply(ctx) {
 
   if (typeof ctx.agents?.list === 'function') {
     for (const agent of ctx.agents.list()) {
-      const events = await readSessionEvents(agent?.session)
       const state = ensureAgentState(agent)
       if (!state) continue
-      if (Array.isArray(events)) restoreResumedState(agent, state, events)
+      await ensureSessionRestore(agent, state)
       await prepareAgentState(agent)
     }
   }

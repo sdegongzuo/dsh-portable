@@ -51,7 +51,7 @@ import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { buildRoot, describeLocalEnv, pluginRoot, portableTestDir } from './local-env.mjs'
 import { PORTABLE_LAUNCHER_NAME } from './portable-launcher.mjs'
-import { launchPortableProcess } from './portable-process.mjs'
+import { launchPortableProcess, resolvePythonExecutable } from './portable-process.mjs'
 import { stopPortable } from './stop-portable.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -160,7 +160,10 @@ function removeTreeFast(target) {
 /** 解压（一律走 unzip-portable.py：绑了 testzip + 前 32 字节 NUL 自检）。 */
 function unzip(zipPath, dir) {
   console.log(`\n解压 ${zipPath}\n  → ${dir}`)
-  const result = spawnSync('python', [join(ROOT, 'scripts', 'unzip-portable.py'), '--zip', zipPath, '--dir', dir], { cwd: ROOT, encoding: 'utf8' })
+  let py
+  try { py = resolvePythonExecutable() } catch (error) { fail(error.message) }
+  const result = spawnSync(py.command, [...py.prefixArgs, join(ROOT, 'scripts', 'unzip-portable.py'), '--zip', zipPath, '--dir', dir], { cwd: ROOT, encoding: 'utf8' })
+  if (result.error) fail(`启动 Python（${py.command}）解压失败：${result.error.message}（可设置环境变量 PYTHON 指定 python.exe 路径）`)
   console.log((result.stdout ?? '').trim())
   if (result.status !== 0) {
     console.error((result.stderr ?? '').trim() || '(无 stderr)')
@@ -256,11 +259,14 @@ function setApp() {
     console.log(`\n清掉旧 app/（保留 home/）`)
     if (existsSync(appDir)) removeTreeFast(appDir)
     // 只解 app/ 前缀：home/ 原样保留，所以插件、会话、凭据都不动。
+    let py
+    try { py = resolvePythonExecutable() } catch (error) { fail(error.message) }
     const result = spawnSync(
-      'python',
-      [join(ROOT, 'scripts', 'unzip-portable.py'), '--zip', zipPath, '--dir', testDir, '--only-prefix', 'app/'],
+      py.command,
+      [...py.prefixArgs, join(ROOT, 'scripts', 'unzip-portable.py'), '--zip', zipPath, '--dir', testDir, '--only-prefix', 'app/'],
       { cwd: ROOT, encoding: 'utf8' },
     )
+    if (result.error) fail(`启动 Python（${py.command}）失败：${result.error.message}（可设置环境变量 PYTHON 指定解释器）`)
     console.log((result.stdout ?? '').trim())
     if (result.status !== 0) {
       console.error((result.stderr ?? '').trim() || '(无 stderr)')

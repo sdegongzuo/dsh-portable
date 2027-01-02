@@ -7,8 +7,8 @@
  *    被篡改/截断时在这里爆，而不是打包出一份带着坏插件的 zip。npm 官方包的 integrity
  *    与 registry dist.integrity 逐字节一致；带 sourceCommit 的源码构建条目是本地 npm pack
  *    产物自算值，只与仓库里那一份 tgz 自洽，不能跨机重建后来比对。
- *  · 解包是纯 Node（zlib + 512 字节 tar 头解析），不依赖外部 tar —— Windows 自带
- *    bsdtar 但 spawn('tar') 在无 shell 的 Node 子进程里不保证命中 PATH。
+ *  · 解包是纯 Node（scripts/tar-utils.mjs：zlib + 512 字节 tar 头解析），不依赖 python
+ *    或外部 tar；symlink/hardlink 条目直接报错拒绝，不 warn 跳过留下半物化目录。
  *  · 运行时依赖（如 dsh-context 的 zod）按 npm 的嵌套规则落在
  *    node_modules/<插件>/node_modules/<依赖>/ —— profile 顶层 node_modules
  *    只出现「登记过的插件」，语义与「dependencies = 插件注册表」一致。
@@ -19,10 +19,10 @@
  */
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync, rmSync } from 'node:fs'
-import { join, resolve, sep } from 'node:path'
+import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { gunzipSync } from 'node:zlib'
 import { spawnSync } from 'node:child_process'
+import { extractTarGz as extractTarball } from './tar-utils.mjs'
 import { applySidebarCordis42Compatibility, applySidebarHostCompatibility, SIDEBAR_CORDIS42_PATCH, SIDEBAR_COMPATIBILITY_PATCH } from './sidebar-host-compatibility.mjs'
 import { applyCodingOAuthLibraryCompatibility, applyCodingOAuthPatchCompatibility, CODING_OAUTH_LIBRARY_COMPAT, CODING_OAUTH_PATCH_COMPAT } from './coding-oauth-patch-compat.mjs'
 import { applySidebarSurfaceMigration, SIDEBAR_SURFACE_MIGRATION } from './sidebar-surface-migration.mjs'
@@ -54,76 +54,6 @@ function verifyTarball(tarball, expectedIntegrity) {
   return body
 }
 
-/** 解析 tar 头里的路径（含 pax / GNU longname 扩展），返回 { path, type, data } 数组。 */
-function untar(buffer) {
-  const entries = []
-  let offset = 0
-  let pendingPath = undefined // pax('x') 或 GNU longname('L') 给下一个条目的真实路径
-  while (offset + 512 <= buffer.length) {
-    const header = buffer.subarray(offset, offset + 512)
-    if (header.every(byte => byte === 0)) break
-    const size = parseInt(header.subarray(124, 136).toString('ascii').replace(/[\0 ]+$/, ''), 8) || 0
-    const type = String.fromCharCode(header[156] === 0 ? 0x30 : header[156])
-    let name = header.subarray(0, 100).toString('ascii').replace(/\0.*$/, '')
-    const prefix = header.subarray(345, 500).toString('ascii').replace(/\0.*$/, '')
-    if (prefix !== '') name = `${prefix}/${name}`
-    offset += 512
-    const data = size > 0 ? buffer.subarray(offset, offset + size) : Buffer.alloc(0)
-    offset += Math.ceil(size / 512) * 512
-    if (type === 'x') {
-      // pax 扩展头："<len> key=value\n" 的序列，只关心 path=
-      const text = data.toString('utf8')
-      const pathMatch = text.match(/(?:^|\n)\d+ path=([^\n]*)\n/)
-      if (pathMatch) pendingPath = pathMatch[1]
-      continue
-    }
-    if (type === 'L') {
-      pendingPath = data.toString('utf8').replace(/\0+$/, '')
-      continue
-    }
-    if (type === 'g' || type === '3' || type === '4') continue // global header / 卷标，不落地
-    entries.push({ path: pendingPath ?? name, type, data })
-    pendingPath = undefined
-  }
-  return entries
-}
-
-/**
- * 把 tgz 解到目标目录（npm tarball 顶层是 package/，剥掉）。
- * @returns 解出的 package.json 里读到的 { name, version }。
- */
-function extractTarball(tarballBody, targetDir) {
-  const entries = untar(gunzipSync(tarballBody))
-  if (entries.length === 0) throw new Error(`tarball 解出来是空的：${tarballBody.length} 字节`)
-  // DefinitelyTyped 的官方包使用 node/ 等根目录，不能只剥 package/。
-  const manifestEntry = entries.find(entry => /^[^/]+\/package\.json$/u.test(entry.path))
-  if (!manifestEntry) throw new Error('tarball 缺少唯一顶层目录中的 package.json')
-  const prefix = manifestEntry.path.slice(0, -'package.json'.length)
-  let meta
-  for (const entry of entries) {
-    const path = entry.path.replace(/^\.\//u, '')
-    if (path === prefix.slice(0, -1)) continue
-    if (!path.startsWith(prefix)) throw new Error(`tarball 含根目录外路径 ${entry.path}，拒绝解包`)
-    const relative = path.slice(prefix.length)
-    if (relative === '' || relative.startsWith('PaxHeader/') || relative.includes('/PaxHeader/')) continue
-    const target = resolve(targetDir, relative)
-    if (!target.startsWith(resolve(targetDir) + sep)) throw new Error(`tarball 含越界路径 ${entry.path}，拒绝解包`)
-    if (entry.type === '5') {
-      mkdirSync(target, { recursive: true })
-    } else if (entry.type === '0' || entry.type === '\0') {
-      mkdirSync(join(target, '..'), { recursive: true })
-      writeFileSync(target, entry.data)
-      if (relative === 'package.json') meta = JSON.parse(entry.data.toString('utf8'))
-    } else {
-      console.warn(`  · 跳过不落地的 tar 条目类型 ${typeLabel(entry.type)}：${entry.path}`)
-    }
-  }
-  return meta
-}
-
-function typeLabel(type) {
-  return type === '2' ? 'symlink' : type === '1' ? 'hardlink' : `type=${type}`
-}
 
 /* ---------- 主流程 ---------- */
 

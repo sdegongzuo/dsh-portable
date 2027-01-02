@@ -7,19 +7,15 @@
 
 # 由 dsh-lazy-tools 统一接管 webpage_* 与 tool:browser 的按需折叠与压缩恢复，
 # 关闭 webpage-tools 内置的分阶段披露，避免双层 restrict 掩码冲突及运行中替换 tool:browser。
+# 注意：Cordis Loader 命中 - id 后会整块替换 config（从不 deep merge）；
+# 用户如需自定义 browser config，必须放在更高优先级的 profile patch 中。
 - id: webpage-tools
   config:
     progressiveDisclosure: false
 
-# DSH 0.4.0-alpha.2 起 CUA 默认开启 progressiveDisclosure（API 说明移入 computer-use skill），
-# 由 dsh-lazy-tools 统一折叠 computer-use:dsh-cua 段落并按需投递完整说明。
-# 注意：Cordis patch 命中行会整块替换 config，必须保留原有 agentPreset。
-- id: cua-macos
-  config:
-    agentPreset: ptc
-    progressiveDisclosure: false
-
-- id: cua-windows
-  config:
-    agentPreset: ptc
-    progressiveDisclosure: false
+# CUA（cua-macos / cua-windows）不做 config 覆盖：
+# 1. Loader 整块替换 config 会把用户在低层 patch 配的 allowedApps / timeoutMs / offerSkill 等全部清空；
+# 2. 上游 cua/src/config.ts 中 agentPreset 默认即为 ptc，无需覆盖；
+# 3. progressiveDisclosure: true 下 computer-use:dsh-cua 只有一句“去加载 computer-use skill”的短提示，
+#    dsh-lazy-tools 折叠该短提示并在激活时通过 skills 服务（ctx.skills.get("computer-use", { scope: agent })）
+#    把完整 skill 正文放进激活文档交付，因此无需关闭上游 progressiveDisclosure。

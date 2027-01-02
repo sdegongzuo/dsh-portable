@@ -1,3 +1,7 @@
+# 更新便携实例（正式 D:\app\dsh 或测试 D:\dsh-build\portable-test）到已验收候选。
+# 注意：dsh-lazy-tools 内容有任何变更时，必须同步提升 packages/dsh-lazy-tools/package.json 的 version，
+# 以生成新的 vendor/dsh-lazy-tools-<version>.tgz 文件名；本脚本据此更新 profile 的 file: 依赖，
+# 让 plugin_manager 的 pnpm add 命中新文件名 tarball 而不是旧的 store/integrity。
 param(
   [string]$SourceApp = 'D:\dev\cli\deepseek-harness\apps\desktop\.desktop-build\targets\win-x64\unsigned-artifacts\win-unpacked',
   [string]$CandidateDir = '',
@@ -5,11 +9,14 @@ param(
   [string]$LogRoot = 'D:\dsh-build',
   [string]$Label = 'prod',
   [int]$CdpPort = 0,
+  [string]$RepoRoot = (Split-Path -Parent $PSScriptRoot),
+  [string]$NodePath = '',
   [switch]$DryRun
 )
 $ErrorActionPreference = 'Stop'
-$repo = 'D:\dev\cli\dsh-portable'
-$node = 'D:\app\nvm4w\nodejs\node.exe'
+$repo = if ($RepoRoot) { (Resolve-Path -LiteralPath $RepoRoot -ErrorAction Stop).Path } else { Split-Path -Parent $PSScriptRoot }
+$node = if ($NodePath) { $NodePath } elseif ($env:DSH_UPDATE_NODE) { $env:DSH_UPDATE_NODE } elseif (Test-Path -LiteralPath 'D:\app\nvm4w\nodejs\node.exe' -PathType Leaf) { 'D:\app\nvm4w\nodejs\node.exe' } elseif (Get-Command node.exe -ErrorAction SilentlyContinue) { (Get-Command node.exe -ErrorAction Stop).Source } else { throw 'node.exe not found; pass -NodePath or add node to PATH' }
+if (-not (Test-Path -LiteralPath $node -PathType Leaf)) { throw "node executable not found: $node" }
 $workbuddyPatch = Join-Path $repo 'scripts\workbuddy-context-300k.mjs'
 # 随包升级的预置第三方插件；用户自定义 link: 插件不在列表里，永远保留。
 $syncPluginNames = @('dsh-context', 'dsh-better-sidebar', 'dsh-connect-workbuddy', 'ds-harness-remote', 'dsh-auto-memory', 'meow-memory', 'dsh-windows-mcp')
@@ -19,11 +26,13 @@ $log = Join-Path $LogRoot "$Label-update-$stamp.log"
 $backup = Join-Path $LogRoot "backup-$Label-$stamp"
 foreach ($k in @('DSH_HOME','ELECTRON_RUN_AS_NODE','NODE_OPTIONS')) { Remove-Item ("Env:" + $k) -ErrorAction SilentlyContinue }
 Get-ChildItem Env: | Where-Object { $_.Name -like 'DSH_*' -or $_.Name -like 'ELECTRON_*' } | ForEach-Object { Remove-Item ("Env:" + $_.Name) -ErrorAction SilentlyContinue }
-$env:PATH = 'D:\app\nvm4w\nodejs;D:\app\Python\Python311;D:\APP\PowerShell-7.7.0-win-x64;' + $env:PATH
+$nodeDir = Split-Path -Parent $node
+$prependDirs = @($nodeDir, 'D:\app\Python\Python311', 'D:\APP\PowerShell-7.7.0-win-x64') | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Container) }
+if ($prependDirs) { $env:PATH = ($prependDirs -join ';') + ';' + $env:PATH }
 $env:CODEBUDDY_SAFE_DELETE_ENABLED = '0'
 function Log([string]$m) { $line = '[{0}] {1}' -f (Get-Date -Format 'HH:mm:ss'), $m; if ($DryRun) { Write-Output $line } else { Add-Content -LiteralPath $log -Value $line -Encoding utf8 } }
 function Sha([string]$p) { if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { return '<missing>' }; (Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash.ToLowerInvariant() }
-function Stats([string]$dir) { if (-not (Test-Path -LiteralPath $dir -PathType Container)) { return [pscustomobject]@{ Count = -1; Bytes = [int64]0 } }; $files = @(Get-ChildItem -LiteralPath $dir -Recurse -File -Force -ErrorAction SilentlyContinue); $sum = ($files | Measure-Object -Property Length -Sum).Sum; [pscustomobject]@{ Count = $files.Count; Bytes = [int64]($sum ?? 0) } }
+function Stats([string]$dir) { if (-not (Test-Path -LiteralPath $dir -PathType Container)) { return [pscustomobject]@{ Count = -1; Bytes = [int64]0 } }; $files = @(Get-ChildItem -LiteralPath $dir -Recurse -File -Force -ErrorAction SilentlyContinue); $sum = ($files | Measure-Object -Property Length -Sum).Sum; if ($null -eq $sum) { $sum = 0 }; [pscustomobject]@{ Count = $files.Count; Bytes = [int64]$sum } }
 function TreeHash([string]$dir) {
   $code = @'
 const fs=require("fs"),c=require("crypto"),path=require("path");
@@ -37,8 +46,16 @@ console.log(files.length+" "+c.createHash("sha256").update(lines.join("\n")).dig
   if ($LASTEXITCODE -ne 0) { throw "TreeHash failed: $dir" }
   return ($out -join '').Trim()
 }
+function Normalize-PathPrefix([string]$p) {
+  if ([string]::IsNullOrWhiteSpace($p)) { throw 'Normalize-PathPrefix: path is empty' }
+  $full = [IO.Path]::GetFullPath($p.Replace('/', [string][IO.Path]::DirectorySeparatorChar))
+  $trimmed = $full.TrimEnd('\', '/')
+  $sep = [string][IO.Path]::DirectorySeparatorChar
+  if ($trimmed.Length -eq 2 -and $trimmed[1] -eq ':') { return $trimmed + $sep }
+  return $trimmed + $sep
+}
 function MainProcs { @(Get-CimInstance Win32_Process -Filter "Name = 'DeepSeek Harness.exe'" | Where-Object { $_.ExecutablePath -and ($_.ExecutablePath -ieq $exe) -and $_.CommandLine -and -not ($_.CommandLine -match '--type=|--expose-internals|--user-data-dir=|runner\.js|dsh-ptc-runtime-node') }) }
-function InstanceProcs { @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($ProdRoot, [StringComparison]::OrdinalIgnoreCase) }) }
+function InstanceProcs { $prefix = Normalize-PathPrefix $ProdRoot; @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.Replace('/', '\').StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase) }) }
 function LaunchProd {
   Remove-Item Env:DSH_HOME -ErrorAction SilentlyContinue
   Remove-Item Env:ELECTRON_RUN_AS_NODE -ErrorAction SilentlyContinue
@@ -54,16 +71,96 @@ function LaunchProd {
 }
 function PackageVersion([string]$p) { (Get-Content -LiteralPath $p -Raw -Encoding utf8 | ConvertFrom-Json).version }
 function Assert-SafeChild([string]$root, [string]$target, [string]$leaf) {
-  $rr = (Resolve-Path -LiteralPath $root).Path
-  $rt = (Resolve-Path -LiteralPath $target).Path
-  if (-not $rt.StartsWith($rr + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase) -or (Split-Path $rt -Leaf) -ine $leaf) { throw "unsafe target path: $rt" }
+  $rr = (Resolve-Path -LiteralPath $root -ErrorAction Stop).Path
+  $rt = (Resolve-Path -LiteralPath $target -ErrorAction Stop).Path
+  $rPrefix = Normalize-PathPrefix $rr
+  $tPrefix = Normalize-PathPrefix $rt
+  if (-not $tPrefix.StartsWith($rPrefix, [StringComparison]::OrdinalIgnoreCase) -or (Split-Path $rt -Leaf) -ine $leaf) {
+    throw "unsafe target path (prefix/leaf): root=$rr target=$rt expectedLeaf=$leaf"
+  }
+  # 检查 target 本身与从 root 到 target 之间的中间组件不含 junction/symlink 等 ReparsePoint。
+  $rel = $rt.Substring($rPrefix.Length - 1).TrimStart('\')
+  $cur = $rPrefix.TrimEnd('\')
+  foreach ($seg in ($rel.Split([char]'\') | Where-Object { $_ -ne '' })) {
+    $cur = Join-Path $cur $seg
+    $attrs = (Get-Item -LiteralPath $cur -Force -ErrorAction Stop).Attributes
+    if (($attrs -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+      throw "unsafe reparse point (junction/symlink) in target chain: component=$cur root=$rr target=$rt"
+    }
+  }
+  # 再用 Node fs.realpathSync.native 解析双方真实路径，确认 targetReal 仍位于 rootReal 下且叶子名匹配。
+  $realJson = & $node -e "const fs=require('node:fs');console.log(JSON.stringify({rootReal:fs.realpathSync.native(process.argv[1]),targetReal:fs.realpathSync.native(process.argv[2])}))" $rr $rt
+  if ($LASTEXITCODE -ne 0) { throw "realpathSync.native failed: root=$rr target=$rt" }
+  $real = ($realJson -join '') | ConvertFrom-Json
+  $rootReal = [string]$real.rootReal
+  $targetReal = [string]$real.targetReal
+  if (-not (Normalize-PathPrefix $targetReal).StartsWith((Normalize-PathPrefix $rootReal), [StringComparison]::OrdinalIgnoreCase) -or (Split-Path $targetReal -Leaf) -ine $leaf) {
+    throw "unsafe real path escape: root=$rr (real=$rootReal) target=$rt (real=$targetReal) expectedLeaf=$leaf"
+  }
 }
 
+# 原子替换 node_modules 下的插件目录：先同级 staging 复制 + TreeHash 校验，再 .bak 改名与落位，失败立即恢复。
+function Invoke-AtomicPluginSwap([string]$sourceDir, [string]$targetDir, [string]$expectedTree, [string]$leaf) {
+  $parent = Split-Path -Parent $targetDir
+  Assert-SafeChild $ProdRoot $parent 'node_modules'
+  if (Test-Path -LiteralPath $targetDir -PathType Container) { Assert-SafeChild $ProdRoot $targetDir $leaf }
+  elseif (Test-Path -LiteralPath $targetDir) { throw "target exists but is not a directory: $targetDir" }
+  $guid = [guid]::NewGuid().ToString('N')
+  $staging = Join-Path $parent (".$leaf.staging-$guid")
+  $bak = Join-Path $parent (".$leaf.bak-$guid")
+  $hadExisting = Test-Path -LiteralPath $targetDir -PathType Container
+  try {
+    & $node -e "require('node:fs').cpSync(process.argv[1],process.argv[2],{recursive:true})" $sourceDir $staging
+    if ($LASTEXITCODE -ne 0) { throw "stage copy failed for $leaf exit=$LASTEXITCODE" }
+    $stageHash = TreeHash $staging
+    if ($stageHash -ne $expectedTree) { throw "staging tree mismatch for $leaf ($stageHash != $expectedTree)" }
+    if ($hadExisting) { Move-Item -LiteralPath $targetDir -Destination $bak -ErrorAction Stop }
+    try {
+      Move-Item -LiteralPath $staging -Destination $targetDir -ErrorAction Stop
+    } catch {
+      $swapErr = $_
+      if ($hadExisting -and (Test-Path -LiteralPath $bak) -and -not (Test-Path -LiteralPath $targetDir)) {
+        Move-Item -LiteralPath $bak -Destination $targetDir -ErrorAction Stop
+      }
+      throw $swapErr
+    }
+    $installedHash = TreeHash $targetDir
+    if ($installedHash -ne $expectedTree) {
+      if ($hadExisting -and (Test-Path -LiteralPath $bak)) {
+        & $node -e "require('node:fs').rmSync(process.argv[1],{recursive:true,force:true})" $targetDir
+        Move-Item -LiteralPath $bak -Destination $targetDir -ErrorAction Stop
+      }
+      throw "installed tree mismatch for $leaf ($installedHash != $expectedTree); old restored if backed up"
+    }
+    if (Test-Path -LiteralPath $bak) { & $node -e "require('node:fs').rmSync(process.argv[1],{recursive:true,force:true,maxRetries:5,retryDelay:300})" $bak }
+  } catch {
+    if (Test-Path -LiteralPath $staging) { & $node -e "require('node:fs').rmSync(process.argv[1],{recursive:true,force:true})" $staging | Out-Null }
+    throw
+  }
+}
+
+function Backup-ProdVendorFile([string]$name) {
+  if ([string]::IsNullOrWhiteSpace($name) -or $name -ne (Split-Path $name -Leaf)) { throw "vendor tgz 文件名非法：$name" }
+  $key = $name.ToLowerInvariant()
+  if ($script:backedUpVendor.ContainsKey($key)) { return }
+  $prodVendorDir = Join-Path $ProdRoot 'vendor'
+  $src = Join-Path $prodVendorDir $name
+  $existed = Test-Path -LiteralPath $src -PathType Leaf
+  $script:backedUpVendor[$key] = [pscustomobject]@{ name = $name; existed = $existed }
+  if ($existed) {
+    $backupVendorDir = Join-Path $backup 'vendor'
+    New-Item -ItemType Directory -Path $backupVendorDir -Force | Out-Null
+    Copy-Item -LiteralPath $src -Destination (Join-Path $backupVendorDir $name) -Force
+  }
+}
 $swappedApp = $false
 $movedOldApp = $false
 $swappedPlugins = @()
 $priorProfilePkg = $null
 $compatTouched = $false
+$script:backedUpVendor = @{}
+$script:prodRunningBefore = $false
+$script:launchedProdByUpdater = $false
 try {
   if (-not $DryRun -and (Test-Path -LiteralPath $log)) { throw "log already exists: $log" }
   Log "update started flavor=$Label target=$ProdRoot source=$SourceApp candidate=[$CandidateDir] dryRun=$DryRun"
@@ -73,7 +170,7 @@ try {
     for ($i = 0; $i -lt 30; $i++) {
       $p = Get-CimInstance Win32_Process -Filter "ProcessId=$cur" -ErrorAction SilentlyContinue
       if (-not $p) { break }
-      if ($p.ExecutablePath -and $p.ExecutablePath.StartsWith($ProdRoot, [StringComparison]::OrdinalIgnoreCase)) { throw "refuse: updater is running inside target instance $ProdRoot; run from an independent terminal" }
+      if ($p.ExecutablePath -and $p.ExecutablePath.Replace('/', '\').StartsWith((Normalize-PathPrefix $ProdRoot), [StringComparison]::OrdinalIgnoreCase)) { throw "refuse: updater is running inside target instance $ProdRoot; run from an independent terminal" }
       $cur = $p.ParentProcessId
       if (-not $cur) { break }
     }
@@ -168,12 +265,12 @@ try {
     Log "DRY_RUN_OK would swap app -> $($sourcePkg.version), plugin -> $($candPluginPkg.version), sync $($syncPluginNames -join ', '), apply workbuddy 300k patch, relaunch"
     exit 0
   }
+  $script:prodRunningBefore = ((MainProcs).Count -gt 0)
   # 2. stop prod
   Log 'step 1: stop target processes'
   & $node (Join-Path $PSScriptRoot 'portable-dev.mjs') stop --dir $ProdRoot --end-session 2>&1 | ForEach-Object { Log ("stop: " + $_) }
   if ($LASTEXITCODE -ne 0) {
-    Log "portable stop failed exit=$LASTEXITCODE"
-    exit 1
+    throw "portable stop failed exit=$LASTEXITCODE"
   }
   Log 'target fully stopped'
   # 3. backup & swap app
@@ -188,6 +285,8 @@ try {
   Copy-Item -LiteralPath $profilePkgPath -Destination (Join-Path $backup 'profile-package.json') -Force
   Copy-Item -LiteralPath $patchPath -Destination (Join-Path $backup 'cordis.patch.yml') -Force
   $prodVendor = Join-Path $ProdRoot 'vendor'
+  $backupVendorDir = Join-Path $backup 'vendor'
+  $script:backedUpVendor = @{}
   $oldPluginTgz = Get-ChildItem -LiteralPath $prodVendor -File -Filter 'dsh-webops-plugin-*.tgz' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
   if ($oldPluginTgz) { Copy-Item -LiteralPath $oldPluginTgz.FullName -Destination $backup -Force }
   $backupPluginsDir = Join-Path $backup 'plugins'
@@ -217,31 +316,29 @@ try {
   if ($newAppPkg.version -ne $sourcePkg.version -or $newDesc.release.version -ne $sourcePkg.version) { throw 'new app version mismatch' }
   if ($newAsar -ne $sourceAsar) { throw 'new app asar mismatch' }
   if ($newAppStats.Count -ne $sourceStats.Count) { throw "new app file count mismatch: $($newAppStats.Count) vs $($sourceStats.Count)" }
-  # 4. swap webops plugin + vendor tgz
+  # 4. swap webops plugin + vendor tgz（全部先同级 staging 再原子改名，vendor tgz 覆盖前先备份原版）
   Log 'step 3: replace dsh-webops-plugin'
   Assert-SafeChild $ProdRoot $pluginDir 'dsh-webops-plugin'
+  Invoke-AtomicPluginSwap $candPlugin $pluginDir $candTree 'dsh-webops-plugin'
   $swappedPlugins += 'dsh-webops-plugin'
-  & $node -e "require('node:fs').rmSync(process.argv[1],{recursive:true,force:true,maxRetries:5,retryDelay:300})" $pluginDir
-  if ($LASTEXITCODE -ne 0) { throw "remove old plugin failed exit=$LASTEXITCODE" }
-  & $node -e "require('node:fs').cpSync(process.argv[1],process.argv[2],{recursive:true})" $candPlugin $pluginDir
-  if ($LASTEXITCODE -ne 0) { throw "copy candidate plugin failed exit=$LASTEXITCODE" }
   $tgzName = Split-Path -Leaf $candTgz
+  Backup-ProdVendorFile $tgzName
   Copy-Item -LiteralPath $candTgz -Destination (Join-Path $prodVendor $tgzName) -Force
-  # optional lazy-tools sync if candidate differs
+  # lazy-tools sync：候选含 lazy-tools 且树有变化（含 prod 原本缺失）时补装；依赖字符串不一致则更新
+  $lazyDepTgzName = $null
   if (Test-Path -LiteralPath $candLazy -PathType Container) {
     $candLazyTree = TreeHash $candLazy
-    if ($candLazyTree -ne $before.lazyTree -and (Test-Path -LiteralPath $lazyDir)) {
-      Assert-SafeChild $ProdRoot $lazyDir 'dsh-lazy-tools'
-      $candLazyPkg = Get-Content -LiteralPath (Join-Path $candLazy 'package.json') -Raw -Encoding utf8 | ConvertFrom-Json
-      $lazyTgz = Get-ChildItem -LiteralPath $candVendor -File -Filter "dsh-lazy-tools-$($candLazyPkg.version).tgz" -ErrorAction SilentlyContinue | Select-Object -First 1
-      Assert-SafeChild $ProdRoot $lazyDir 'dsh-lazy-tools'
+    $candLazyPkg = Get-Content -LiteralPath (Join-Path $candLazy 'package.json') -Raw -Encoding utf8 | ConvertFrom-Json
+    $lazyDepTgzName = "dsh-lazy-tools-$($candLazyPkg.version).tgz"
+    if ($candLazyTree -ne $before.lazyTree) {
+      Invoke-AtomicPluginSwap $candLazy $lazyDir $candLazyTree 'dsh-lazy-tools'
       $swappedPlugins += 'dsh-lazy-tools'
-      & $node -e "require('node:fs').rmSync(process.argv[1],{recursive:true,force:true,maxRetries:5,retryDelay:300})" $lazyDir
-      if ($LASTEXITCODE -ne 0) { throw 'remove old lazy-tools failed' }
-      & $node -e "require('node:fs').cpSync(process.argv[1],process.argv[2],{recursive:true})" $candLazy $lazyDir
-      if ($LASTEXITCODE -ne 0) { throw 'copy candidate lazy-tools failed' }
-      if ($lazyTgz) { Copy-Item -LiteralPath $lazyTgz.FullName -Destination (Join-Path $prodVendor $lazyTgz.Name) -Force }
-      Log "synced dsh-lazy-tools tree=$candLazyTree tgz=$($lazyTgz.Name)"
+      $lazyTgz = Get-ChildItem -LiteralPath $candVendor -File -Filter $lazyDepTgzName -ErrorAction SilentlyContinue | Select-Object -First 1
+      if ($lazyTgz) {
+        Backup-ProdVendorFile $lazyTgz.Name
+        Copy-Item -LiteralPath $lazyTgz.FullName -Destination (Join-Path $prodVendor $lazyTgz.Name) -Force
+      }
+      Log "synced dsh-lazy-tools tree=$candLazyTree tgz=$(if ($lazyTgz) { $lazyTgz.Name } else { '-' })"
     }
   }
   # 4.5 sync the preseeded third-party plugins from the accepted candidate
@@ -249,38 +346,35 @@ try {
   foreach ($name in $syncPluginNames) {
     $spec = $syncSpecs[$name]
     $prodSyncDir = Join-Path $profileDir "node_modules\$name"
-    Assert-SafeChild $ProdRoot $prodSyncDir $name
+    Invoke-AtomicPluginSwap $spec.candDir $prodSyncDir $spec.tree $name
     $swappedPlugins += $name
-    & $node -e "require('node:fs').rmSync(process.argv[1],{recursive:true,force:true,maxRetries:5,retryDelay:300})" $prodSyncDir
-    if ($LASTEXITCODE -ne 0) { throw "remove old $name failed exit=$LASTEXITCODE" }
-    & $node -e "require('node:fs').cpSync(process.argv[1],process.argv[2],{recursive:true})" $spec.candDir $prodSyncDir
-    if ($LASTEXITCODE -ne 0) { throw "copy candidate $name failed exit=$LASTEXITCODE" }
     $tgzLabel = '-'
     if ($spec.tgz) {
-      Copy-Item -LiteralPath $spec.tgz -Destination (Join-Path $prodVendor (Split-Path -Leaf $spec.tgz)) -Force
-      $tgzLabel = Split-Path -Leaf $spec.tgz
+      $syncTgzLeaf = Split-Path -Leaf $spec.tgz
+      Backup-ProdVendorFile $syncTgzLeaf
+      Copy-Item -LiteralPath $spec.tgz -Destination (Join-Path $prodVendor $syncTgzLeaf) -Force
+      $tgzLabel = $syncTgzLeaf
     }
     $afterSyncTree = TreeHash $prodSyncDir
     if ($afterSyncTree -ne $spec.tree) { throw "installed $name tree mismatch" }
     if ((PackageVersion (Join-Path $prodSyncDir 'package.json')) -ne $spec.version) { throw "installed $name version mismatch" }
     Log "synced $name version=$($spec.version) tree=$afterSyncTree tgz=$tgzLabel dep=$($spec.depSpec)"
   }
-  # 5. update profile dependency key only if filename/version actually changed
+  # 5. update profile dependencies only when value actually differs（缺失的 dsh-lazy-tools 键也会补）
   $profileBefore = Get-Content -LiteralPath $profilePkgPath -Raw -Encoding utf8
   $profileBeforeText = $profileBefore
   $expectedWebopsDep = "file:../../../vendor/$tgzName"
   $profileObj = $profileBefore | ConvertFrom-Json
+  if (-not $profileObj.dependencies) { throw 'profile package.json has no dependencies object' }
   $changedDeps = @()
-  if ($profileObj.dependencies.'dsh-webops-plugin' -ne $expectedWebopsDep) { $profileObj.dependencies.'dsh-webops-plugin' = $expectedWebopsDep; $changedDeps += 'dsh-webops-plugin' }
-  if ($swappedPlugins -contains 'dsh-lazy-tools') {
-    $candLazyPkg2 = Get-Content -LiteralPath (Join-Path $candLazy 'package.json') -Raw -Encoding utf8 | ConvertFrom-Json
-    $lazyTgzName = "dsh-lazy-tools-$($candLazyPkg2.version).tgz"
-    $expectedLazyDep = "file:../../../vendor/$lazyTgzName"
-    if ($profileObj.dependencies.'dsh-lazy-tools' -and $profileObj.dependencies.'dsh-lazy-tools' -ne $expectedLazyDep) { $profileObj.dependencies.'dsh-lazy-tools' = $expectedLazyDep; $changedDeps += 'dsh-lazy-tools' }
+  if ($profileObj.dependencies.'dsh-webops-plugin' -ne $expectedWebopsDep) { Add-Member -InputObject $profileObj.dependencies -NotePropertyName 'dsh-webops-plugin' -NotePropertyValue $expectedWebopsDep -Force; $changedDeps += 'dsh-webops-plugin' }
+  if ($lazyDepTgzName -and (Test-Path -LiteralPath (Join-Path $candVendor $lazyDepTgzName) -PathType Leaf)) {
+    $expectedLazyDep = "file:../../../vendor/$lazyDepTgzName"
+    if ($profileObj.dependencies.'dsh-lazy-tools' -ne $expectedLazyDep) { Add-Member -InputObject $profileObj.dependencies -NotePropertyName 'dsh-lazy-tools' -NotePropertyValue $expectedLazyDep -Force; $changedDeps += 'dsh-lazy-tools' }
   }
   foreach ($name in $syncPluginNames) {
     $expectedSyncDep = $syncSpecs[$name].depSpec
-    if ($profileObj.dependencies.$name -ne $expectedSyncDep) { $profileObj.dependencies.$name = $expectedSyncDep; $changedDeps += $name }
+    if ($profileObj.dependencies.$name -ne $expectedSyncDep) { Add-Member -InputObject $profileObj.dependencies -NotePropertyName $name -NotePropertyValue $expectedSyncDep -Force; $changedDeps += $name }
   }
   if ($changedDeps.Count -gt 0) {
     [IO.File]::WriteAllText($profilePkgPath, ($profileObj | ConvertTo-Json -Depth 100) + [Environment]::NewLine, [Text.UTF8Encoding]::new($false))
@@ -297,8 +391,8 @@ try {
   $compatCode = @'
 const fs=require("node:fs"), path=require("node:path");
 (async()=>{
-  const [appDir, profileDir] = process.argv.slice(1);
-  const m = await import("file:///D:/dev/cli/dsh-portable/scripts/vendor-compatibility.mjs");
+  const [appDir, profileDir, compatModulePath] = process.argv.slice(1);
+  const m = await import(require("node:url").pathToFileURL(compatModulePath).href);
   const pkg = JSON.parse(fs.readFileSync(path.join(profileDir, "package.json"), "utf8"));
   const names = (pkg.dsh && pkg.dsh.profile && pkg.dsh.profile.bundles || []).filter(n => fs.existsSync(path.join(profileDir, "node_modules", n, "package.json")));
   const runtimeVersion = JSON.parse(fs.readFileSync(path.join(appDir, "resources", "dsh", "package.json"), "utf8")).version;
@@ -308,7 +402,7 @@ const fs=require("node:fs"), path=require("node:path");
   console.log("compatibility_exemptions=" + JSON.stringify(exemptions));
 })().catch(e => { console.error(e); process.exit(1) });
 '@
-  $compatOut = & $node -e $compatCode (Join-Path $ProdRoot 'app') $profileDir
+  $compatOut = & $node -e $compatCode (Join-Path $ProdRoot 'app') $profileDir (Join-Path $repo 'scripts\vendor-compatibility.mjs')
   if ($LASTEXITCODE -ne 0) { throw "write profile exemptions failed exit=$LASTEXITCODE" }
   Log ('compat: ' + ($compatOut -join ' '))
   # 6. apply WorkBuddy 300K patch
@@ -336,7 +430,7 @@ const fs=require("node:fs"), path=require("node:path");
       Log 'adopted existing patched WorkBuddy files; copied candidate receipt'
     }
   }
-  $patchRun = & $node -e "import('file:///D:/dev/cli/dsh-portable/scripts/workbuddy-context-300k.mjs').then(m=>{console.log(JSON.stringify(m.applyWorkbuddyContext300k(process.argv[1])))})" $workbuddyDir
+  $patchRun = & $node -e "import(require('node:url').pathToFileURL(process.argv[2]).href).then(m=>{console.log(JSON.stringify(m.applyWorkbuddyContext300k(process.argv[1])))})" $workbuddyDir $workbuddyPatch
   if ($LASTEXITCODE -ne 0) { throw "workbuddy patch failed exit=$LASTEXITCODE" }
   Log ("workbuddy patch: " + ($patchRun -join ' '))
   if (-not (Test-Path -LiteralPath $receiptPath -PathType Leaf)) { throw 'workbuddy receipt missing after patch' }
@@ -365,11 +459,14 @@ const fs=require("node:fs"), path=require("node:path");
       }
     }
     $oldNames = @($pOld.dependencies.PSObject.Properties.Name); $newNames = @($pNew.dependencies.PSObject.Properties.Name)
-    if (($oldNames -join '|') -ne ($newNames -join '|')) { throw 'profile dependency key set changed' }
+    $removedKeys = @($oldNames | Where-Object { $newNames -notcontains $_ })
+    $addedKeys = @($newNames | Where-Object { $oldNames -notcontains $_ })
+    if ($removedKeys.Count -gt 0 -or @($addedKeys | Where-Object { $_ -ne 'dsh-lazy-tools' }).Count -gt 0) { throw "profile dependency key set changed unexpectedly (removed=$($removedKeys -join ','), added=$($addedKeys -join ','))" }
   }
   # 7. relaunch + verify
   Log 'step 5: launch target instance'
   LaunchProd
+  $script:launchedProdByUpdater = $true
   $ready = $false
   for ($i = 0; $i -lt 60; $i++) {
     Start-Sleep -Seconds 1
@@ -394,7 +491,35 @@ const fs=require("node:fs"), path=require("node:path");
 } catch {
   Log "ERROR: $($_.Exception.Message)"
   try {
-    if ((MainProcs).Count -eq 0) {
+    $canRollback = ($movedOldApp -or $swappedApp -or $swappedPlugins.Count -gt 0 -or $compatTouched)
+    if ($canRollback) {
+      $beforePidList = @()
+      if ($null -ne $before -and $before.mainPids) { $beforePidList = @("$($before.mainPids)".Split(',') | Where-Object { $_ -ne '' } | ForEach-Object { [int]$_ }) }
+      # 先停掉本次更新新拉起的主进程（更新前未运行而现在出现的也算），身份须已核验 ExecutablePath 与创建时间。
+      $currentMains = @(MainProcs)
+      $toStopMains = @($currentMains | Where-Object {
+        $pidInt = [int]$_.ProcessId
+        ($beforePidList -notcontains $pidInt) -and ($script:launchedProdByUpdater -or -not $script:prodRunningBefore)
+      })
+      foreach ($proc in $toStopMains) {
+        $id = [int]$proc.ProcessId
+        $live = Get-CimInstance Win32_Process -Filter "ProcessId=$id" -ErrorAction SilentlyContinue
+        if ($live -and $live.ExecutablePath -and ($live.ExecutablePath -ieq $exe) -and $live.CreationDate -and ([DateTimeOffset]$live.CreationDate -eq [DateTimeOffset]$proc.CreationDate)) {
+          Stop-Process -Id $id -Force -ErrorAction SilentlyContinue
+          Log "ROLLBACK stopped updater-launched main PID=$id"
+        }
+      }
+      if ($script:launchedProdByUpdater) {
+        foreach ($ip in @(InstanceProcs)) {
+          $ipid = [int]$ip.ProcessId
+          if ($beforePidList -contains $ipid) { continue }
+          $live = Get-CimInstance Win32_Process -Filter "ProcessId=$ipid" -ErrorAction SilentlyContinue
+          if ($live -and $live.ExecutablePath -and ($live.ExecutablePath -ieq $ip.ExecutablePath)) { Stop-Process -Id $ipid -Force -ErrorAction SilentlyContinue }
+        }
+      }
+      for ($w = 0; $w -lt 30 -and (MainProcs).Count -gt 0; $w++) { Start-Sleep -Milliseconds 500 }
+    }
+    if ($canRollback -and (MainProcs).Count -eq 0) {
       if ($movedOldApp -and (Test-Path -LiteralPath (Join-Path $backup 'app'))) {
         $appDir = Join-Path $ProdRoot 'app'
         if ((Test-Path -LiteralPath $appDir) -and $swappedApp) {
@@ -407,7 +532,7 @@ const fs=require("node:fs"), path=require("node:path");
       if ($swappedPlugins -contains 'dsh-webops-plugin') {
         $pluginDir = Join-Path $ProdRoot 'home\profiles\desktop\node_modules\dsh-webops-plugin'
         $bkPlugin = Join-Path $backup 'dsh-webops-plugin'
-        if (Test-Path -LiteralPath $bkPlugin) {
+        if (Test-Path -LiteralPath $bkPlugin -PathType Container) {
           if (Test-Path -LiteralPath $pluginDir) { Assert-SafeChild $ProdRoot $pluginDir 'dsh-webops-plugin'; & $node -e "require('node:fs').rmSync(process.argv[1],{recursive:true,force:true,maxRetries:5,retryDelay:300})" $pluginDir }
           Copy-Item -LiteralPath $bkPlugin -Destination $pluginDir -Recurse -Force
           Log 'ROLLBACK webops plugin restored'
@@ -415,21 +540,25 @@ const fs=require("node:fs"), path=require("node:path");
       }
       if ($swappedPlugins -contains 'dsh-lazy-tools') {
         $bkLazy = Join-Path $backup 'plugins\dsh-lazy-tools'
-        if (Test-Path -LiteralPath $bkLazy) {
-          $lazyNow = Join-Path $ProdRoot 'home\profiles\desktop\node_modules\dsh-lazy-tools'
-          if (Test-Path -LiteralPath $lazyNow) { Assert-SafeChild $ProdRoot $lazyNow 'dsh-lazy-tools'; & $node -e "require('node:fs').rmSync(process.argv[1],{recursive:true,force:true,maxRetries:5,retryDelay:300})" $lazyNow }
+        $lazyNow = Join-Path $ProdRoot 'home\profiles\desktop\node_modules\dsh-lazy-tools'
+        if (Test-Path -LiteralPath $lazyNow) { Assert-SafeChild $ProdRoot $lazyNow 'dsh-lazy-tools'; & $node -e "require('node:fs').rmSync(process.argv[1],{recursive:true,force:true,maxRetries:5,retryDelay:300})" $lazyNow }
+        if (Test-Path -LiteralPath $bkLazy -PathType Container) {
           Copy-Item -LiteralPath $bkLazy -Destination $lazyNow -Recurse -Force
           Log 'ROLLBACK dsh-lazy-tools restored'
+        } else {
+          Log 'ROLLBACK dsh-lazy-tools newly-added copy removed (was absent before update)'
         }
       }
       foreach ($name in $syncPluginNames) {
         if ($swappedPlugins -contains $name) {
           $bkSync = Join-Path $backup "plugins\$name"
           $syncNow = Join-Path $ProdRoot "home\profiles\desktop\node_modules\$name"
-          if (Test-Path -LiteralPath $bkSync) {
-            if (Test-Path -LiteralPath $syncNow) { Assert-SafeChild $ProdRoot $syncNow $name; & $node -e "require('node:fs').rmSync(process.argv[1],{recursive:true,force:true,maxRetries:5,retryDelay:300})" $syncNow }
+          if (Test-Path -LiteralPath $syncNow) { Assert-SafeChild $ProdRoot $syncNow $name; & $node -e "require('node:fs').rmSync(process.argv[1],{recursive:true,force:true,maxRetries:5,retryDelay:300})" $syncNow }
+          if (Test-Path -LiteralPath $bkSync -PathType Container) {
             Copy-Item -LiteralPath $bkSync -Destination $syncNow -Recurse -Force
             Log "ROLLBACK $name restored"
+          } else {
+            Log "ROLLBACK $name newly-added copy removed (was absent before update)"
           }
         }
       }
@@ -444,7 +573,32 @@ const fs=require("node:fs"), path=require("node:path");
         $bkProfile = Join-Path $backup 'profile-package.json'
         if (Test-Path -LiteralPath $bkProfile) { Copy-Item -LiteralPath $bkProfile -Destination (Join-Path $ProdRoot 'home\profiles\desktop\package.json') -Force }
       }
-      if (Test-Path -LiteralPath $exe -PathType Leaf) { LaunchProd; Log 'ROLLBACK relaunch requested' }
+      # vendor/*.tgz 回滚：原本存在的从 backup\vendor 还原原版，原本不存在的删掉本次拷入的文件，保证与 node_modules 一致。
+      $prodVendorNow = Join-Path $ProdRoot 'vendor'
+      $backupVendorNow = Join-Path $backup 'vendor'
+      foreach ($key in @($script:backedUpVendor.Keys)) {
+        $entry = $script:backedUpVendor[$key]
+        $dstTgz = Join-Path $prodVendorNow $entry.name
+        if ($entry.existed) {
+          $bkTgz = Join-Path $backupVendorNow $entry.name
+          if (Test-Path -LiteralPath $bkTgz -PathType Leaf) { Copy-Item -LiteralPath $bkTgz -Destination $dstTgz -Force }
+          else { throw "vendor backup missing during rollback: $bkTgz" }
+        } elseif (Test-Path -LiteralPath $dstTgz -PathType Leaf) {
+          Remove-Item -LiteralPath $dstTgz -Force
+        }
+      }
+      if ($script:backedUpVendor.Count -gt 0) { Log "ROLLBACK vendor tgz restored ($($script:backedUpVendor.Count) entries)" }
+      # 按「更新前是否在运行 / 本次是否已拉起过」决定是否重启恢复运行。
+      if ((Test-Path -LiteralPath $exe -PathType Leaf) -and ($script:prodRunningBefore -or $script:launchedProdByUpdater)) {
+        LaunchProd; Log 'ROLLBACK relaunch requested'
+      } else {
+        Log 'ROLLBACK left instance stopped (was not running before update)'
+      }
+    } elseif ($canRollback) {
+      Log "ROLLBACK SKIPPED restore: main procs still running ($((MainProcs).ProcessId -join ','))"
+    } elseif ($script:prodRunningBefore -and (MainProcs).Count -eq 0 -and (Test-Path -LiteralPath $exe -PathType Leaf)) {
+      # 停服后、替换前即失败：原本在运行的实例恢复拉起。
+      LaunchProd; Log 'ROLLBACK relaunch after pre-swap failure'
     }
   } catch { Log "ROLLBACK_ERROR: $($_.Exception.Message)" }
   exit 1

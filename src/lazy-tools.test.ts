@@ -1015,6 +1015,8 @@ describe('dsh-lazy-tools', () => {
     let assemblePromise: Promise<{ sections: Array<{ name: string; order: number; text: string }> }> | undefined
     try {
       expect(createdAgent).toBeDefined()
+      // agent/created restores session history asynchronously before route policy resolution
+      await new Promise(resolve => setTimeout(resolve, 0))
       expect(resolveCalls).toBe(1)
       const sections = [
         { name: 'tool:schedule', order: 2500, text: 'Schedule policy docs' },
@@ -1710,15 +1712,16 @@ describe('dsh-lazy-tools', () => {
   it('restores the latest committed system sections across updates, reset, and retirements', async () => {
     const sdk1 = [
       'interface ToolArgsMap {',
-      '  activate_capability: { capabilities: string[] };',
-      '  pwsh: { command: string };',
-      '  thirdparty_navigate: { url: string };',
+      '  activate_capability: { /* activate_capability args */ };',
+      '  pwsh: { /* pwsh args */ };',
+      '  thirdparty_navigate: { /* thirdparty_navigate args */ };',
       '}',
     ].join('\n')
     const sdk2 = [
       'interface ToolArgsMap {',
-      '  activate_capability: { capabilities: string[] };',
-      '  thirdparty_reset: { id: string };',
+      '  activate_capability: { /* activate_capability args */ };',
+      '  pwsh: { /* pwsh args */ };',
+      '  thirdparty_navigate: { /* thirdparty_navigate args */ };',
       '}',
     ].join('\n')
     const catalog1 = [
@@ -1906,14 +1909,15 @@ describe('dsh-lazy-tools', () => {
 })
 
 describe('dsh-lazy-tools bundle patch', () => {
-  it('disables upstream CUA progressive disclosure while preserving agentPreset', async () => {
+  it('never overrides cua-* config (preserves user config and upstream defaults) while keeping webpage-tools inline', async () => {
     const { readFileSync } = await import('node:fs')
     const patch = readFileSync(new URL('../packages/dsh-lazy-tools/cordis.patch.yml', import.meta.url), 'utf8')
     for (const id of ['cua-macos', 'cua-windows']) {
-      const block = patch.match(new RegExp(`- id: ${id}\\n([\\s\\S]*?)(?=\\n- id:|\\n#|$)`))
-      expect(block, id).not.toBeNull()
-      expect(block![1]).toContain('agentPreset: ptc')
-      expect(block![1]).toContain('progressiveDisclosure: false')
+      expect(patch).not.toMatch(new RegExp(`- id: ${id}\\b`))
     }
+    const webBlock = patch.match(/- id: webpage-tools\n([\s\S]*?)(?=\n#|\n- id:|$)/)
+    expect(webBlock, 'webpage-tools override').not.toBeNull()
+    expect(webBlock![1]).toContain('progressiveDisclosure: false')
+    expect(patch).toContain('lazy-tools')
   })
 })

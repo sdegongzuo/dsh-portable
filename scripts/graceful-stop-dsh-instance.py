@@ -57,8 +57,10 @@ def find_main(exe):
         "Select-Object ProcessId,ExecutablePath,CommandLine,"
         "@{Name='Created';Expression={$_.CreationDate.ToFileTimeUtc().ToString()}} | ConvertTo-Json -Compress"
     )
+    ps_path = Path(os.environ.get('SystemRoot', r'C:\Windows')) / 'System32' / 'WindowsPowerShell' / 'v1.0' / 'powershell.exe'
+    ps_exe = str(ps_path) if ps_path.is_file() else 'powershell'
     result = subprocess.run(
-        ['powershell', '-NoProfile', '-NonInteractive', '-Command', script],
+        [ps_exe, '-NoProfile', '-NonInteractive', '-Command', script],
         capture_output=True, timeout=10,
     )
     if result.returncode:
@@ -117,8 +119,11 @@ def request_exit(exe, pid, created, allow_end_session):
         ):
             raise ctypes.WinError(ctypes.get_last_error())
         native_created = (times[0].dwHighDateTime << 32) | times[0].dwLowDateTime
-        # CIM 的创建时间精度为微秒，FILETIME 的计数单位是 100 纳秒。
-        if canonical_path(image.value) != exe or native_created // 10 != created // 10:
+        # FILETIME 计数单位是 100 纳秒（1 毫秒 = 10,000 个 tick）；原先 `// 10` 换算成的是微秒，
+        # 再要求完全相等会被 CIM 对系统时钟（通常毫秒精度）的四舍五入误杀。
+        # 改为在原始 100ns 单位上做 10ms 容差比较（10 * 10,000 = 100,000 ticks）。
+        creation_tolerance_100ns = 10 * 10_000
+        if canonical_path(image.value) != exe or abs(native_created - created) > creation_tolerance_100ns:
             raise RuntimeError(f'PID {pid} 的 exe 或创建时间已变化，跳过关闭')
         print(f'已核验主进程 PID={pid}，exe={exe}')
 

@@ -10,10 +10,10 @@
  * 这段字面量原本散落在三个打包脚本、两个门禁脚本、单测和文档里共七八处，改一处漏三处
  * 的风险太高 —— 收敛到这里。**唯一允许拼接这条路径的地方就是本文件。**
  */
-import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { findEntryUnderPrefix, findTarPackageRoot, readTarGzEntries } from './tar-utils.mjs'
 
 /** profile 目录（`<包根>/home/profiles/desktop`）上三级回到包根，所以相对路径固定是这一段。 */
 const SPEC_PREFIX = 'file:../../../vendor/'
@@ -111,25 +111,33 @@ export function checkVendoredPluginRegistrations({ root, plugins, profileManifes
 }
 
 /**
- * 用 Python 的 tarfile 读 tarball 元信息。node 没有内置 tar，而 CI 与本机都有 python
- * （unzip-portable.py 已依赖它）。返回 { version, hasIndex, hasPatch, hasFakeLlm, indexSha }。
+ * 纯 Node 读 tarball 元信息（scripts/tar-utils.mjs），不依赖 python / 外部 tar，
+ * 支持任意单根目录前缀或根级文件。返回 { version, hasIndex, hasPatch, hasFakeLlm, indexSha }。
  */
 export function inspectPluginTarball(tarballPath) {
-  const result = spawnSync('python', ['-c',
-    'import hashlib,json,sys,tarfile\n'
-    + 't = tarfile.open(sys.argv[1]); names = set(t.getnames())\n'
-    + 'print(json.dumps({\n'
-    + '  "version": json.loads(t.extractfile("package/package.json").read())["version"],\n'
-    + '  "hasIndex": "package/lib/index.js" in names,\n'
-    + '  "hasPatch": "package/cordis.patch.yml" in names,\n'
-    + '  "hasFakeLlm": any(n.startswith("package/lib/fake-llm") for n in names),\n'
-    + '  "indexSha": hashlib.sha256(t.extractfile("package/lib/index.js").read()).hexdigest(),\n'
-    + '}))', tarballPath], { encoding: 'utf8' })
-  if (result.status !== 0) {
-    const detail = (result.stderr ?? '').trim() || (result.error instanceof Error ? result.error.message : '未知错误')
-    throw Error(`插件 tarball 读不出来（${tarballPath}）：${detail}`)
+  try {
+    const entries = readTarGzEntries(readFileSync(tarballPath))
+    const { prefix, manifestEntry } = findTarPackageRoot(entries)
+    const pkg = JSON.parse(manifestEntry.data.toString('utf8'))
+    const indexEntry = findEntryUnderPrefix(entries, prefix, 'lib/index.js')
+    const patchEntry = findEntryUnderPrefix(entries, prefix, 'cordis.patch.yml')
+    const fakePrefix = prefix === '' ? 'lib/fake-llm' : `${prefix}/lib/fake-llm`
+    const hasFakeLlm = entries.some((entry) => {
+      if (entry.type !== '0') return false
+      let clean = entry.path.replace(/\\/g, '/')
+      while (clean.startsWith('./')) clean = clean.slice(2)
+      return clean.startsWith(fakePrefix)
+    })
+    return {
+      version: pkg.version,
+      hasIndex: indexEntry !== undefined,
+      hasPatch: patchEntry !== undefined,
+      hasFakeLlm,
+      indexSha: indexEntry === undefined ? undefined : createHash('sha256').update(indexEntry.data).digest('hex'),
+    }
+  } catch (error) {
+    throw Error(`插件 tarball 读不出来（${tarballPath}）：${error instanceof Error ? error.message : String(error)}`)
   }
-  return JSON.parse(result.stdout)
 }
 
 /**
@@ -178,7 +186,7 @@ export function checkPluginRegistration({ root, pluginName, version, profileMani
   // 两条独立生成路径（插件 ZIP → node_modules / tarball）必须同源：残包或分叉的后果是
   // 用户第一次 install_bundle 就把本来正常的插件覆盖成另一份代码。
   const shippedIndex = join(profileDir, 'node_modules', pluginName, 'lib', 'index.js')
-  if (existsSync(shippedIndex)) {
+  if (existsSync(shippedIndex) && info.hasIndex) {
     const sha = createHash('sha256').update(readFileSync(shippedIndex)).digest('hex')
     if (sha !== info.indexSha) {
       problems.push('tarball 与出厂 node_modules 的 lib/index.js 不一致（两条生成路径已分叉，重装会换掉插件代码）')

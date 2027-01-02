@@ -22,6 +22,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, wri
 import { join, win32 } from 'node:path'
 import { findPortListener } from './run-packaged-host.mjs'
 import { prepareInstanceWritableDirectories } from './instance-workspace-acl.mjs'
+import { resolvePowerShellExecutable } from './portable-process.mjs'
 
 // 单端口占用查询沿用 run-packaged-host.mjs 的实现（netstat + tasklist，判据同源），
 // 从这里再导出，调用方只依赖本库一个入口。
@@ -425,9 +426,11 @@ export function listProcesses(root) {
     '[Console]::WriteLine((ConvertTo-Json -Compress -InputObject $processes))',
   ].join('\n')
   const encoded = Buffer.from(script, 'utf16le').toString('base64')
-  const result = spawnSync('pwsh.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', encoded], {
+  // 根前缀统一去掉尾部斜杠再拼单个 win32.sep，防止重复斜杠导致前缀永不命中。
+  const normalizedRoot = win32.normalize(root === undefined ? '' : root).replace(/[\\/]+$/u, '') + win32.sep
+  const result = spawnSync(resolvePowerShellExecutable(), ['-NoProfile', '-NonInteractive', '-EncodedCommand', encoded], {
     encoding: 'utf8', windowsHide: true, timeout: 10_000,
-    env: root === undefined ? process.env : { ...process.env, DSH_STOP_PREFIX: join(root, win32.sep) },
+    env: root === undefined ? process.env : { ...process.env, DSH_STOP_PREFIX: normalizedRoot },
   })
   if (result.status !== 0) {
     throw new Error(`PowerShell 进程清单失败：${(result.stderr ?? '').trim().slice(0, 200) || `exit ${String(result.status)}`}`)

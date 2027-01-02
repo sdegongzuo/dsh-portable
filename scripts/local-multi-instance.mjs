@@ -339,14 +339,22 @@ async function launch() {
     fail(`CDP 端口 ${String(cdpPort)} 已被占用${who === '' ? '（占用者 PID 未知）' : `（${who}）`}—— 换一个 --cdp 端口；绑定竞争失败会明确返回，不连接其他实例充数。`)
   }
 
-  // run-id 同一秒内只允许一个实例占用；第二个实例起自动加后缀（并发启动不互相覆盖）。
-  let runId = `run-${stamp()}`
+  // run-id 同一秒内只允许一个实例占用；用非递归 mkdirSync 独占创建兜底 TOCTOU，
+  // 并发撞到 EEXIST 时追加后缀重试，绝不复用别人已建好的证据目录。
+  mkdirSync(evidenceRoot(root), { recursive: true })
+  const baseRunId = `run-${stamp()}`
+  let runId = baseRunId
   let evidenceDir = join(evidenceRoot(root), runId)
-  for (let suffix = 2; existsSync(evidenceDir); suffix += 1) {
-    runId = `run-${stamp()}-${String(suffix)}`
-    evidenceDir = join(evidenceRoot(root), runId)
+  for (let suffix = 1; ; suffix += 1) {
+    try {
+      mkdirSync(evidenceDir)
+      break
+    } catch (error) {
+      if (error?.code !== 'EEXIST') throw error
+      runId = `${baseRunId}-${String(suffix)}`
+      evidenceDir = join(evidenceRoot(root), runId)
+    }
   }
-  mkdirSync(evidenceDir, { recursive: true })
   const cdpArg = `--remote-debugging-port=${String(cdpPort)}`
   const commandLine = `"${exePath}" ${cdpArg}`
   const entryPid = launchPortableProcess(exePath, [cdpArg])

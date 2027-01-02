@@ -11,7 +11,7 @@
  *   3. 上游已修掉重复（只有一处 pnpm）时按「无可清理」正常结束，不把失败当成功也不把正常当失败。
  */
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -113,6 +113,15 @@ describe('slimApp 重复 pnpm', () => {
     write(join('locales', 'zh-CN.pak'), 'zh-cn')
     const result = slimApp(root)
     expect(result.legacyPnpm.removed).toBe(false)
+    expect(exists(join(CANONICAL_PNPM, 'dist/pnpm.mjs'))).toBe(true)
+  })
+
+  it('legacy pnpm 内有指回 app 根的 junction 时不跟随递归（防环/越界统计）', () => {
+    seedApp()
+    symlinkSync(root, join(root, LEGACY_PNPM, 'loop-junction'), 'junction')
+    const result = slimApp(root)
+    expect(result.legacyPnpm.removed).toBe(true)
+    expect(exists(LEGACY_PNPM)).toBe(false)
     expect(exists(join(CANONICAL_PNPM, 'dist/pnpm.mjs'))).toBe(true)
   })
 })

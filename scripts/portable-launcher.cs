@@ -58,10 +58,19 @@ internal static partial class PortableLauncher
             env["DSH_HOME"] = Directory.CreateDirectory(Path.Combine(root, "home")).FullName;
 
             var proxyFile = Path.Combine(root, "proxy.txt");
-            var proxy = File.Exists(proxyFile) ? File.ReadLines(proxyFile).FirstOrDefault() : null;
-            proxy = string.IsNullOrWhiteSpace(proxy) ? ReadSystemProxy() : proxy.Trim();
-            if (proxy != null) env["HTTPS_PROXY"] = env["HTTP_PROXY"] = proxy;
-            env["NO_PROXY"] = DirectHosts;
+            var proxy = File.Exists(proxyFile) ? ReadProxyFromFile(proxyFile) : null;
+            if (proxy == null) proxy = ReadSystemProxy();
+            if (proxy != null)
+            {
+                string error;
+                if (!IsValidProxyUrl(proxy, out error))
+                    throw new InvalidOperationException("代理地址无效（fail-closed，拒绝启动）：" + error);
+                SetCanonicalEnv(env, "HTTPS_PROXY", proxy);
+                SetCanonicalEnv(env, "HTTP_PROXY", proxy);
+                // 去掉冲突的小写 all_proxy，避免 socks/http 客户端优先读它绕过上面的 HTTP(S)_PROXY。
+                SetCanonicalEnv(env, "ALL_PROXY", null);
+            }
+            SetCanonicalEnv(env, "NO_PROXY", DirectHosts);
             env["GROK_BUILD_CLIENT_VERSION"] = "1.0.13";
 
             using (Process.Start(start)) { }
@@ -72,6 +81,50 @@ internal static partial class PortableLauncher
             MessageBox.Show(error.Message, "DeepSeek Harness 无法启动", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return 1;
         }
+    }
+
+    private static string ReadProxyFromFile(string proxyFile)
+    {
+        // 跳过空白行与 # 开头的注释行，取第一个非空非注释行并 trim。
+        foreach (var line in File.ReadLines(proxyFile))
+        {
+            var trimmed = line.Trim();
+            if (trimmed.Length == 0 || trimmed.StartsWith("#")) continue;
+            return trimmed;
+        }
+        return null;
+    }
+
+    private static bool IsValidProxyUrl(string proxy, out string error)
+    {
+        Uri uri;
+        if (!Uri.TryCreate(proxy, UriKind.Absolute, out uri) || string.IsNullOrEmpty(uri.Host))
+        {
+            error = "不是合法的绝对 URL：" + proxy;
+            return false;
+        }
+        if (uri.Scheme != "http" && uri.Scheme != "https" && uri.Scheme != "socks5" && uri.Scheme != "socks5h")
+        {
+            error = "仅支持 http/https/socks5/socks5h，实际 scheme 为 " + uri.Scheme;
+            return false;
+        }
+        if (Regex.IsMatch(proxy, @"\s"))
+        {
+            error = "URL 内含空白字符：" + proxy;
+            return false;
+        }
+        error = null;
+        return true;
+    }
+
+    private static void SetCanonicalEnv(System.Collections.Specialized.StringDictionary env, string canonicalKey, string value)
+    {
+        // 显式移除所有大小写变体（如 http_proxy/HTTP_PROXY），避免字典双键或旧值残留歧义。
+        var matchingKeys = env.Keys.Cast<string>()
+            .Where(key => string.Equals(key, canonicalKey, StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+        foreach (var key in matchingKeys) env.Remove(key);
+        if (value != null) env.Add(canonicalKey, value);
     }
 
     private static string ReadSystemProxy()
@@ -88,8 +141,9 @@ internal static partial class PortableLauncher
     private static List<string> CheckEnvironment()
     {
         var missing = new List<string>();
-        if (!CommandAvailable("where.exe", "node")) missing.Add("Node.js（未找到 node 命令；请安装 Node.js 并加入 PATH）");
-        if (!CommandAvailable("where.exe", "pnpm")) missing.Add("pnpm（未找到 pnpm 命令；请安装 pnpm 并加入 PATH）");
+        var whereExe = Path.Combine(Environment.SystemDirectory, "where.exe");
+        if (!CommandAvailable(whereExe, "node")) missing.Add("Node.js（未找到 node 命令；请安装 Node.js 并加入 PATH）");
+        if (!CommandAvailable(whereExe, "pnpm")) missing.Add("pnpm（未找到 pnpm 命令；请安装 pnpm 并加入 PATH）");
         return missing;
     }
 

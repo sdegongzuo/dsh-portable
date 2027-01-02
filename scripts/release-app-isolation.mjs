@@ -26,7 +26,7 @@ export function portableSource(patch) {
 
 export function overlayPortableMain(original, source) {
   const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText
-  const helper = compiled.replace(/^import .*;\r?\n/gmu, '').replace('export function configurePortableData', 'function configurePortableData')
+  const helper = compiled.replace(/^import .*;\r?\n/gmu, '').replace(/^export /gmu, '')
   if (!helper.includes('function configurePortableData(') || /^(?:import|export) /mu.test(helper)) throw Error('隔离模块含未处理的导入或导出')
   let main = original
   const replace = (before, after) => {

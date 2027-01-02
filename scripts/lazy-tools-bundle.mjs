@@ -3,7 +3,8 @@
  *
  * 两个便携打包脚本（package-desktop-portable.mjs / package-release-portable.mjs）
  * 共享此模块：
- *   1. 把 packages/dsh-lazy-tools/ 打成不可变 tarball 放到 `<stage>/vendor/`；
+ *   1. 把 packages/dsh-lazy-tools/ 按当前 version 打成版本化 tarball（文件名含版本号，
+ *      同名版本内容应保持不变；改动发布方须先递增版本号）放到 `<stage>/vendor/`；
  *   2. 把真实文件复制到 `<profileDir>/node_modules/dsh-lazy-tools/`；
  *   3. 返回给 profile package.json 的 `file:../../../vendor/...` 登记信息，避免
  *      install_bundle 时 pnpm add 向 npmjs.org 解析本地未发布包 404。
@@ -41,10 +42,14 @@ export function stageLazyToolsPlugin({ stageDir, profileDir }) {
   const pack = spawnSync('python', ['-c',
     'import os, sys, tarfile\n'
     + 'src, out = sys.argv[1], sys.argv[2]\n'
-    + 'files = ["package.json", "cordis.patch.yml", os.path.join("lib", "index.js"), os.path.join("lib", "index.d.ts")]\n'
+    + 'files = ["package.json", "cordis.patch.yml"]\n'
+    + 'for root, dirs, names in os.walk(os.path.join(src, "lib")):\n'
+    + '  dirs.sort()\n'
+    + '  for name in sorted(names):\n'
+    + '    files.append(os.path.relpath(os.path.join(root, name), src))\n'
     + 'with tarfile.open(out, "w:gz") as tf:\n'
     + '  for rel in files:\n'
-    + '    tf.add(os.path.join(src, rel), arcname="package/" + rel.replace("\\\\", "/"))\n',
+    + '    tf.add(os.path.join(src, rel), arcname="package/" + rel.replace(os.sep, "/"))\n',
     LAZY_TOOLS_DIR, tarballPath,
   ], { encoding: 'utf8' })
   if (pack.status !== 0) {

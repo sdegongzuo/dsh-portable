@@ -23,7 +23,7 @@
  * - 上游若已修掉重复（只有一处 pnpm），本脚本按「无可清理」正常退出，不算失败。
  */
 import { createHash } from 'node:crypto'
-import { existsSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs'
+import { existsSync, lstatSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
@@ -45,9 +45,10 @@ const CANONICAL_PNPM = join('resources', 'runtime', 'primary-runtime', 'dependen
 function dirSize(dir) {
   let total = 0
   const walk = (current) => {
-    for (const name of readdirSync(current)) {
-      const full = join(current, name)
-      const info = statSync(full)
+    for (const entry of readdirSync(current, { withFileTypes: true })) {
+      const full = join(current, entry.name)
+      const info = lstatSync(full)
+      if (info.isSymbolicLink()) { total += info.size; continue } // 不跟随链接，防环与越界统计
       if (info.isDirectory()) walk(full)
       else total += info.size
     }
@@ -60,10 +61,11 @@ function dirSize(dir) {
 function inventory(dir) {
   const files = new Map()
   const walk = (current, prefix) => {
-    for (const name of readdirSync(current)) {
-      const full = join(current, name)
-      const rel = prefix ? `${prefix}/${name}` : name
-      const info = statSync(full)
+    for (const entry of readdirSync(current, { withFileTypes: true })) {
+      const full = join(current, entry.name)
+      const rel = prefix ? `${prefix}/${entry.name}` : entry.name
+      const info = lstatSync(full)
+      if (info.isSymbolicLink()) continue // 不把目录 junction 当文件树展开
       if (info.isDirectory()) walk(full, rel)
       else files.set(rel, info.size)
     }
@@ -88,8 +90,9 @@ function slimLocales(app, excluded) {
   for (const name of readdirSync(dir)) {
     if (!name.endsWith('.pak') || KEEP_LOCALES.includes(name)) continue
     const full = join(dir, name)
-    if (!statSync(full).isFile()) continue
-    bytes += statSync(full).size
+    const info = lstatSync(full)
+    if (!info.isFile()) continue
+    bytes += info.size
     if (excluded) excluded.add(full)
     else rmSync(full)
     removed += 1
