@@ -277,6 +277,8 @@ export const ACTIVATOR_TOOL_NAME = 'activate_capability'
 const ACTIVATED_RECOVERY_SECTION_NAME = 'lazy-tools:activated-capabilities'
 const AUTO_ACTIVATION_NOTICE = 'has now been activated for this session'
 const ACTIVATION_META_VERSION = 1
+const UNAVAILABLE_DOC_MARKER = 'Not available in this profile: no matching tools or instructions are registered for'
+const UNAVAILABLE_HEADER_PREFIX = 'Not available in this profile (no matching tools or instructions registered):'
 const CATALOG_MANIFEST_PREFIX = '<!-- lazy-tools:catalog-manifest '
 const CATALOG_MANIFEST_SUFFIX = ' -->'
 
@@ -638,6 +640,13 @@ function capabilityDocMarker(cap) {
   return `### ${cap.label} (\`${cap.id}\`)`
 }
 
+function buildUnavailableCapabilityDoc(cap) {
+  return [
+    capabilityDocMarker(cap),
+    `${UNAVAILABLE_DOC_MARKER} \`${cap.id}\` (the corresponding plugin may not be installed or enabled). Nothing was unlocked for \`${cap.id}\`; do not call its tools.`,
+  ].join('\n\n')
+}
+
 function markerStartIndex(text, marker) {
   let from = 0
   while (from <= text.length) {
@@ -664,7 +673,7 @@ function extractCapabilityDocsFromText(text, capabilityIds, docs) {
     const current = markers[index]
     const end = index + 1 < markers.length ? markers[index + 1].index : text.length
     const doc = text.slice(current.index, end).trimEnd()
-    if (doc.startsWith(current.marker)) docs.set(current.id, doc)
+    if (doc.startsWith(current.marker) && !doc.includes(UNAVAILABLE_DOC_MARKER)) docs.set(current.id, doc)
   }
 }
 
@@ -678,11 +687,39 @@ function activationDocsFromMeta(meta, capabilityIds, docs) {
     if (!entry || typeof entry !== 'object') continue
     const { id, text } = entry
     if (typeof id !== 'string' || typeof text !== 'string' || text.length === 0) continue
-    if (!allowed.has(id) || !CAPABILITY_BY_ID.has(id)) continue
+    if (!allowed.has(id) || !CAPABILITY_BY_ID.has(id) || text.includes(UNAVAILABLE_DOC_MARKER)) continue
     docs.set(id, text)
     recorded.add(id)
   }
   return recorded
+}
+
+function unavailableCapabilityIdsFromResult(meta, text) {
+  const unavailable = new Set()
+  if (meta && typeof meta === 'object' && Array.isArray(meta.docs)) {
+    for (const entry of meta.docs) {
+      if (entry && typeof entry.id === 'string' && typeof entry.text === 'string'
+        && entry.text.includes(UNAVAILABLE_DOC_MARKER)) {
+        unavailable.add(entry.id)
+      }
+    }
+  }
+  if (typeof text === 'string') {
+    let from = 0
+    while (from < text.length) {
+      const index = text.indexOf(UNAVAILABLE_HEADER_PREFIX, from)
+      if (index === -1) break
+      const after = text.slice(index + UNAVAILABLE_HEADER_PREFIX.length)
+      const match = /^\s*([A-Za-z0-9_, ]+)\./.exec(after)
+      if (match) {
+        for (const id of match[1].split(',').map(part => part.trim())) {
+          if (CAPABILITY_BY_ID.has(id)) unavailable.add(id)
+        }
+      }
+      from = index + UNAVAILABLE_HEADER_PREFIX.length
+    }
+  }
+  return unavailable
 }
 
 function recordToolOutcome({ name, args, isError, error, meta, text, activated, deliveredDocs }) {
@@ -690,9 +727,11 @@ function recordToolOutcome({ name, args, isError, error, meta, text, activated, 
     const capabilityIds = parseActivationArguments(args)
     if (capabilityIds === undefined || capabilityIds.length === 0) return
     if (isError === true || error !== undefined) return
-    for (const id of capabilityIds) activated.add(id)
-    const recorded = activationDocsFromMeta(meta, capabilityIds, deliveredDocs)
-    const remaining = capabilityIds.filter(id => !recorded.has(id))
+    const unavailable = unavailableCapabilityIdsFromResult(meta, text)
+    const effectiveIds = capabilityIds.filter(id => !unavailable.has(id))
+    for (const id of effectiveIds) activated.add(id)
+    const recorded = activationDocsFromMeta(meta, effectiveIds, deliveredDocs)
+    const remaining = effectiveIds.filter(id => !recorded.has(id))
     if (remaining.length > 0) extractCapabilityDocsFromText(text, remaining, deliveredDocs)
     return
   }
@@ -1402,6 +1441,7 @@ export async function apply(ctx) {
       body.push(formatSdkDeltaBlock('#### Newly Unlocked Tool Signatures (available in `run_code` via `tools.*`)', sdkDelta))
     }
 
+    if (body.length === 0) return undefined
     return [`### ${cap.label} (\`${cap.id}\`)`, ...body].join('\n\n')
   }
 
@@ -1412,7 +1452,7 @@ export async function apply(ctx) {
    */
   function activateAndBuildDocs(agent, capabilityIds) {
     const state = ensureAgentState(agent)
-    if (!state) return Promise.resolve({ activated: [], alreadyActive: [], docs: [] })
+    if (!state) return Promise.resolve({ activated: [], alreadyActive: [], unavailable: [], docs: [] })
     const run = () => activateAndBuildDocsInner(agent, capabilityIds)
     const result = state.activateQueue.then(run, run)
     state.activateQueue = result.then(() => undefined, () => undefined)
@@ -1423,9 +1463,10 @@ export async function apply(ctx) {
     const state = await prepareAgentState(agent)
     const activated = []
     const alreadyActive = []
+    const unavailable = []
     const docs = []
 
-    if (!state) return { activated, alreadyActive, docs }
+    if (!state) return { activated, alreadyActive, unavailable, docs }
 
     for (const id of capabilityIds) {
       const cap = CAPABILITY_BY_ID.get(id)
@@ -1441,9 +1482,9 @@ export async function apply(ctx) {
       }
 
       if (wasActive) {
-        alreadyActive.push(id)
         const cached = state.deliveredDocs.get(id)
         if (cached) {
+          alreadyActive.push(id)
           docs.push({ id, text: cached })
           continue
         }
@@ -1454,7 +1495,6 @@ export async function apply(ctx) {
           try { dispose() } catch { /* ignore */ }
           state.masks.delete(id)
         }
-        activated.push(id)
       }
 
       // Probe freshly unlocked sections + incremental PTC SDK diff (read-only).
@@ -1484,6 +1524,18 @@ export async function apply(ctx) {
       }
 
       const doc = await buildCapabilityDoc(agent, cap, state, probedSections, probedContexts, sdkDelta)
+      if (doc === undefined) {
+        // Nothing real to unlock (e.g. profile has none of the capability's tools and no docs):
+        // roll back temporary activation so neither resume nor compaction restores a bare heading.
+        state.activated.delete(id)
+        syncToolMasks(agent, state)
+        unavailable.push(id)
+        docs.push({ id, text: buildUnavailableCapabilityDoc(cap) })
+        continue
+      }
+
+      if (wasActive) alreadyActive.push(id)
+      else activated.push(id)
       state.deliveredDocs.set(id, doc)
       docs.push({ id, text: doc })
     }
@@ -1495,7 +1547,7 @@ export async function apply(ctx) {
       }
     }
 
-    return { activated, alreadyActive, docs }
+    return { activated, alreadyActive, unavailable, docs }
   }
 
   ctx.on('agent/created', async ({ agent, source, signal }) => {
@@ -1810,7 +1862,7 @@ export async function apply(ctx) {
         throw new Error(`${ACTIVATOR_TOOL_NAME} requires an active Agent context.`)
       }
 
-      const { activated, alreadyActive, docs } = await activateAndBuildDocs(exec.agent, requested)
+      const { activated, alreadyActive, unavailable, docs } = await activateAndBuildDocs(exec.agent, requested)
       const mode = (await prepareAgentState(exec.agent))?.mode
       const headerParts = []
       if (activated.length > 0) {
@@ -1820,6 +1872,9 @@ export async function apply(ctx) {
       }
       if (alreadyActive.length > 0) {
         headerParts.push(`Already active (re-sending docs): ${alreadyActive.join(', ')}.`)
+      }
+      if (unavailable.length > 0) {
+        headerParts.push(`${UNAVAILABLE_HEADER_PREFIX} ${unavailable.join(', ')}.`)
       }
       const message = [headerParts.join(' '), ...docs.map(entry => entry.text)].filter(Boolean).join('\n\n')
       return {

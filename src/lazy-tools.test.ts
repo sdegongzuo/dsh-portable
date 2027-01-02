@@ -1921,3 +1921,140 @@ describe('dsh-lazy-tools bundle patch', () => {
     expect(patch).toContain('lazy-tools')
   })
 })
+
+describe('empty / unregistered capability activation', () => {
+  it('reports capabilities with zero registered tools as unavailable instead of activated, and keeps compaction recovery clean', async () => {
+    const sessionEvents: SessionEvent[] = []
+    const h = createHarness({
+      installedInheritedTools: ['schedule_create', 'schedule_list', 'pwsh'],
+    })
+    const agent = await h.createAgent('s-no-memory', {
+      readEvents: async () => sessionEvents,
+    })
+    await h.assemblePrompt(agent, [{ name: 'tool:schedule', order: 2500, text: 'Schedule rules' }])
+
+    const res = await h.activator.execute({ capabilities: ['schedule', 'memory'] }, { agent }) as {
+      activated: string[]
+      alreadyActive: string[]
+      message: string
+      docs: Array<{ id: string; text: string }>
+    }
+    expect(res.activated).toEqual(['schedule'])
+    expect(res.message).toContain('Activated: schedule.')
+    expect(res.message).toContain('Not available in this profile (no matching tools or instructions registered): memory.')
+    expect(res.message).not.toContain('Activated: schedule, memory')
+    expect(res.message).not.toContain('Already active')
+    const memoryDoc = res.docs.find(entry => entry.id === 'memory')
+    expect(memoryDoc).toBeDefined()
+    expect(memoryDoc!.text).toContain('no matching tools or instructions are registered for `memory`')
+    expect(memoryDoc!.text.length).toBeGreaterThan(100)
+    expect(h.visibleToolsOf(agent)).toContain('schedule_create')
+
+    // Repeated activation of the unavailable capability must stay consistent, never "Already active".
+    const repeat = await h.activator.execute({ capabilities: ['memory'] }, { agent }) as {
+      activated: string[]
+      alreadyActive: string[]
+      message: string
+    }
+    expect(repeat.activated).toEqual([])
+    expect(repeat.alreadyActive).toEqual([])
+    expect(repeat.message).toContain('Not available in this profile (no matching tools or instructions registered): memory.')
+    expect(repeat.message).not.toContain('Already active')
+
+    // Compaction recovery restores real activated docs only, never the unavailable stub.
+    sessionEvents.push({ type: 'compaction/summary', data: {} })
+    const afterCompact = await h.assemblePrompt(agent, [{ name: 'tool:schedule', order: 2500, text: 'Schedule rules' }])
+    const recovery = afterCompact.sections.find(s => s.name === 'lazy-tools:activated-capabilities')
+    expect(recovery).toBeDefined()
+    expect(recovery!.text).toContain('Schedule rules')
+    expect(recovery!.text).not.toContain('Memory Tools')
+    h.dispose()
+  })
+
+  it('reports unavailable memory alongside activated schedule in PTC mode with byte-identical frozen SDK', async () => {
+    const buildSections = (visible: string[]) => [
+        { name: 'core:identity', order: -1000, text: 'identity' },
+        {
+          name: 'tools:sdk',
+          order: 5000,
+          text: ['interface ToolArgsMap {', ...visible.map(name => '  ' + name + ': { /* args */ };'), '}'].join('\n'),
+        },
+    ]
+    const h = createHarness({
+      mode: 'ptc',
+      installedInheritedTools: ['schedule_create', 'schedule_list', 'pwsh'],
+      sectionsProvider: buildSections,
+    })
+    const agent = await h.createAgent('s-ptc-no-memory')
+    const turn1 = await h.assemblePrompt(agent, buildSections(h.visibleToolsOf(agent)))
+    const frozenSdk = turn1.sections.find(s => s.name === 'tools:sdk')!.text
+    expect(frozenSdk).not.toContain('schedule_create')
+
+    const res = await h.activator.execute({ capabilities: ['schedule', 'memory'] }, { agent }) as {
+      activated: string[]
+      message: string
+    }
+    expect(res.activated).toEqual(['schedule'])
+    expect(res.message).toContain('Activated: schedule.')
+    expect(res.message).toContain('Not available in this profile (no matching tools or instructions registered): memory.')
+    expect(res.message).toContain('schedule_create:')
+
+    const turn2 = await h.assemblePrompt(agent, buildSections(h.visibleToolsOf(agent)))
+    expect(turn2.sections.find(s => s.name === 'tools:sdk')!.text).toBe(frozenSdk)
+    expect(turn2.sections.find(s => s.name === CATALOG_SECTION_NAME)!.text).toBe(
+      turn1.sections.find(s => s.name === CATALOG_SECTION_NAME)!.text,
+    )
+    h.dispose()
+  })
+
+  it('does not resurrect unavailable memory from historical activation results on resume (meta and text-only paths)', async () => {
+    const seedHarness = createHarness({ installedInheritedTools: ['schedule_create', 'schedule_list', 'pwsh'] })
+    const seedAgent = await seedHarness.createAgent('seed')
+    const res = await seedHarness.activator.execute({ capabilities: ['schedule', 'memory'] }, { agent: seedAgent }) as {
+      message: string
+      docs: Array<{ id: string; text: string }>
+    }
+    const meta = seedHarness.activator.output.presentationMeta!({ capabilities: ['schedule', 'memory'] }, res)
+    seedHarness.dispose()
+
+    const makeEvents = (callId: string, withMeta: boolean): SessionEvent[] => [
+      {
+        type: 'tool/call',
+        data: { callId, name: ACTIVATOR_TOOL_NAME, arguments: JSON.stringify({ capabilities: ['schedule', 'memory'] }) },
+      },
+      {
+        type: 'tool/result',
+        data: {
+          ...(withMeta ? { meta } : {}),
+          message: {
+            toolCallId: callId,
+            content: [{ type: 'text', text: res.message }],
+          },
+        },
+      },
+    ]
+
+    for (const withMeta of [true, false]) {
+      const events = makeEvents('call-', withMeta)
+      const h = createHarness({
+        installedInheritedTools: ['schedule_create', 'schedule_list', 'pwsh'],
+      })
+      const resumed = await h.createAgent('resumed-' + withMeta, {
+        source: 'resume',
+        events,
+        readEvents: async () => events,
+      })
+      const again = await h.activator.execute({ capabilities: ['schedule', 'memory'] }, { agent: resumed }) as {
+        activated: string[]
+        alreadyActive: string[]
+        message: string
+      }
+      expect(again.alreadyActive, 'schedule should be restored from history').toEqual(['schedule'])
+      expect(again.activated).toEqual([])
+      expect(again.message).toContain('Already active (re-sending docs): schedule.')
+      expect(again.message).toContain('Not available in this profile (no matching tools or instructions registered): memory.')
+      expect(again.message).not.toContain('Already active (re-sending docs): schedule, memory.')
+      h.dispose()
+    }
+  })
+})
